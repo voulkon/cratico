@@ -241,7 +241,7 @@ class Decision(models.Model):
         max_length=50,
         null=True,
         blank=True,
-        db_index=True,
+        db_index=False,
         help_text=_("The type of the first source that discovered this decision"),
     )
 
