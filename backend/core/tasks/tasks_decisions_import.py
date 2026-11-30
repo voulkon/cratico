@@ -836,10 +836,6 @@ def store_decisions_from_redis(
         # Import decisions and dispatch pipeline tasks using orchestrator
         from core.services.pipeline_orchestrator import DecisionPipelineOrchestrator
         from core.tasks.tasks_documents import run_decision_pipeline_task
-        from core.utils.discovery_tracking import (
-            DiscoverySource,
-            add_discovery_source_to_decision,
-        )
 
         orchestrator = DecisionPipelineOrchestrator()
         dispatched_tasks = []
@@ -855,15 +851,6 @@ def store_decisions_from_redis(
                 decision = orchestrator._step_import_decision(decision_dto)
 
                 if decision:
-                    # Tag with discovery source
-                    add_discovery_source_to_decision(
-                        decision,
-                        source_type=DiscoverySource.DEFAULT_SEARCH,
-                        search_params=metadata.get("search_params", {}),
-                        notes=f"Job {job_id}",
-                        save=True,
-                    )
-
                     # Check if decision needs processing
                     from core.models.decision_health import (
                         DecisionHealthCheck,

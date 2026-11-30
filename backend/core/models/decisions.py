@@ -241,7 +241,7 @@ class Decision(models.Model):
         max_length=50,
         null=True,
         blank=True,
-        db_index=True,
+        db_index=False,
         help_text=_("The type of the first source that discovered this decision"),
     )
 
@@ -337,13 +337,12 @@ class Decision(models.Model):
         verbose_name = _("Decision")
         verbose_name_plural = _("Decisions")
         indexes = [
-            # Regular indexes for exact lookups
-            models.Index(fields=["ada"]),
-            models.Index(fields=["status"]),
-            models.Index(fields=["organization"]),
+            # ``ada``, ``status``, ``organization``, ``publish_timestamp`` and
+            # ``publish_date_day`` already have an implicit index from
+            # ``unique=True`` / ``db_index=True``; the Meta duplicates were
+            # dropped in migration 0112 (Task 16).
             # Date range indexes (these help with filtering by date ranges)
             models.Index(fields=["issue_date"]),
-            models.Index(fields=["publish_timestamp"]),
             # Composite indexes for common query patterns
             models.Index(fields=["organization", "issue_date"]),
             models.Index(fields=["organization", "status"]),
@@ -357,7 +356,6 @@ class Decision(models.Model):
             models.Index(fields=["organization", "issue_date_year"]),
             models.Index(fields=["issue_date_month", "amount"]),
             # Publish-date grouping (mirrors Diavgeia API from_date / to_date)
-            models.Index(fields=["publish_date_day"]),
             models.Index(fields=["organization", "publish_date_day"]),
             # Import-time range scans.  The post-import amount
             # verification/correction candidate queries filter on
