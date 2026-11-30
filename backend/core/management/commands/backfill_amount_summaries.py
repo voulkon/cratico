@@ -22,24 +22,14 @@ from datetime import timedelta
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 
-DECISION_PARENT_TABLE = "core_decision"
-RELATIONSHIP_PARENT_TABLE = "core_decisionentityrelationship"
-DECISION_SUMMARY_TABLE = "core_decisionamountsummary"
-RELATIONSHIP_SUMMARY_TABLE = "core_relationshipamountsummary"
-AMOUNT_TABLE = "core_decisionamountfield"
-
-# D1 canonical effective amount. Keep this in lockstep with Task 00 and the
-# amount-sync trigger (Task 06); the stored total must equal the live aggregate.
-EFFECTIVE_AMOUNT_SQL = """
-    SUM(
-        CASE
-            WHEN invalid_amount_reason IS NULL
-             AND parent_key_path NOT LIKE 'amountWithKae%%'
-            THEN COALESCE(verified_amount, amount, 0)
-            ELSE 0
-        END
-    )
-"""
+from core.services.amount_summary_sql import (
+    AMOUNT_TABLE,
+    DECISION_PARENT_TABLE,
+    DECISION_SUMMARY_TABLE,
+    EFFECTIVE_AMOUNT_SQL,
+    RELATIONSHIP_PARENT_TABLE,
+    RELATIONSHIP_SUMMARY_TABLE,
+)
 
 
 @dataclass(frozen=True)
