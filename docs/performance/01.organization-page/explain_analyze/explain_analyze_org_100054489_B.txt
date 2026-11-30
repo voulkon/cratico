@@ -1,0 +1,37 @@
+GroupAggregate  (cost=2199008.25..2237329.19 rows=6 width=44) (actual time=21868.916..22040.468 rows=6 loops=1)
+  Group Key: core_decision.issue_date_year
+  Buffers: shared hit=7698 read=1185814 written=2, temp read=801 written=805
+  ->  Gather Merge  (cost=2199008.25..2234298.99 rows=303012 width=132) (actual time=21835.226..21953.677 rows=317413 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=7698 read=1185814 written=2, temp read=801 written=805
+        ->  Sort  (cost=2198008.23..2198323.87 rows=126255 width=132) (actual time=21668.162..21696.600 rows=105804 loops=3)
+              Sort Key: core_decision.issue_date_year, core_decision.id
+              Sort Method: quicksort  Memory: 3962kB
+              Buffers: shared hit=7698 read=1185814 written=2, temp read=801 written=805
+              Worker 0:  Sort Method: quicksort  Memory: 3989kB
+              Worker 1:  Sort Method: external merge  Disk: 6408kB
+              ->  Parallel Hash Right Join  (cost=1153584.93..2178679.65 rows=126255 width=132) (actual time=14106.354..21537.606 rows=105804 loops=3)
+                    Hash Cond: (core_decisionamountfield.decision_id = core_decision.id)
+                    Buffers: shared hit=7670 read=1185812 written=2
+                    ->  Parallel Seq Scan on core_decisionamountfield  (cost=0.00..996179.44 rows=11015344 width=128) (actual time=0.212..4223.636 rows=8495511 loops=3)
+                          Buffers: shared hit=7254 read=878772
+                    ->  Parallel Hash  (cost=1152006.75..1152006.75 rows=126255 width=12) (actual time=14096.053..14096.055 rows=105445 loops=3)
+                          Buckets: 524288  Batches: 1  Memory Usage: 19008kB
+                          Buffers: shared hit=359 read=307033 written=2
+                          ->  Parallel Bitmap Heap Scan on core_decision  (cost=4476.91..1152006.75 rows=126255 width=12) (actual time=757.777..13996.532 rows=105445 loops=3)
+                                Recheck Cond: ((organization_id)::text = '100054489'::text)
+                                Rows Removed by Index Recheck: 408324
+                                Heap Blocks: exact=6823 lossy=95811
+                                Buffers: shared hit=359 read=307033 written=2
+                                ->  Bitmap Index Scan on core_decisi_organiz_6822cf_idx  (cost=0.00..4401.15 rows=303012 width=0) (actual time=192.955..192.955 rows=325612 loops=1)
+                                      Index Cond: ((organization_id)::text = '100054489'::text)
+                                      Buffers: shared read=517
+Planning:
+  Buffers: shared hit=4 read=16
+Planning Time: 1.717 ms
+JIT:
+  Functions: 42
+  Options: Inlining true, Optimization true, Expressions true, Deforming true
+  Timing: Generation 6.803 ms (Deform 4.653 ms), Inlining 332.509 ms, Optimization 897.226 ms, Emission 498.390 ms, Total 1734.928 ms
+Execution Time: 22042.064 ms
