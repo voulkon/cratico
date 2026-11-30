@@ -8,7 +8,7 @@ Provides a centralized service for checking feature flags with a fallback mechan
 
 This service includes caching for performance and supports runtime updates.
 """
-from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
+
 import os
 from typing import Any, Dict, Optional
 
@@ -16,6 +16,8 @@ from django.core.cache import cache
 from django.db import DatabaseError
 from django.utils import timezone
 from loguru import logger
+
+from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
 
 
 class FeatureFlagService:
@@ -481,7 +483,6 @@ class FeatureFlagService:
             "requires_restart": False,
             "value_type": "integer",
         },
-
         # ── Security & Threat Detection ───────────────────────────────
         "SECURITY_MONITORING_ENABLED": {
             "name": "Security Monitoring",
@@ -572,6 +573,21 @@ class FeatureFlagService:
             "category": "security",
             "requires_restart": False,
             "value_type": "integer",
+        },
+        # ── Amount-summary read cutover ────────────────────────────────
+        "USE_AMOUNT_SUMMARIES": {
+            "name": "Use Amount Summary Tables",
+            "description": "Route read paths from live amount aggregation to the "
+            "denormalized DecisionAmountSummary/RelationshipAmountSummary tables. "
+            "The value is a list of enabled read-path phases: date_range, "
+            "decision_list, counterparts, relationship_page, remaining. An empty "
+            "list means off everywhere; ['all'] enables every phase. Summary "
+            "tables and triggers keep running while off, so rollback is immediate.",
+            "default": [],
+            "env_var": "",
+            "category": "system",
+            "requires_restart": False,
+            "value_type": "list",
         },
     }
 
@@ -941,3 +957,46 @@ class FeatureFlagService:
 
 # Global singleton instance
 feature_flags = FeatureFlagService()
+
+
+# ── Amount-summary cutover ─────────────────────────────────────────────
+# The single flag every read-path task consults. Do not read the flag key
+# directly from Tasks 08–12; call ``use_amount_summaries(<phase>)`` so the
+# scope vocabulary stays in one place.
+AMOUNT_SUMMARY_FLAG_KEY = "USE_AMOUNT_SUMMARIES"
+
+# One entry per read path, enabled independently by listing it in the flag.
+AMOUNT_SUMMARY_PHASES = (
+    "date_range",  # Task 08: organization date-range/statistics aggregates
+    "decision_list",  # Task 09: decision-list amount annotation/sort
+    "counterparts",  # Task 10: top counterparts / entity aggregates
+    "relationship_page",  # Task 11: counterpart page and statistics
+    "remaining",  # Task 12: any remaining unfiltered decision-grain sums
+)
+
+_AMOUNT_SUMMARY_ALL = frozenset({"all", "*"})
+
+
+def use_amount_summaries(phase: str) -> bool:
+    """Return True when ``phase`` may read the amount-summary tables.
+
+    The flag value is a list of enabled phases. ``[]`` means off everywhere;
+    ``["all"]`` (or ``["*"]``) enables every phase. The flag lookup is cached by
+    :class:`FeatureFlagService` and invalidated by ``FeatureFlag.save()``, so a
+    hot request does not add a flag query.
+    """
+    if phase not in AMOUNT_SUMMARY_PHASES:
+        raise ValueError(
+            f"Unknown amount-summary phase {phase!r}; expected one of "
+            f"{', '.join(AMOUNT_SUMMARY_PHASES)}"
+        )
+
+    enabled = feature_flags.get_value(AMOUNT_SUMMARY_FLAG_KEY, default=[])
+    if isinstance(enabled, bool):
+        # Legacy/override row (or a boolean environment variable): global switch.
+        return enabled
+    if not isinstance(enabled, (list, tuple, set)):
+        return False
+
+    phases = {str(value).strip().lower() for value in enabled}
+    return phase in phases or bool(phases & _AMOUNT_SUMMARY_ALL)
