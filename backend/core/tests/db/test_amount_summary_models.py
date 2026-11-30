@@ -53,7 +53,11 @@ def test_cascade_delete_relationship_removes_summary():
     from conftest import DecisionEntityRelationshipFactory
 
     relationship = DecisionEntityRelationshipFactory()
-    RelationshipAmountSummary.objects.create(relationship=relationship, total_amount=10)
+    RelationshipAmountSummary.objects.create(
+        relationship=relationship,
+        total_amount=10,
+        entity_id=relationship.entity_id,
+    )
 
     relationship.delete()
 
@@ -78,11 +82,44 @@ def test_fillfactor_is_set():
     assert table_reloptions(RELATIONSHIP_SUMMARY_TABLE) == ["fillfactor=70"]
 
 
-def test_tables_have_no_secondary_indexes():
+def test_decision_summary_has_org_day_index():
+    # The predicate/group columns are indexed so the org aggregate drives from
+    # the summary instead of scanning core_decision. The index leads with
+    # organization_id then issue_date_day so one index serves day/month/year
+    # grouping and the issue_date_day range filter.
     decision_indexes = table_indexes(DECISION_SUMMARY_TABLE)
-    relationship_indexes = table_indexes(RELATIONSHIP_SUMMARY_TABLE)
+    by_name = dict(decision_indexes)
+    assert f"{DECISION_SUMMARY_TABLE}_pkey" in by_name
+    assert "core_das_org_day_idx" in by_name
+    indexdef = by_name["core_das_org_day_idx"]
+    assert "organization_id" in indexdef
+    assert "issue_date_day" in indexdef
 
-    assert len(decision_indexes) == 1
-    assert decision_indexes[0][0] == f"{DECISION_SUMMARY_TABLE}_pkey"
-    assert len(relationship_indexes) == 1
-    assert relationship_indexes[0][0] == f"{RELATIONSHIP_SUMMARY_TABLE}_pkey"
+
+def test_relationship_summary_has_org_entity_index():
+    # Dominant counterpart shape: filter org, group by entity. An entity-first
+    # index is added only if a measured query needs it (Tasks 10/11).
+    relationship_indexes = table_indexes(RELATIONSHIP_SUMMARY_TABLE)
+    by_name = dict(relationship_indexes)
+    assert f"{RELATIONSHIP_SUMMARY_TABLE}_pkey" in by_name
+    assert "core_ras_org_entity_idx" in by_name
+    indexdef = by_name["core_ras_org_entity_idx"]
+    assert "organization_id" in indexdef
+    assert "entity_id" in indexdef
+
+
+def test_summary_predicate_columns_exist():
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_name IN (%s, %s)",
+            [DECISION_SUMMARY_TABLE, RELATIONSHIP_SUMMARY_TABLE],
+        )
+        cols = set(cursor.fetchall())
+
+    assert (DECISION_SUMMARY_TABLE, "organization_id") in cols
+    assert (DECISION_SUMMARY_TABLE, "issue_date_day") in cols
+    assert (DECISION_SUMMARY_TABLE, "issue_date_month") in cols
+    assert (DECISION_SUMMARY_TABLE, "issue_date_year") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "organization_id") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "entity_id") in cols

@@ -8,6 +8,20 @@ class DecisionAmountSummary(models.Model):
     delta is a HOT update with ``fillfactor=70`` rather than a wide heap
     rewrite touching every decision index. Reads join on the primary key
     (``amount_summary__total_amount``).
+
+    The immutable predicate/group columns (``organization_id`` and the
+    ``issue_date_{day,month,year}`` copies) are denormalized and written once at
+    insert. They let the organization aggregate drive from this table via
+    ``core_das_org_day_idx`` instead of scanning ``core_decision`` and joining
+    by PK — the bare ``decision_id -> total_amount`` satellite would otherwise
+    force a full scan or ~316k random PK probes (see
+    docs/performance/04.amount-denormalization, §3.1).
+
+    The index leads with ``organization_id`` then ``issue_date_day``: that one
+    index serves the day/month/year groupings (month and year are monotone in
+    day, so a small sort suffices) *and* the ``issue_date_day`` date-range
+    filter, all without touching ``core_decision``. It excludes
+    ``total_amount``, so amount deltas never touch it and stay HOT.
     """
 
     decision = models.OneToOneField(
@@ -17,13 +31,36 @@ class DecisionAmountSummary(models.Model):
         related_name="amount_summary",
     )
     total_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    # Immutable denormalized copies (no FK constraint / cascade). Populated by
+    # the init trigger / backfill; never updated.
+    organization_id = models.CharField(max_length=255, null=True, blank=True)
+    issue_date_day = models.DateField(null=True, blank=True)
+    issue_date_month = models.DateField(null=True, blank=True)
+    issue_date_year = models.IntegerField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organization_id", "issue_date_day"],
+                name="core_das_org_day_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"Decision amount summary for {self.decision_id}"
 
 
 class RelationshipAmountSummary(models.Model):
-    """Denormalized effective total for one decision/entity relationship."""
+    """Denormalized effective total for one decision/entity relationship.
+
+    The immutable ``organization_id`` / ``entity_id`` copies are denormalized
+    so counterpart reads filter the summary directly instead of joining
+    ``core_decision``/``core_decisionentityrelationship``. The
+    ``(organization_id, entity_id)`` index serves the dominant
+    "top counterparts for an organization" shape (filter org, group by entity);
+    an entity-first index can be added in Task 10/11 only if a measured
+    entity-first query needs it.
+    """
 
     relationship = models.OneToOneField(
         "core.DecisionEntityRelationship",
@@ -32,6 +69,17 @@ class RelationshipAmountSummary(models.Model):
         related_name="amount_summary",
     )
     total_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
+    # Immutable denormalized predicate columns, populated at insert.
+    organization_id = models.CharField(max_length=255, null=True, blank=True)
+    entity_id = models.BigIntegerField()
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["organization_id", "entity_id"],
+                name="core_ras_org_entity_idx",
+            ),
+        ]
 
     def __str__(self):
         return f"Relationship amount summary for {self.relationship_id}"
