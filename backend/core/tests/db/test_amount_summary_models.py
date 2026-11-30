@@ -1,6 +1,7 @@
 import pytest
-from core.models import DecisionAmountSummary, RelationshipAmountSummary
 from django.db import connection
+
+from core.models import DecisionAmountSummary, RelationshipAmountSummary
 
 pytestmark = [pytest.mark.django_db, pytest.mark.requires_postgresql]
 
@@ -42,7 +43,11 @@ def test_cascade_delete_decision_removes_summary():
     from conftest import DecisionFactory
 
     decision = DecisionFactory()
-    DecisionAmountSummary.objects.create(decision=decision, total_amount=10)
+    # The parent-init trigger already created the zero summary row; change its
+    # total so the delete assertion is not vacuous.
+    DecisionAmountSummary.objects.filter(decision_id=decision.id).update(
+        total_amount=10
+    )
 
     decision.delete()
 
@@ -53,10 +58,8 @@ def test_cascade_delete_relationship_removes_summary():
     from conftest import DecisionEntityRelationshipFactory
 
     relationship = DecisionEntityRelationshipFactory()
-    RelationshipAmountSummary.objects.create(
-        relationship=relationship,
-        total_amount=10,
-        entity_id=relationship.entity_id,
+    RelationshipAmountSummary.objects.filter(relationship_id=relationship.id).update(
+        total_amount=10
     )
 
     relationship.delete()
@@ -70,7 +73,7 @@ def test_default_total_is_zero():
     from conftest import DecisionFactory
 
     decision = DecisionFactory()
-    summary = DecisionAmountSummary.objects.create(decision=decision)
+    summary = DecisionAmountSummary.objects.get(decision_id=decision.id)
 
     summary.refresh_from_db()
 
