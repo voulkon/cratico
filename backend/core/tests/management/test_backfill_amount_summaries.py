@@ -195,7 +195,6 @@ def test_dry_run_writes_nothing():
     assert (
         list(DecisionAmountSummary.objects.order_by("decision_id").values()) == before
     )
-    assert all(row["total_amount"] == Decimal("0") for row in before)
     assert not RelationshipAmountSummary.objects.exists()
 
 
@@ -206,6 +205,9 @@ def test_ids_option_scopes_updates():
     second = DecisionFactory()
     add_amount(first, 10)
     add_amount(second, 20)
+    # The trigger already made ``second`` correct; corrupt it so the assertion
+    # proves the scoped backfill left it untouched.
+    DecisionAmountSummary.objects.filter(decision_id=second.id).update(total_amount=999)
 
     run("--decisions-only", "--ids", str(first.id), "--sleep", "0")
 
@@ -214,7 +216,7 @@ def test_ids_option_scopes_updates():
     ).total_amount == Decimal("10")
     assert DecisionAmountSummary.objects.get(
         decision_id=second.id
-    ).total_amount == Decimal("0")
+    ).total_amount == Decimal("999")
 
 
 def test_relationship_ids_option_scopes_updates():
@@ -225,6 +227,9 @@ def test_relationship_ids_option_scopes_updates():
     second = DecisionEntityRelationshipFactory(decision=decision)
     add_amount(decision, 10, relationship=first)
     add_amount(decision, 20, relationship=second)
+    RelationshipAmountSummary.objects.filter(relationship_id=second.id).update(
+        total_amount=999
+    )
 
     run(
         "--relationships-only",
@@ -239,7 +244,7 @@ def test_relationship_ids_option_scopes_updates():
     ).total_amount == Decimal("10")
     assert RelationshipAmountSummary.objects.get(
         relationship_id=second.id
-    ).total_amount == Decimal("0")
+    ).total_amount == Decimal("999")
 
 
 def test_recompute_all_repairs_drift():

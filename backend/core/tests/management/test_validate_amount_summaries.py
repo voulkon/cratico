@@ -189,6 +189,11 @@ def test_cross_check_catches_relink_drift():
     DecisionAmountField.objects.filter(pk=linked.pk).update(
         associated_relationship=None
     )
+    # The sync trigger now keeps the relationship total consistent on relink,
+    # so simulate the stale total a relink used to leave behind.
+    RelationshipAmountSummary.objects.filter(relationship=relationship).update(
+        total_amount=10
+    )
 
     output, error = validate("--sample-size", "0", "--cross-check")
 
