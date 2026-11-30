@@ -187,11 +187,15 @@ def test_dry_run_writes_nothing():
 
     decision = DecisionFactory()
     add_amount(decision, 25)
+    before = list(DecisionAmountSummary.objects.order_by("decision_id").values())
 
     output = run("--dry-run", "--sleep", "0")
 
     assert "DRY RUN" in output
-    assert not DecisionAmountSummary.objects.exists()
+    assert (
+        list(DecisionAmountSummary.objects.order_by("decision_id").values()) == before
+    )
+    assert all(row["total_amount"] == Decimal("0") for row in before)
     assert not RelationshipAmountSummary.objects.exists()
 
 
@@ -208,7 +212,9 @@ def test_ids_option_scopes_updates():
     assert DecisionAmountSummary.objects.get(
         decision_id=first.id
     ).total_amount == Decimal("10")
-    assert not DecisionAmountSummary.objects.filter(decision_id=second.id).exists()
+    assert DecisionAmountSummary.objects.get(
+        decision_id=second.id
+    ).total_amount == Decimal("0")
 
 
 def test_relationship_ids_option_scopes_updates():
@@ -231,9 +237,9 @@ def test_relationship_ids_option_scopes_updates():
     assert RelationshipAmountSummary.objects.get(
         relationship_id=first.id
     ).total_amount == Decimal("10")
-    assert not RelationshipAmountSummary.objects.filter(
+    assert RelationshipAmountSummary.objects.get(
         relationship_id=second.id
-    ).exists()
+    ).total_amount == Decimal("0")
 
 
 def test_recompute_all_repairs_drift():
