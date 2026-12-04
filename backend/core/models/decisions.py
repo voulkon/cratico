@@ -347,14 +347,10 @@ class Decision(models.Model):
             models.Index(fields=["organization", "issue_date"]),
             models.Index(fields=["organization", "status"]),
             models.Index(fields=["issue_date", "status"]),
-            # Financial queries
-            models.Index(fields=["amount", "issue_date"]),
-            models.Index(fields=["financial_year", "organization"]),
             # Efficient date grouping indexes
             models.Index(fields=["organization", "issue_date_day"]),
             models.Index(fields=["organization", "issue_date_month"]),
             models.Index(fields=["organization", "issue_date_year"]),
-            models.Index(fields=["issue_date_month", "amount"]),
             # Publish-date grouping (mirrors Diavgeia API from_date / to_date)
             models.Index(fields=["organization", "publish_date_day"]),
             # Import-time range scans.  The post-import amount

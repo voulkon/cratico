@@ -260,6 +260,14 @@ def explore_decisions_api_dev(request):
         decisions_qs = Decision.objects.all()
         decisions_qs = apply_decision_facets(decisions_qs, request=request)
 
+        # The paginator count must not inherit the ``calculated_amount``
+        # annotation or its amount-table join (see 01.organization-page docs).
+        count_qs = apply_decision_facets(
+            Decision.objects.all(),
+            request=request,
+            count_only=True,
+        )
+
         # Build filters dict for response echo
         filters = {
             "search_query": search_query,
@@ -280,6 +288,7 @@ def explore_decisions_api_dev(request):
             page=page,
             page_size=page_size,
             filters=filters,
+            count_qs=count_qs,
         )
 
         # Log search completion (uses total_count from paginate_decisions)
