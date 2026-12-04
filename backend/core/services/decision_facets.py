@@ -151,7 +151,11 @@ def effective_amount_sum(filter=None):
     """
     return Sum(
         Coalesce("amount_fields__verified_amount", "amount_fields__amount"),
-        filter=_and_filters(filter, _exclude_invalid_amounts()),
+        filter=_and_filters(
+            filter,
+            ~Q(amount_fields__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts(),
+        ),
     )
 
 
