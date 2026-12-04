@@ -15,6 +15,7 @@ Projections:
   - aggregate_decision_types → unique decision-type list with counts & amounts
   - compute_statistics     → summary stats (count, amount, orgs, etc.)
   - compute_date_range     → earliest/latest date + activity chart
+  - compute_relationship_date_range → the same, at counterpart grain
 """
 
 from __future__ import annotations
@@ -693,6 +694,68 @@ def compute_statistics(
 # compute_date_range  (view=date_range)
 # ---------------------------------------------------------------------------
 
+def _build_date_range_response(earliest, latest, granularity, activity_data):
+    """Shape the shared date-range response from grouped activity rows."""
+    span_days = (latest - earliest).days
+    chart_data = []
+    total_amount_decimal = 0
+    total_decisions = 0
+    for item in activity_data:
+        period_val = item["period"]
+        period_str = (
+            str(period_val)
+            if granularity == "year"
+            else (period_val.isoformat() if period_val else None)
+        )
+        amount_val = item["total_amount"] or 0
+        total_amount_decimal += amount_val
+        total_decisions += item["count"] or 0
+        chart_data.append(
+            {
+                "period": period_str,
+                "count": item["count"],
+                "amount": float(amount_val),
+            }
+        )
+    total_amount = float(total_amount_decimal)
+
+    amounts = [item["amount"] for item in chart_data if item["amount"] > 0]
+    counts = [item["count"] for item in chart_data]
+    chart_stats = {
+        "max_amount": max(amounts) if amounts else 0,
+        "max_count": max(counts) if counts else 0,
+        "avg_amount": sum(amounts) / len(amounts) if amounts else 0,
+        "avg_count": sum(counts) / len(counts) if counts else 0,
+        "periods_with_activity": len([c for c in counts if c > 0]),
+        "total_periods": len(chart_data),
+    }
+
+    return {
+        "has_data": True,
+        "date_range": {
+            "earliest": (
+                earliest.isoformat() if hasattr(earliest, "isoformat") else str(earliest)
+            ),
+            "latest": (
+                latest.isoformat() if hasattr(latest, "isoformat") else str(latest)
+            ),
+            "span_days": span_days,
+            "recommended_granularity": granularity,
+        },
+        "summary": {
+            "total_decisions": total_decisions,
+            "total_amount": total_amount,
+            "avg_daily_decisions": round(total_decisions / max(span_days, 1), 2),
+            "avg_daily_amount": round(total_amount / max(span_days, 1), 2),
+        },
+        "activity_chart": {
+            "data": chart_data,
+            "granularity": granularity,
+            "stats": chart_stats,
+        },
+    }
+
+
 def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
     """
     Compute date-range metadata and activity-chart data for a Decision
@@ -769,62 +832,105 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
             .order_by("period")
         )
 
-    chart_data = []
-    total_amount_decimal = 0
-    total_decisions = 0
-    for item in activity_data:
-        period_val = item["period"]
-        period_str = (
-            str(period_val)
-            if granularity == "year"
-            else (period_val.isoformat() if period_val else None)
+    return _build_date_range_response(earliest, latest, granularity, activity_data)
+
+
+# ---------------------------------------------------------------------------
+# relationship page — counterpart grain (Tasks 11 / 18)
+# ---------------------------------------------------------------------------
+
+def compute_relationship_date_range(der_qs: QuerySet) -> Dict[str, Any]:
+    """Date-range/activity chart at relationship grain.
+
+    ``der_qs`` is a ``DecisionEntityRelationship`` queryset scoped to one
+    AFM↔organization pair.  Only this pair's linked amount summaries are
+    summed, so a decision shared with other counterparts contributes just the
+    rows linked to this relationship.
+    """
+    date_bounds = der_qs.aggregate(
+        earliest_date=models.Min("decision__issue_date_day"),
+        latest_date=models.Max("decision__issue_date_day"),
+    )
+    if not date_bounds["earliest_date"]:
+        return {
+            "has_data": False,
+            "message": "No decisions found.",
+            "date_range": None,
+            "activity_chart": [],
+        }
+
+    earliest = date_bounds["earliest_date"]
+    latest = date_bounds["latest_date"]
+    span_days = (latest - earliest).days
+
+    if span_days <= 31:
+        granularity = "day"
+        period_column = "decision__issue_date_day"
+    elif span_days <= 1825:
+        granularity = "month"
+        period_column = "decision__issue_date_month"
+    else:
+        granularity = "year"
+        period_column = "decision__issue_date_year"
+
+    activity_data = (
+        der_qs.annotate(period=models.F(period_column))
+        .values("period")
+        .annotate(
+            count=models.Count("decision", distinct=True),
+            total_amount=_summary_total("amount_summary__total_amount"),
         )
-        amount_val = item["total_amount"] or 0
-        total_amount_decimal += amount_val
-        total_decisions += item["count"] or 0
-        chart_data.append(
+        .order_by("period")
+    )
+    return _build_date_range_response(earliest, latest, granularity, activity_data)
+
+
+def aggregate_relationship_decision_types(der_qs: QuerySet) -> Dict[str, Any]:
+    """``aggregate_decision_types`` at counterpart grain."""
+    decision_types = (
+        der_qs.values("decision__decision_type__uid")
+        .annotate(
+            count=models.Count("decision", distinct=True),
+            total_amount=_summary_total("amount_summary__total_amount"),
+            label=models.Max("decision__decision_type__label"),
+        )
+        .filter(decision__decision_type__uid__isnull=False)
+        .order_by("-count")
+    )
+
+    formatted_types = []
+    for dt in decision_types:
+        count_val = dt["count"]
+        total = float(dt["total_amount"] or 0)
+        formatted_types.append(
             {
-                "period": period_str,
-                "count": item["count"],
-                "amount": float(amount_val),
+                "uid": dt["decision__decision_type__uid"],
+                "label": dt["label"],
+                "count": count_val,
+                "total_amount": total,
+                "avg_amount": round(total / count_val, 2) if count_val else 0,
             }
         )
-    total_amount = float(total_amount_decimal)
-
-    # Chart stats — computed once here so every caller gets the same shape
-    # without copy-pasting the enrichment logic.
-    amounts = [item["amount"] for item in chart_data if item["amount"] > 0]
-    counts = [item["count"] for item in chart_data]
-    chart_stats = {
-        "max_amount": max(amounts) if amounts else 0,
-        "max_count": max(counts) if counts else 0,
-        "avg_amount": sum(amounts) / len(amounts) if amounts else 0,
-        "avg_count": sum(counts) / len(counts) if counts else 0,
-        "periods_with_activity": len([c for c in counts if c > 0]),
-        "total_periods": len(chart_data),
-    }
 
     return {
-        "has_data": True,
-        "date_range": {
-            "earliest": earliest.isoformat() if hasattr(earliest, 'isoformat') else str(earliest),
-            "latest": latest.isoformat() if hasattr(latest, 'isoformat') else str(latest),
-            "span_days": span_days,
-            "recommended_granularity": granularity,
-        },
-        "summary": {
-            "total_decisions": total_decisions,
-            "total_amount": total_amount,
-            "avg_daily_decisions": round(
-                total_decisions / max(span_days, 1), 2
-            ),
-            "avg_daily_amount": round(
-                total_amount / max(span_days, 1), 2
-            ),
-        },
-        "activity_chart": {
-            "data": chart_data,
-            "granularity": granularity,
-            "stats": chart_stats,
-        },
+        "decision_types": formatted_types,
+        "total_types": len(formatted_types),
+    }
+
+
+def relationship_totals(der_qs: QuerySet) -> Dict[str, Any]:
+    """Totals for a relationship-scoped queryset, at counterpart grain."""
+    stats = der_qs.aggregate(
+        total_decisions=models.Count("decision", distinct=True),
+        total_amount=_summary_total("amount_summary__total_amount"),
+        decisions_with_amounts=models.Count(
+            "decision",
+            distinct=True,
+            filter=models.Q(amount_summary__total_amount__gt=0),
+        ),
+    )
+    return {
+        "total_decisions": stats["total_decisions"] or 0,
+        "total_amount": float(stats["total_amount"] or 0),
+        "decisions_with_amounts": stats["decisions_with_amounts"] or 0,
     }
