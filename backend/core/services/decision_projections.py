@@ -30,6 +30,7 @@ from django.utils.functional import cached_property
 
 from core.services.decision_facets import (
     amount_sum_excluding_kae,
+    calculated_amount_expression,
     daf_effective_sum_excluding_kae,
     effective_linked_amount_sum,
 )
@@ -262,7 +263,7 @@ def build_calculated_amounts_by_decision(decision_ids):
 
     amounts_qs = (
         Decision.objects.filter(id__in=decision_ids)
-        .annotate(calculated_amount=amount_sum_excluding_kae())
+        .annotate(calculated_amount=calculated_amount_expression())
         .values("id", "calculated_amount")
     )
     return {
