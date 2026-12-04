@@ -19,19 +19,21 @@ Projections:
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Dict, Optional
 
 from django.core.paginator import Paginator
 from django.db import models
 from django.db.models import Exists, OuterRef, Prefetch, QuerySet
+from django.db.models.functions import Coalesce
 from django.utils.functional import cached_property
 
 from core.services.decision_facets import (
     amount_sum_excluding_kae,
     daf_effective_sum_excluding_kae,
-    effective_amount_max,
     effective_linked_amount_sum,
 )
+from core.services.feature_flag_service import use_amount_summaries
 
 # Columns the default card serializer reads; ``.only()`` keeps the wide
 # DocumentExtraction columns off the list query.
@@ -48,6 +50,103 @@ DEFAULT_LIST_ONLY_FIELDS = (
     "organization__uid",
     "organization__label",
 )
+
+
+# ---------------------------------------------------------------------------
+# Amount-summary read path (Tasks 08 / 20)
+# ---------------------------------------------------------------------------
+
+_SUMMARY_FIELD = "amount_summary__total_amount"
+
+
+def _summary_total(field: str = _SUMMARY_FIELD):
+    """Coalesced SUM over a 1:1 summary relation (or the summary table)."""
+    return Coalesce(
+        models.Sum(field),
+        models.Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
+def _summary_scope_from_qs(qs: QuerySet):
+    """Extract ``organization + issue_date_day`` when those are the only filters.
+
+    The hot organization date-range aggregate can then read the summary table
+    directly through ``core_das_org_day_idx`` instead of scanning
+    ``core_decision`` and probing one summary row per decision.  Any other
+    predicate (search, type, status, amount, to-many join) returns ``None`` so
+    the general summary-join path stays correct.
+    """
+    from django.db.models.lookups import (
+        Exact,
+        GreaterThan,
+        GreaterThanOrEqual,
+        LessThan,
+        LessThanOrEqual,
+    )
+    from django.db.models.sql.where import WhereNode
+
+    from core.models.decisions import Decision
+
+    query = qs.query
+    if query.is_sliced or query.distinct or query.combinator or query.annotations:
+        return None
+
+    scope = {"organization_id": None, "start_date": None, "end_date": None}
+
+    def is_leaf(node):
+        lhs = getattr(node, "lhs", None)
+        target = getattr(lhs, "target", None)
+        if target is None or getattr(target, "model", None) is not Decision:
+            return False
+        if getattr(lhs, "alias", None) != query.base_table:
+            return False
+
+        if target.name == "organization" and isinstance(node, Exact):
+            scope["organization_id"] = node.rhs
+            return True
+        if target.name == "issue_date_day":
+            if isinstance(node, (GreaterThanOrEqual, GreaterThan)):
+                scope["start_date"] = node.rhs
+                return True
+            if isinstance(node, (LessThanOrEqual, LessThan)):
+                scope["end_date"] = node.rhs
+                return True
+        return False
+
+    def walk(node):
+        if isinstance(node, WhereNode):
+            if node.connector != "AND":
+                return False
+            return all(walk(child) for child in node.children)
+        return is_leaf(node)
+
+    if not walk(query.where) or scope["organization_id"] is None:
+        return None
+    return scope
+
+
+def _summary_scope_activity(scope, period_column):
+    """Activity groups straight from the summary table for an org/date scope."""
+    from core.models.amount_summaries import DecisionAmountSummary
+
+    summary_qs = DecisionAmountSummary.objects.filter(
+        organization_id=scope["organization_id"]
+    )
+    if scope["start_date"] is not None:
+        summary_qs = summary_qs.filter(issue_date_day__gte=scope["start_date"])
+    if scope["end_date"] is not None:
+        summary_qs = summary_qs.filter(issue_date_day__lte=scope["end_date"])
+
+    return (
+        summary_qs.annotate(period=models.F(period_column))
+        .values("period")
+        .annotate(
+            count=models.Count("decision_id"),
+            total_amount=_summary_total("total_amount"),
+        )
+        .order_by("period")
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -475,12 +574,25 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
 
     Returns ``{"decision_types": [...], "total_types": N}``.
     """
+    # D3/Task 20: ``max_amount`` was per amount row and is not rendered, so the
+    # projection no longer reads the amount table when the summary flag is on.
+    use_summary = use_amount_summaries("date_range")
+    # An amount-range facet annotates ``calculated_amount`` and fans the query
+    # out one row per amount field.  Keep that path on the live aggregate so
+    # its count and sum stay correct; only the unannotated path is summary-only.
+    summary_only = use_summary and not qs.query.annotations
+    count_expr = (
+        models.Count("id")
+        if summary_only
+        else models.Count("id", distinct=True)
+    )
+    total_expr = _summary_total() if summary_only else amount_sum_excluding_kae()
+
     decision_types = (
         qs.values("decision_type__uid")
         .annotate(
-            count=models.Count("id", distinct=True),
-            total_amount=amount_sum_excluding_kae(),
-            max_amount=effective_amount_max(),
+            count=count_expr,
+            total_amount=total_expr,
             label=models.Max("decision_type__label"),
         )
         .filter(decision_type__uid__isnull=False)
@@ -491,7 +603,6 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     for dt in decision_types:
         count_val = dt["count"]
         total = float(dt["total_amount"] or 0)
-        max_val = float(dt["max_amount"] or 0)
         formatted_types.append(
             {
                 "uid": dt["decision_type__uid"],
@@ -499,7 +610,6 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
                 "count": count_val,
                 "total_amount": total,
                 "avg_amount": round(total / count_val, 2) if count_val else 0,
-                "max_amount": max_val,
             }
         )
 
@@ -535,9 +645,14 @@ def compute_statistics(
     total_decisions = qs.aggregate(
         total_decisions=models.Count("id", distinct=True)
     )["total_decisions"] or 0
-    total_amount = float(
-        qs.aggregate(total_amount=amount_sum_excluding_kae())["total_amount"] or 0
-    )
+    if use_amount_summaries("date_range") and not qs.query.annotations:
+        total_amount = float(
+            qs.aggregate(total_amount=_summary_total())["total_amount"] or 0
+        )
+    else:
+        total_amount = float(
+            qs.aggregate(total_amount=amount_sum_excluding_kae())["total_amount"] or 0
+        )
 
     organizations_count = qs.values("organization").distinct().count()
 
@@ -610,24 +725,39 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
         granularity = "year"
         period_column = "issue_date_year"
 
-    # Activity data.  This is the only projection that needs the amount
-    # table.  ``Count("id", distinct=True)`` keeps the decision count
-    # correct despite the amount join fanning out one row per amount field.
+    # Activity data.  With the summary flag on, the hot organization scope
+    # (org + optional date range, nothing else) reads the summary table
+    # directly via core_das_org_day_idx; every other unannotated shape joins
+    # the 1:1 summary by decision PK.  Neither path touches the amount table.
     #
-    # The summary totals are derived from the chart instead of running a
-    # second amount-table aggregate: every decision falls in exactly one
-    # period, so summing the per-period counts/amounts equals the overall
-    # total.  That halves the number of cold scans over
-    # ``core_decisionamountfield``.
-    activity_data = (
-        qs.annotate(period=dj_models.F(period_column))
-        .values("period")
-        .annotate(
-            count=dj_models.Count("id", distinct=True),
-            total_amount=amount_sum_excluding_kae(),
+    # With the flag off — or with an amount-range facet, which annotates the
+    # queryset and fans out the amount join — this stays live.  The chart
+    # totals are derived from the groups instead of a second aggregate:
+    # every decision falls in exactly one period.
+    use_summary = use_amount_summaries("date_range") and not qs.query.annotations
+    summary_scope = _summary_scope_from_qs(qs) if use_summary else None
+    if summary_scope is not None:
+        activity_data = _summary_scope_activity(summary_scope, period_column)
+    elif use_summary:
+        activity_data = (
+            qs.annotate(period=dj_models.F(period_column))
+            .values("period")
+            .annotate(
+                count=dj_models.Count("id"),
+                total_amount=_summary_total(),
+            )
+            .order_by("period")
         )
-        .order_by("period")
-    )
+    else:
+        activity_data = (
+            qs.annotate(period=dj_models.F(period_column))
+            .values("period")
+            .annotate(
+                count=dj_models.Count("id", distinct=True),
+                total_amount=amount_sum_excluding_kae(),
+            )
+            .order_by("period")
+        )
 
     chart_data = []
     total_amount_decimal = 0
