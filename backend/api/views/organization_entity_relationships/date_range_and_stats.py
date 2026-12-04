@@ -398,7 +398,13 @@ def relationship_decisions_api(request, afm, orgUid):
         )
 
         return Response(
-            paginate_decisions(qs, page=page, page_size=page_size, count_qs=count_qs)
+            paginate_decisions(
+                qs,
+                page=page,
+                page_size=page_size,
+                count_qs=count_qs,
+                counterpart_afm=afm,
+            )
         )
 
     except Exception as e:

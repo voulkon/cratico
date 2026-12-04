@@ -93,6 +93,24 @@ def amount_sum_excluding_kae():
     )
 
 
+def decision_summary_total():
+    """Sum the 1:1 decision amount summary (canonical, unfiltered)."""
+    return Coalesce(
+        Sum("amount_summary__total_amount"),
+        Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
+def relationship_summary_total():
+    """Sum relationship amount summaries (counterpart grain)."""
+    return Coalesce(
+        Sum("amount_summary__total_amount"),
+        Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
 def effective_amount_sum_excluding_kae():
     """Verified-aware sum excluding KAE rows (combines both helpers)."""
     return effective_amount_sum(
