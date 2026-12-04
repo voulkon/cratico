@@ -169,7 +169,9 @@ def effective_linked_amount_sum(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -181,7 +183,9 @@ def effective_linked_amount_avg(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -193,7 +197,9 @@ def effective_linked_amount_max(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -205,7 +211,9 @@ def effective_linked_amount_min(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
