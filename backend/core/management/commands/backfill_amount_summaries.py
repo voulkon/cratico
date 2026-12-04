@@ -12,7 +12,10 @@ The command is restartable and idempotent. It has two phases per table:
 
 Batches are committed one transaction at a time so a killed run can resume with
 ``--start-id`` / ``--relationship-start-id`` and no single transaction spans the
-whole table.
+whole table.  The two passes are separate, so ``--phase rows`` / ``--phase
+totals`` lets a run that died between them finish the other pass without
+rescoping the id range.  A transient dropped connection is retried for the same
+batch; the batch transaction is atomic, so a retry cannot double-apply.
 """
 
 import time
@@ -20,7 +23,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection, transaction
+from django.db import OperationalError, connection, transaction
 
 from core.services.amount_summary_sql import (
     AMOUNT_TABLE,
@@ -128,6 +131,27 @@ class Command(BaseCommand):
             action="store_true",
             help="Do not update summaries whose recomputed total is zero.",
         )
+        parser.add_argument(
+            "--phase",
+            choices=("all", "rows", "totals"),
+            default="all",
+            help=(
+                "all (default), rows (insert/repair summary rows only), or "
+                "totals (recompute totals only; summary rows must exist)."
+            ),
+        )
+        parser.add_argument(
+            "--max-retries",
+            type=int,
+            default=3,
+            help="Retries for a batch whose connection drops (default: 3).",
+        )
+        parser.add_argument(
+            "--retry-delay",
+            type=float,
+            default=5.0,
+            help="Base seconds between retries; grows linearly (default: 5).",
+        )
         scope = parser.add_mutually_exclusive_group()
         scope.add_argument(
             "--decisions-only",
@@ -145,6 +169,9 @@ class Command(BaseCommand):
         self.recompute_all = options["recompute_all"]
         self.skip_zero_rows = options["skip_zero_rows"]
         self.sleep = options["sleep"]
+        self.phase = options["phase"]
+        self.max_retries = options["max_retries"]
+        self.retry_delay = options["retry_delay"]
         self.decision_batch_size = options["decision_batch_size"]
         self.relationship_batch_size = options["relationship_batch_size"]
         self.decision_ids = self._parse_ids(options["ids"], "--ids")
@@ -154,6 +181,10 @@ class Command(BaseCommand):
 
         if self.sleep < 0:
             raise CommandError("--sleep cannot be negative.")
+        if self.max_retries < 0:
+            raise CommandError("--max-retries cannot be negative.")
+        if self.retry_delay < 0:
+            raise CommandError("--retry-delay cannot be negative.")
         if self.decision_batch_size < 1:
             raise CommandError("--decision-batch-size must be at least 1.")
         if self.relationship_batch_size < 1:
@@ -196,26 +227,34 @@ class Command(BaseCommand):
             return
 
         if run_decisions:
-            self._zero_rows("decision", decision_batches, self._decision_zero_rows_sql)
-            self._totals(
-                "decision",
-                "decision_id",
-                DECISION_SUMMARY_TABLE,
-                decision_batches,
-                self._decision_totals_sql,
-            )
+            if self.phase in ("all", "rows"):
+                self._zero_rows(
+                    "decision", decision_batches, self._decision_zero_rows_sql
+                )
+            if self.phase in ("all", "totals"):
+                self._totals(
+                    "decision",
+                    "decision_id",
+                    DECISION_SUMMARY_TABLE,
+                    decision_batches,
+                    self._decision_totals_sql,
+                )
 
         if run_relationships:
-            self._zero_rows(
-                "relationship", relationship_batches, self._relationship_zero_rows_sql
-            )
-            self._totals(
-                "relationship",
-                "relationship_id",
-                RELATIONSHIP_SUMMARY_TABLE,
-                relationship_batches,
-                self._relationship_totals_sql,
-            )
+            if self.phase in ("all", "rows"):
+                self._zero_rows(
+                    "relationship",
+                    relationship_batches,
+                    self._relationship_zero_rows_sql,
+                )
+            if self.phase in ("all", "totals"):
+                self._totals(
+                    "relationship",
+                    "relationship_id",
+                    RELATIONSHIP_SUMMARY_TABLE,
+                    relationship_batches,
+                    self._relationship_totals_sql,
+                )
 
         self.stdout.write(self.style.SUCCESS("Amount summary backfill complete."))
 
@@ -446,9 +485,12 @@ class Command(BaseCommand):
 
         for batch in batches:
             batch_started = time.monotonic()
-            with transaction.atomic(), connection.cursor() as cursor:
+
+            def run_batch(cursor, batch=batch):
                 cursor.execute(sql_builder(batch.parent_where), batch.params)
-                inserted = cursor.rowcount
+                return cursor.rowcount
+
+            inserted = self._execute_batch(label, "zero-rows", batch, run_batch)
             processed += batch.span
             self._log_progress(
                 label,
@@ -459,6 +501,7 @@ class Command(BaseCommand):
                 inserted,
                 started,
                 batch_started,
+                batch_ids=self._scope_label([batch]),
             )
             self._pause()
 
@@ -476,7 +519,8 @@ class Command(BaseCommand):
 
         for batch in batches:
             batch_started = time.monotonic()
-            with transaction.atomic(), connection.cursor() as cursor:
+
+            def run_batch(cursor, batch=batch):
                 if self.recompute_all:
                     cursor.execute(
                         f"UPDATE {summary_table} SET total_amount = 0 "
@@ -486,7 +530,9 @@ class Command(BaseCommand):
                 cursor.execute(
                     sql_builder(batch.amount_where, self.skip_zero_rows), batch.params
                 )
-                updated = cursor.rowcount
+                return cursor.rowcount
+
+            updated = self._execute_batch(label, "totals", batch, run_batch)
             processed += batch.span
             self._log_progress(
                 label,
@@ -497,15 +543,70 @@ class Command(BaseCommand):
                 updated,
                 started,
                 batch_started,
+                batch_ids=self._scope_label([batch]),
             )
             self._pause()
+
+    def _execute_batch(self, label, phase, batch, operation):
+        """Run one atomic batch, retrying a dropped/restarted connection.
+
+        The batch transaction is atomic and both passes are idempotent, so a
+        retry after an ambiguous commit cannot double-apply the work.
+        """
+        attempts = self.max_retries + 1
+        for attempt in range(1, attempts + 1):
+            try:
+                with transaction.atomic(), connection.cursor() as cursor:
+                    return operation(cursor)
+            except OperationalError as exc:
+                if attempt >= attempts or not self._is_transient(exc):
+                    raise
+                try:
+                    connection.close()
+                except Exception:
+                    pass
+                delay = self.retry_delay * attempt
+                self.stderr.write(
+                    self.style.WARNING(
+                        f"{label} {phase}: connection lost "
+                        f"(ids {self._scope_label([batch])}), "
+                        f"retry {attempt}/{self.max_retries} in {delay:.1f}s"
+                    )
+                )
+                time.sleep(delay)
+
+    @staticmethod
+    def _is_transient(exc):
+        message = str(exc).lower()
+        return any(
+            marker in message
+            for marker in (
+                "server closed the connection unexpectedly",
+                "connection already closed",
+                "connection is closed",
+                "terminating connection due to administrator command",
+                "connection reset by peer",
+                "no connection to the server",
+                "could not connect",
+                "connection refused",
+            )
+        )
 
     def _pause(self):
         if self.sleep:
             time.sleep(self.sleep)
 
     def _log_progress(
-        self, label, phase, processed, total, span, rows, started, batch_started
+        self,
+        label,
+        phase,
+        processed,
+        total,
+        span,
+        rows,
+        started,
+        batch_started,
+        batch_ids="",
     ):
         elapsed = time.monotonic() - started
         rate = processed / elapsed if elapsed else 0
@@ -513,9 +614,10 @@ class Command(BaseCommand):
         eta = timedelta(seconds=remaining / rate) if rate else None
         eta_text = self._format_duration(eta) if eta is not None else "?"
         batch_elapsed = time.monotonic() - batch_started
+        ids_text = f", ids {batch_ids}" if batch_ids else ""
         self.stdout.write(
             f"  {label} {phase}: {processed:,}/{total:,} parents "
-            f"({span:,} ids, {rows:,} rows, {batch_elapsed:.2f}s, "
+            f"({span:,} ids, {rows:,} rows{ids_text}, {batch_elapsed:.2f}s, "
             f"{rate:,.0f} parents/s, ETA {eta_text})"
         )
 
