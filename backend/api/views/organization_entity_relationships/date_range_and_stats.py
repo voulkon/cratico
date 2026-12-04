@@ -337,7 +337,19 @@ def relationship_decisions_api(request, afm, orgUid):
             request=request,
         )
 
-        return Response(paginate_decisions(qs, page=page, page_size=page_size))
+        # The paginator count must not inherit the ``calculated_amount``
+        # annotation or its amount-table join (see 01.organization-page docs).
+        count_qs = apply_decision_facets(
+            decisions_qs,
+            start_dt=start_dt,
+            end_dt=end_dt,
+            request=request,
+            count_only=True,
+        )
+
+        return Response(
+            paginate_decisions(qs, page=page, page_size=page_size, count_qs=count_qs)
+        )
 
     except Exception as e:
         logger.exception(

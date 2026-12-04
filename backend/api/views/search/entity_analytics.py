@@ -12,7 +12,6 @@ from core.services.financial_calculation_service import financial_service
 from core.services.search_analytics_service import SearchAnalyticsService
 from core.utils.performance_monitoring import monitor_query_performance
 from django.conf import settings
-from django.core.paginator import Paginator
 from django.db import models
 
 from django.utils import timezone
@@ -22,11 +21,7 @@ from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
 from rest_framework.response import Response
 
-from .base import (
-    get_entity_decisions_queryset,
-    get_entity_info,
-    serialize_decision_with_entities,
-)
+from .base import get_entity_decisions_queryset, get_entity_info
 
 
 @swagger_auto_schema(
@@ -464,9 +459,9 @@ def entity_decisions_api_dev(request, entity_type, entity_id):
         # Apply all standard facets via shared helper (date, search, status,
         # decision types, amount range, sort)
         from core.services.decision_facets import apply_decision_facets
+        from core.services.decision_projections import paginate_decisions
 
-        decisions_qs = apply_decision_facets(
-            decisions_qs,
+        facet_kwargs = dict(
             start_dt=start_dt,
             end_dt=end_dt,
             search_query=search_query,
@@ -476,80 +471,25 @@ def entity_decisions_api_dev(request, entity_type, entity_id):
             sort_by=sort_by,
             status_filter=status_filter,
         )
+        decisions_qs = apply_decision_facets(decisions_qs, **facet_kwargs)
 
-        # Add prefetch_related for optimization
-        decisions_qs = decisions_qs.select_related(
-            "decision_type", "organization", "text_extraction"
-        ).prefetch_related("kae_amounts", "signers")
-
-        # Pagination
-        paginator = Paginator(decisions_qs, page_size)
-        page_obj = paginator.get_page(page)
-
-        # Log search completion
-        if search_tracking:
-            search_log = SearchAnalyticsService.log_search_complete(
-                search_tracking, paginator.count
-            )
-
-        # ── Batch-fetch entity relationships (eliminates N+1) ──────────────
-        from core.models.entities import DecisionEntityRelationship
-        from core.services.decision_facets import effective_linked_amount_sum
-
-        decision_ids = [d.id for d in page_obj]
-        entity_relationships_qs = (
-            DecisionEntityRelationship.objects.filter(decision_id__in=decision_ids)
-            .select_related("entity")
-            .annotate(total_amount=effective_linked_amount_sum())
+        # The paginator total comes from a count-only queryset, so COUNT(*)
+        # does not inherit the calculated_amount annotation or its
+        # amount-table join (see 01.organization-page docs).
+        count_qs = apply_decision_facets(
+            get_entity_decisions_queryset(entity_type, entity_id),
+            count_only=True,
+            **facet_kwargs,
         )
 
-        relationships_by_decision = {}
-        for rel in entity_relationships_qs:
-            if rel.decision_id not in relationships_by_decision:
-                relationships_by_decision[rel.decision_id] = []
-            relationships_by_decision[rel.decision_id].append({
-                "role": rel.role,
-                "entity": {
-                    "afm": rel.entity.afm,
-                    "name": rel.entity.name,
-                    "entity_type": rel.entity.entity_type,
-                },
-                "total_amount": float(rel.total_amount) if rel.total_amount else 0,
-            })
-
-        # ── Batch-fetch per-decision one-liners (eliminates N+1) ───────────
-        from core.services.decision_projections import build_one_liners_by_decision
-
-        one_liners_by_decision = build_one_liners_by_decision(decision_ids)
-
-        # Serialize results with entity data embedded
-        results = []
-        for decision in page_obj:
-            entity_rels = relationships_by_decision.get(decision.id, [])
-            decision_data = serialize_decision_with_entities(decision, entity_rels)
-
-            # Include organization object for entity pages
-            if decision.organization:
-                decision_data["organization"] = {
-                    "uid": decision.organization.uid,
-                    "label": decision.organization.label,
-                }
-            decision_data["one_liner"] = (
-                one_liners_by_decision.get(decision.id, {}) or {}
-            ).get("one_liner")
-            results.append(decision_data)
-
-        response_data = {
-            "results": results,
-            "pagination": {
-                "current_page": page,
-                "total_pages": paginator.num_pages,
-                "total_count": paginator.count,
-                "has_next": page_obj.has_next(),
-                "has_previous": page_obj.has_previous(),
-                "page_size": page_size,
-            },
-            "filters": {
+        # paginate_decisions owns the whole pagination shape: precomputed
+        # count, one page query, batched relationships, one-liners, and
+        # invalid amounts, plus the results/pagination/filters payload.
+        response_data = paginate_decisions(
+            decisions_qs,
+            page=page,
+            page_size=page_size,
+            filters={
                 "search_query": search_query,
                 "status": status_filter,
                 "start_date": start_date_str,
@@ -559,11 +499,16 @@ def entity_decisions_api_dev(request, entity_type, entity_id):
                 "min_amount": min_amount,
                 "max_amount": max_amount,
             },
-        }
+            count_qs=count_qs,
+        )
 
-        # Add search tracking ID for frontend click tracking
-        if search_tracking and "search_log" in locals():
-            response_data["search_log_id"] = search_log.id
+        # Log search completion
+        if search_tracking:
+            search_log = SearchAnalyticsService.log_search_complete(
+                search_tracking, response_data["pagination"]["total_count"]
+            )
+            if search_log is not None:
+                response_data["search_log_id"] = search_log.id
 
         return Response(response_data)
 
