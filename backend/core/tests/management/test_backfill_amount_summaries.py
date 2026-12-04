@@ -305,3 +305,85 @@ def test_skip_zero_rows_does_not_touch_zero_totals():
     assert DecisionAmountSummary.objects.get(
         decision_id=nonzero.id
     ).total_amount == Decimal("5")
+
+
+def test_phase_rows_only_leaves_totals_for_totals_phase():
+    from conftest import DecisionFactory
+
+    decision = DecisionFactory()
+    add_amount(decision, 40)
+    DecisionAmountSummary.objects.filter(decision_id=decision.id).update(
+        total_amount=0
+    )
+
+    run("--decisions-only", "--phase", "rows", "--sleep", "0")
+
+    assert DecisionAmountSummary.objects.get(
+        decision_id=decision.id
+    ).total_amount == Decimal("0")
+
+    run("--decisions-only", "--phase", "totals", "--sleep", "0")
+
+    assert DecisionAmountSummary.objects.get(
+        decision_id=decision.id
+    ).total_amount == Decimal("40")
+
+
+def test_phase_totals_only_never_inserts_rows():
+    from conftest import DecisionFactory
+
+    decision = DecisionFactory()
+    add_amount(decision, 40)
+    DecisionAmountSummary.objects.filter(decision_id=decision.id).delete()
+
+    run("--decisions-only", "--phase", "totals", "--sleep", "0")
+
+    assert not DecisionAmountSummary.objects.filter(
+        decision_id=decision.id
+    ).exists()
+
+
+def test_progress_logs_batch_id_range():
+    from conftest import DecisionFactory
+
+    decision = DecisionFactory()
+    add_amount(decision, 5)
+
+    output = run("--decisions-only", "--decision-batch-size", "1", "--sleep", "0")
+
+    assert f"ids {decision.id}..{decision.id}" in output
+
+
+def test_execute_batch_retries_a_dropped_connection():
+    from unittest.mock import patch
+
+    from django.db import OperationalError
+
+    from core.management.commands.backfill_amount_summaries import Batch, Command
+
+    command = Command(stdout=io.StringIO(), stderr=io.StringIO())
+    command.max_retries = 1
+    command.retry_delay = 0
+    batch = Batch(
+        where="BETWEEN %s AND %s",
+        amount_column="decision_id",
+        params=[1, 1],
+        span=1,
+    )
+    calls = []
+
+    def operation(cursor):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OperationalError("server closed the connection unexpectedly")
+        cursor.execute("SELECT 1")
+        return cursor.rowcount
+
+    with patch(
+        "core.management.commands.backfill_amount_summaries.connection.close"
+    ) as close, patch("core.management.commands.backfill_amount_summaries.time.sleep"):
+        result = command._execute_batch("decision", "zero-rows", batch, operation)
+
+    assert result == 1
+    assert len(calls) == 2
+    close.assert_called_once()
