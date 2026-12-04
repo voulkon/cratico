@@ -37,6 +37,7 @@ from core.schemas.financial import (
 )
 from core.services.decision_facets import (
     daf_effective_value,
+    decision_summary_total,
     effective_linked_amount_avg,
     effective_linked_amount_max,
     effective_linked_amount_min,
@@ -98,16 +99,17 @@ class FinancialCalculationService:
         self.default_currency = "EUR"
 
     @staticmethod
-    def _relationship_total_expression():
+    def _relationship_total_expression(phase="counterparts"):
         """Counterpart total over relationship summaries, or the live rows.
 
         Task 10: the relationship summary is keyed by relationship_id and
         already holds the D1 canonical total for its linked amount rows, so a
         group-by-entity sum is the same number without the amount-table join.
+        Callers outside the counterpart pages pass ``phase='remaining'``.
         ``direct_assignments_only`` deliberately stays live until its API
         contract (avg/min/max) is pruned (recorded Task 20 deferral).
         """
-        if use_amount_summaries("counterparts"):
+        if use_amount_summaries(phase):
             return Coalesce(
                 Sum("amount_summary__total_amount"),
                 Value(Decimal("0")),
@@ -145,7 +147,9 @@ class FinancialCalculationService:
         qs = self._get_entity_relationships_queryset(
             entity, start_date, end_date, roles
         )
-        result = qs.aggregate(total=effective_linked_amount_sum())
+        result = qs.aggregate(
+            total=self._relationship_total_expression("remaining")
+        )
         return result["total"] or Decimal("0.00")
 
     @monitor_query_performance(include_context=True)
@@ -166,8 +170,9 @@ class FinancialCalculationService:
         )
 
         # Aggregate at database level for performance
+        relationship_total = self._relationship_total_expression("remaining")
         received_stats = received_qs.aggregate(
-            total_received=effective_linked_amount_sum(),
+            total_received=relationship_total,
             decision_count=Count("decision", distinct=True),
             avg_amount=effective_linked_amount_avg(),
             unique_organizations=Count("decision__organization", distinct=True),
@@ -179,7 +184,7 @@ class FinancialCalculationService:
                 "decision__organization__uid", "decision__organization__label"
             )
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=relationship_total,
                 decision_count=Count("decision", distinct=True),
             )
             .order_by("-total_amount")[:10]
@@ -189,7 +194,7 @@ class FinancialCalculationService:
         role_breakdown = (
             received_qs.values("role")
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=relationship_total,
                 decision_count=Count("decision", distinct=True),
             )
             .order_by("-total_amount")
@@ -260,7 +265,7 @@ class FinancialCalculationService:
             qs.annotate(period=F(period_column))
             .values("period")
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=self._relationship_total_expression("remaining"),
                 decision_count=Count("decision", distinct=True),
             )
             .order_by("period")
@@ -371,7 +376,9 @@ class FinancialCalculationService:
         qs = self._get_organization_relationships_queryset(
             organization, start_date, end_date, roles
         )
-        result = qs.aggregate(total=effective_linked_amount_sum())
+        result = qs.aggregate(
+            total=self._relationship_total_expression("remaining")
+        )
         return result["total"] or Decimal("0.00")
 
     def get_organization_expenditure_breakdown(
@@ -398,7 +405,7 @@ class FinancialCalculationService:
             breakdown = (
                 qs.values("entity__afm", "entity__name")
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=self._relationship_total_expression("remaining"),
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("-total_amount")
@@ -414,7 +421,7 @@ class FinancialCalculationService:
                 qs.annotate(period=F(period_column))
                 .values("period")
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=self._relationship_total_expression("remaining"),
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("period")
@@ -426,7 +433,7 @@ class FinancialCalculationService:
                     "decision__decision_type__uid", "decision__decision_type__label"
                 )
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=self._relationship_total_expression("remaining"),
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("-total_amount")
@@ -498,8 +505,6 @@ class FinancialCalculationService:
                     | Q(afm__icontains=search_query)
                 ).values_list("afm", flat=True)
             else:
-                from django.contrib.postgres.search import SearchQuery
-
                 fts_query = SearchService._build_prefix_search_query(search_query)
                 matching_afms = AFMEntity.objects.filter(
                     afm__in=counterpart_afms,
@@ -514,12 +519,8 @@ class FinancialCalculationService:
         # Query with pagination.  The direct-assignment dashboard still exposes
         # avg/min/max, so it keeps the live amount-row aggregate; the card list
         # reads only total/count and uses the relationship summary.
-        summary_mode = use_amount_summaries("counterparts") and not direct_assignments_only
-        total_expr = (
-            effective_linked_amount_sum()
-            if direct_assignments_only
-            else self._relationship_total_expression()
-        )
+        summary_mode = use_amount_summaries("counterparts")
+        total_expr = self._relationship_total_expression("counterparts")
         if summary_mode:
             aggregates = {
                 "total_amount": total_expr,
@@ -637,8 +638,6 @@ class FinancialCalculationService:
                     | Q(latin_name__icontains=search_query)
                 ).values_list("uid", flat=True)
             else:
-                from django.contrib.postgres.search import SearchQuery
-
                 fts_query = SearchService._build_prefix_search_query(search_query)
                 matching_uids = Organization.objects.filter(
                     uid__in=counterpart_uids,
@@ -734,7 +733,7 @@ class FinancialCalculationService:
                 "entity__entity_type",
             )
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=self._relationship_total_expression("remaining"),
                 decision_count=Count("decision", distinct=True),
             )
             .filter(total_amount__gt=0)
@@ -920,7 +919,9 @@ class FinancialCalculationService:
         relationships = (
             DecisionEntityRelationship.objects.filter(decision_id__in=decision_ids)
             .select_related("entity")
-            .annotate(total_amount=effective_linked_amount_sum())
+            .annotate(
+                total_amount=self._relationship_total_expression("remaining")
+            )
         )
 
         result: dict[int, list[EntityAmount]] = {did: [] for did in decision_ids}
@@ -1162,9 +1163,15 @@ class FinancialCalculationService:
         # daf_effective_sum excludes amounts flagged as non-monetary (AFM/KAE).
         from core.services.decision_facets import daf_effective_sum
 
-        total_amount_accurate = DecisionAmountField.objects.filter(
-            decision__in=decisions_queryset
-        ).aggregate(total=daf_effective_sum())["total"] or Decimal("0.00")
+        if use_amount_summaries("remaining"):
+            total_amount_accurate = (
+                decisions_queryset.aggregate(total=decision_summary_total())["total"]
+                or Decimal("0.00")
+            )
+        else:
+            total_amount_accurate = DecisionAmountField.objects.filter(
+                decision__in=decisions_queryset
+            ).aggregate(total=daf_effective_sum())["total"] or Decimal("0.00")
 
         # Get decision count and basic stats
         decision_stats = decisions_queryset.aggregate(

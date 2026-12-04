@@ -16,7 +16,11 @@ from core.models.decisions import Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
 from core.models.entities import DecisionAmountField, DecisionEntityRelationship
 from core.schemas.decision_detail import DecisionDetailResponse
-from core.services.decision_facets import effective_linked_amount_sum
+from core.services.decision_facets import (
+    effective_linked_amount_sum,
+    relationship_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.non_monetary_value_guard import collect_self_counterparts
 
 
@@ -379,7 +383,11 @@ def decision_entities(request, decision_ref):
         DecisionEntityRelationship.objects.filter(decision=decision)
         .values("role", "entity")  # GROUP BY role, entity
         .annotate(
-            total_amount=effective_linked_amount_sum(),
+            total_amount=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            ),
             # ``effective_linked_amount_sum`` joins ``linked_amounts``, so a
             # relationship with several amounts fans out.  Count distinct
             # relationship rows, and aggregate the currency instead of
