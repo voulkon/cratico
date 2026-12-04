@@ -162,9 +162,6 @@ class DecisionEntityRelationship(models.Model):
         indexes = [
             models.Index(fields=["decision", "role"]),
             models.Index(fields=["entity", "role"]),
-            # Additional index for decision lookups
-            models.Index(fields=["decision"]),
-            models.Index(fields=["entity"]),
         ]
 
     def __str__(self):
