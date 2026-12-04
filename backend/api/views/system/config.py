@@ -50,9 +50,17 @@ def auth_config(request):
     # exposed in production by default.
     if getattr(settings, "EXPOSE_E2E_OPERATIONAL_CONFIG", False):
         from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
-        
+
         payload["throttle"] = {
-            "anon_daily_limit": getattr(settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT),
+            # The middleware reads the FeatureFlag first, so the E2E contract
+            # must report the same effective value (the DB override wins over
+            # the env-backed settings default).
+            "anon_daily_limit": feature_flags.get_value(
+                "ANON_API_DAILY_LIMIT",
+                default=getattr(
+                    settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT
+                ),
+            ),
             "security_monitoring_enabled": feature_flags.is_enabled(
                 "SECURITY_MONITORING_ENABLED"
             ),
