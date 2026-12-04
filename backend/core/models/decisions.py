@@ -51,6 +51,7 @@ class DecisionQuerySet(models.QuerySet):
 
 class DecisionManager(models.Manager.from_queryset(DecisionQuerySet)):
     """Custom manager that exposes DecisionQuerySet methods."""
+
     pass
 
 
@@ -187,7 +188,6 @@ class Decision(models.Model):
         _("Financial Year"),
         null=True,
         blank=True,
-        db_index=True,
         help_text=_("Extracted from extraFieldValues.financialYear"),
     )
     # Using DecimalField for monetary values is crucial
@@ -349,8 +349,6 @@ class Decision(models.Model):
             models.Index(fields=["issue_date", "status"]),
             # Efficient date grouping indexes
             models.Index(fields=["organization", "issue_date_day"]),
-            models.Index(fields=["organization", "issue_date_month"]),
-            models.Index(fields=["organization", "issue_date_year"]),
             # Publish-date grouping (mirrors Diavgeia API from_date / to_date)
             models.Index(fields=["organization", "publish_date_day"]),
             # Import-time range scans.  The post-import amount
@@ -445,8 +443,6 @@ class DecisionAmountKAE(models.Model):
         verbose_name_plural = _("Decision KAE Amounts")
         unique_together = [["decision", "kae"]]
         indexes = [
-            # Basic indexes
-            models.Index(fields=["kae"]),
             # NEW: Critical for aggregation queries
             models.Index(fields=["decision", "amount"]),  # For Sum operations
             models.Index(fields=["amount"]),  # For general amount queries
