@@ -15,7 +15,11 @@ from api.utils.url_prefixes import (
 )
 from core.models.feature_flags import FeatureFlag, FeatureFlagAuditLog
 from core.models.types import ActType
-from core.services.feature_flag_service import feature_flags
+from core.services.feature_flag_service import (
+    AMOUNT_SUMMARY_FLAG_KEY,
+    AMOUNT_SUMMARY_PHASES,
+    feature_flags,
+)
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
@@ -124,6 +128,18 @@ class FeatureFlagForm(forms.ModelForm):
         label="Recording Mode",
     )
 
+    # Dynamic field for USE_AMOUNT_SUMMARIES read-path phases
+    selected_amount_summary_phases = forms.MultipleChoiceField(
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text=(
+            "Select the read paths allowed to use the amount-summary tables. "
+            "Empty means all summary reads are off; tables and triggers keep "
+            "running, so rollback is immediate."
+        ),
+        label="Enabled Read-Path Phases",
+    )
+
     # Dynamic field for integer-type flags (e.g., SEARCH_DEBOUNCE_MS)
     selected_integer = forms.IntegerField(
         required=False,
@@ -168,6 +184,17 @@ class FeatureFlagForm(forms.ModelForm):
 
         # Customize checkbox labels for users to show email
         self.fields["selected_users"].label_from_instance = lambda obj: obj.email
+
+        phase_labels = {
+            "date_range": "date_range — organization date range, statistics, decision types",
+            "decision_list": "decision_list — decision-list amount annotation, filter, sort",
+            "counterparts": "counterparts — top counterparts and entity aggregates",
+            "relationship_page": "relationship_page — counterpart page date range, statistics, decision types",
+            "remaining": "remaining — other unfiltered decision/relationship aggregates",
+        }
+        self.fields["selected_amount_summary_phases"].choices = [
+            (phase, phase_labels.get(phase, phase)) for phase in AMOUNT_SUMMARY_PHASES
+        ]
 
         # Dynamically populate exempt prefix choices
         all_prefixes = get_all_url_module_prefixes()
@@ -355,8 +382,24 @@ class FeatureFlagForm(forms.ModelForm):
             except (TypeError, ValueError):
                 pass
 
+        if (
+            self.instance
+            and self.instance.pk
+            and self.instance.key == AMOUNT_SUMMARY_FLAG_KEY
+        ):
+            selected = self.instance.list_value or []
+            if isinstance(selected, str):
+                selected = [selected]
+            selected = {str(value).strip().lower() for value in selected}
+            if selected & {"all", "*"}:
+                selected = set(AMOUNT_SUMMARY_PHASES)
+            self.fields["selected_amount_summary_phases"].initial = [
+                phase for phase in AMOUNT_SUMMARY_PHASES if phase in selected
+            ]
+
         # Show/hide fields based on value_type
         if self.instance and self.instance.pk:
+            self.fields["selected_amount_summary_phases"].widget = forms.HiddenInput()
             if self.instance.value_type == "boolean":
                 self.fields["list_value"].widget = forms.HiddenInput()
                 self.fields["string_value"].widget = forms.HiddenInput()
@@ -373,8 +416,25 @@ class FeatureFlagForm(forms.ModelForm):
             elif self.instance.value_type == "list":
                 self.fields["enabled"].widget = forms.HiddenInput()
                 self.fields["default_value"].widget = forms.HiddenInput()
+                if self.instance.key == AMOUNT_SUMMARY_FLAG_KEY:
+                    self.fields["list_value"].widget = forms.HiddenInput()
+                    self.fields["selected_decision_types"].widget = forms.HiddenInput()
+                    self.fields["selected_exempt_prefixes"].widget = forms.HiddenInput()
+                    self.fields["always_exempt_prefixes_display"].widget = (
+                        forms.HiddenInput()
+                    )
+                    self.fields["selected_users"].widget = forms.HiddenInput()
+                    self.fields["additional_emails"].widget = forms.HiddenInput()
+                    self.fields["selected_amount_summary_phases"].widget = (
+                        forms.CheckboxSelectMultiple(
+                            choices=self.fields[
+                                "selected_amount_summary_phases"
+                            ].choices,
+                            attrs={"style": "list-style: none; padding-left: 0;"},
+                        )
+                    )
                 # For FILTER_DECISION_TYPES, show the nice checkbox UI
-                if self.instance.key == "FILTER_DECISION_TYPES":
+                elif self.instance.key == "FILTER_DECISION_TYPES":
                     # Hide the raw JSON field, show the checkbox UI instead
                     self.fields["list_value"].widget = forms.HiddenInput()
                     self.fields["selected_exempt_prefixes"].widget = forms.HiddenInput()
@@ -482,6 +542,14 @@ class FeatureFlagForm(forms.ModelForm):
     def clean(self):
         cleaned_data = super().clean()
         value_type = cleaned_data.get("value_type", "boolean")
+
+        if (
+            cleaned_data.get("key") == AMOUNT_SUMMARY_FLAG_KEY
+            and value_type == "list"
+        ):
+            cleaned_data["list_value"] = list(
+                cleaned_data.get("selected_amount_summary_phases", [])
+            )
 
         # For FILTER_DECISION_TYPES, sync selected_decision_types to list_value
         if cleaned_data.get("key") == "FILTER_DECISION_TYPES" and value_type == "list":
@@ -653,6 +721,7 @@ class FeatureFlagAdmin(admin.ModelAdmin):
                     "selected_search_method",
                     "prerequisite_status_display",
                     "selected_recording_mode",
+                    "selected_amount_summary_phases",
                     "selected_integer",
                 ),
                 "description": "Configure the value based on the value type selected above.",
