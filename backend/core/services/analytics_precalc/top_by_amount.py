@@ -8,10 +8,13 @@ Two-layer design:
 
 from datetime import date, datetime
 
-from django.db import models
 
 from core.models.decisions import Decision
-from core.services.decision_facets import effective_amount_sum_excluding_kae
+from core.services.decision_facets import (
+    decision_summary_total,
+    effective_amount_sum_excluding_kae,
+)
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.decision_projections import paginate_decisions
 
 from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
@@ -47,7 +50,11 @@ def compute_top_by_amount(
             issue_date_day__lte=end_dt,
         )
         .annotate(
-            calculated_amount=effective_amount_sum_excluding_kae(),
+            calculated_amount=(
+                decision_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_amount_sum_excluding_kae()
+            ),
         )
         .exclude(calculated_amount__isnull=True)
         .order_by("-calculated_amount")
