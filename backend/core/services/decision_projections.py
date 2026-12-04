@@ -228,10 +228,19 @@ def build_entity_relationships_by_decision(decision_ids):
     if not decision_ids:
         return {}
 
+    if use_amount_summaries("counterparts"):
+        relationship_total = Coalesce(
+            models.F("amount_summary__total_amount"),
+            models.Value(Decimal("0")),
+            output_field=models.DecimalField(max_digits=15, decimal_places=2),
+        )
+    else:
+        relationship_total = effective_linked_amount_sum()
+
     relationships_qs = (
         DecisionEntityRelationship.objects.filter(decision_id__in=decision_ids)
         .select_related("entity")
-        .annotate(total_amount=effective_linked_amount_sum())
+        .annotate(total_amount=relationship_total)
     )
 
     relationships_by_decision: dict = {}

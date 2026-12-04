@@ -42,8 +42,10 @@ from core.services.decision_facets import (
     effective_linked_amount_min,
     effective_linked_amount_sum,
 )
+from core.services.feature_flag_service import use_amount_summaries
 from core.utils.performance_monitoring import monitor_query_performance
-from django.db.models import Count, F, Max, Min, Q, QuerySet, Sum
+from django.db.models import Count, DecimalField, F, Max, Min, Q, QuerySet, Sum, Value
+from django.db.models.functions import Coalesce
 
 
 class FinancialCalculationService:
@@ -94,6 +96,24 @@ class FinancialCalculationService:
 
     def __init__(self):
         self.default_currency = "EUR"
+
+    @staticmethod
+    def _relationship_total_expression():
+        """Counterpart total over relationship summaries, or the live rows.
+
+        Task 10: the relationship summary is keyed by relationship_id and
+        already holds the D1 canonical total for its linked amount rows, so a
+        group-by-entity sum is the same number without the amount-table join.
+        ``direct_assignments_only`` deliberately stays live until its API
+        contract (avg/min/max) is pruned (recorded Task 20 deferral).
+        """
+        if use_amount_summaries("counterparts"):
+            return Coalesce(
+                Sum("amount_summary__total_amount"),
+                Value(Decimal("0")),
+                output_field=DecimalField(max_digits=15, decimal_places=2),
+            )
+        return effective_linked_amount_sum()
 
     # =============================================================================
     # ENTITY-BASED CALCULATIONS
@@ -491,17 +511,32 @@ class FinancialCalculationService:
             else:
                 return CounterpartPage(results=[], total_count=0, has_more=False)
 
-        # Query with pagination
+        # Query with pagination.  The direct-assignment dashboard still exposes
+        # avg/min/max, so it keeps the live amount-row aggregate; the card list
+        # reads only total/count and uses the relationship summary.
+        summary_mode = use_amount_summaries("counterparts") and not direct_assignments_only
+        total_expr = (
+            effective_linked_amount_sum()
+            if direct_assignments_only
+            else self._relationship_total_expression()
+        )
+        if summary_mode:
+            aggregates = {
+                "total_amount": total_expr,
+                "decision_count": Count("decision", distinct=True),
+            }
+        else:
+            aggregates = {
+                "total_amount": total_expr,
+                "decision_count": Count("decision", distinct=True),
+                "avg_amount": effective_linked_amount_avg(),
+                "max_amount": effective_linked_amount_max(),
+                "min_amount": effective_linked_amount_min(),
+            }
+
         results = list(
-            qs
-            .values("entity__afm", "entity__name", "entity__entity_type")
-            .annotate(
-                total_amount=effective_linked_amount_sum(),
-                decision_count=Count("decision", distinct=True),
-                avg_amount=effective_linked_amount_avg(),
-                max_amount=effective_linked_amount_max(),
-                min_amount=effective_linked_amount_min(),
-            )
+            qs.values("entity__afm", "entity__name", "entity__entity_type")
+            .annotate(**aggregates)
             .filter(total_amount__gt=0)  # Only entities with amounts
             .order_by("-total_amount")[offset : offset + limit]
         )
@@ -513,20 +548,25 @@ class FinancialCalculationService:
             .count()
         )
 
-        return CounterpartPage(
-            results=[
-                CounterpartResult(
-                    entity_afm=row["entity__afm"],
-                    entity_name=row["entity__name"],
-                    entity_type=row["entity__entity_type"],
-                    total_amount=row["total_amount"] or Decimal("0.00"),
-                    decision_count=row["decision_count"],
+        rows = []
+        for row in results:
+            row_kwargs = {
+                "entity_afm": row["entity__afm"],
+                "entity_name": row["entity__name"],
+                "entity_type": row["entity__entity_type"],
+                "total_amount": row["total_amount"] or Decimal("0.00"),
+                "decision_count": row["decision_count"],
+            }
+            if not summary_mode:
+                row_kwargs.update(
                     avg_amount=row.get("avg_amount"),
                     max_amount=row.get("max_amount"),
                     min_amount=row.get("min_amount"),
                 )
-                for row in results
-            ],
+            rows.append(CounterpartResult(**row_kwargs))
+
+        return CounterpartPage(
+            results=rows,
             total_count=total_count,
             has_more=offset + limit < total_count,
         )
@@ -617,7 +657,7 @@ class FinancialCalculationService:
             qs
             .values("decision__organization__uid", "decision__organization__label")
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=self._relationship_total_expression(),
                 decision_count=Count("decision", distinct=True),
             )
             .filter(total_amount__gt=0)
