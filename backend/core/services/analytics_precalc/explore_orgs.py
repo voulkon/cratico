@@ -10,9 +10,13 @@ from datetime import date
 
 from django.db import models
 
-from core.services.decision_facets import effective_amount_max, effective_amount_sum
+from core.services.decision_facets import (
+    effective_amount_sum,
+    linked_relationship_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 
-from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
+from ._helpers import _make_aware_start, _make_aware_end, parse_date
 
 __all__ = [
     "compute_explore_orgs",
@@ -55,10 +59,15 @@ def compute_explore_orgs(
         decisions_qs.values("organization__uid", "organization__label")
         .annotate(
             count=models.Count("id", distinct=True),
-            total_amount=effective_amount_sum(
-                filter=models.Q(amount_fields__associated_relationship__isnull=False),
+            total_amount=(
+                linked_relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_amount_sum(
+                    filter=models.Q(
+                        amount_fields__associated_relationship__isnull=False
+                    ),
+                )
             ),
-            max_amount=effective_amount_max(),
         )
         .filter(organization__uid__isnull=False)
         .order_by("-count")[offset : offset + limit + 1]
@@ -79,7 +88,6 @@ def compute_explore_orgs(
                 "count": count,
                 "total_amount": total,
                 "avg_amount": total / count if count > 0 else 0,
-                "max_amount": float(org["max_amount"] or 0),
             }
         )
 

@@ -12,7 +12,11 @@ from typing import Optional
 from django.db import models
 
 from core.models.decisions import Decision
-from core.services.decision_facets import effective_amount_max, effective_amount_sum
+from core.services.decision_facets import (
+    effective_amount_sum,
+    linked_relationship_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 
 from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
 
@@ -42,12 +46,15 @@ def compute_explore_decision_types(
         decisions_qs.values("decision_type__uid")
         .annotate(
             count=models.Count("id", distinct=True),
-            total_amount=effective_amount_sum(
-                filter=models.Q(
-                    amount_fields__associated_relationship__isnull=False
-                ),
+            total_amount=(
+                linked_relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_amount_sum(
+                    filter=models.Q(
+                        amount_fields__associated_relationship__isnull=False
+                    ),
+                )
             ),
-            max_amount=effective_amount_max(),
             label=models.Max("decision_type__label"),
         )
         .filter(decision_type__uid__isnull=False)
@@ -65,7 +72,6 @@ def compute_explore_decision_types(
                 "count": count,
                 "total_amount": total,
                 "avg_amount": total / count if count > 0 else 0,
-                "max_amount": float(dt["max_amount"] or 0),
             }
         )
 
