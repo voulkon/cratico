@@ -12,11 +12,10 @@ from django.db.models import Count
 
 from core.models.entities import DecisionEntityRelationship
 from core.services.decision_facets import (
-    effective_linked_amount_avg,
-    effective_linked_amount_max,
-    effective_linked_amount_min,
     effective_linked_amount_sum,
+    relationship_summary_total,
 )
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.financial_calculation_service import financial_service
 
 from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
@@ -61,6 +60,12 @@ def compute_da_top_pairs(
         role__in=roles,
     )
 
+    total_expr = (
+        relationship_summary_total()
+        if use_amount_summaries("remaining")
+        else effective_linked_amount_sum()
+    )
+
     results = list(
         DecisionEntityRelationship.objects.filter(**base_filter)
         .values(
@@ -71,11 +76,8 @@ def compute_da_top_pairs(
             "entity__entity_type",
         )
         .annotate(
-            total_amount=effective_linked_amount_sum(),
+            total_amount=total_expr,
             decision_count=Count("decision", distinct=True),
-            avg_amount=effective_linked_amount_avg(),
-            max_amount=effective_linked_amount_max(),
-            min_amount=effective_linked_amount_min(),
         )
         .filter(total_amount__gt=0)
         .order_by("-total_amount")[offset : offset + limit]
@@ -83,7 +85,7 @@ def compute_da_top_pairs(
 
     combined_stats = DecisionEntityRelationship.objects.filter(**base_filter).aggregate(
         unique_org_entity_pairs=Count("id", distinct=True),
-        total_amount=effective_linked_amount_sum(),
+        total_amount=total_expr,
         total_decisions=Count("decision", distinct=True),
         unique_organizations=Count("decision__organization", distinct=True),
         unique_entities=Count("entity", distinct=True),
@@ -103,9 +105,6 @@ def compute_da_top_pairs(
             },
             "total_amount": str(r["total_amount"]) if r["total_amount"] else "0",
             "decision_count": r["decision_count"],
-            "avg_amount": str(r["avg_amount"]) if r["avg_amount"] else "0",
-            "max_amount": str(r["max_amount"]) if r["max_amount"] else "0",
-            "min_amount": str(r["min_amount"]) if r["min_amount"] else "0",
         }
         for r in results
     ]

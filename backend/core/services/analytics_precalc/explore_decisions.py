@@ -12,14 +12,17 @@ from typing import List, Optional
 
 from django.core.paginator import Paginator
 from django.db.models import (
-    Case, Count, DecimalField, F, OuterRef, Q, Subquery, When,
+    Case, DecimalField, F, OuterRef, Q, Subquery, When,
 )
 from loguru import logger
 
 from core.models.decisions import Decision
 from core.models.entities import DecisionEntityRelationship
-from core.services.decision_facets import effective_linked_amount_sum
-from core.services.feature_flag_service import feature_flags
+from core.services.decision_facets import (
+    effective_linked_amount_sum,
+    relationship_summary_total,
+)
+from core.services.feature_flag_service import feature_flags, use_amount_summaries
 from api.views.search.base import serialize_decision_with_entities
 
 from ._helpers import _make_aware_start, _make_aware_end, parse_date, response_cache
@@ -129,11 +132,16 @@ def compute_explore_decisions(
         )
 
     # ── Annotate with entity total amount ───────────────────────────
+    entity_total_expr = (
+        relationship_summary_total()
+        if use_amount_summaries("remaining")
+        else effective_linked_amount_sum()
+    )
     entity_amounts = (
         DecisionEntityRelationship.objects.filter(decision_id=OuterRef("pk"))
         .exclude(role__iexact="org")
         .values("decision_id")
-        .annotate(total=effective_linked_amount_sum())
+        .annotate(total=entity_total_expr)
         .values("total")
     )
     decisions_qs = decisions_qs.annotate(
@@ -177,7 +185,13 @@ def compute_explore_decisions(
     entity_relationships_qs = (
         DecisionEntityRelationship.objects.filter(decision_id__in=decision_ids)
         .select_related("entity")
-        .annotate(total_amount=effective_linked_amount_sum())
+        .annotate(
+            total_amount=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            )
+        )
     )
 
     relationships_by_decision: dict = {}
