@@ -8,8 +8,7 @@ decision must be cheap and side-effect free:
   * one Decision row, with ``created_at`` unchanged (it is in
     ``do_not_update_fields``),
   * no duplicate attachments or KAE amount rows,
-  * no second heavy-pipeline dispatch when the decision is HEALTHY,
-  * duplicate discovery tags are ignored.
+  * no second heavy-pipeline dispatch when the decision is HEALTHY.
 
 WARNING/ERROR decisions ARE re-dispatched on every refetch.  That is the known
 cost pinned by §4.4, so the test below makes a future policy change deliberate.
@@ -23,10 +22,6 @@ from core.models.decisions import Attachment, Decision, DecisionAmountKAE
 from core.models.import_jobs import ImportJob, ImportJobStatus
 from core.tasks.tasks_decisions_import import store_decisions_from_redis
 from core.tests.utils import create_decision_dto
-from core.utils.discovery_tracking import (
-    DiscoverySource,
-    add_discovery_source_to_decision,
-)
 
 pytestmark = pytest.mark.django_db
 
@@ -87,27 +82,6 @@ class TestImporterRefetch:
         assert Decision.objects.filter(ada=shared.ada).count() == 1
         assert Attachment.objects.filter(decision=decision).count() == attachments
         assert DecisionAmountKAE.objects.filter(decision=decision).count() == kae_rows
-
-
-class TestDiscoveryTagIdempotency:
-    def test_same_source_twice_does_not_grow_the_list(self, import_dto):
-        importer = DecisionImporter()
-        importer.import_many([import_dto(ada="REFETCH-DISC")])
-        decision = Decision.objects.get(ada="REFETCH-DISC")
-
-        add_discovery_source_to_decision(
-            decision, DiscoverySource.DEFAULT_SEARCH, notes="run 1"
-        )
-        decision.refresh_from_db()
-        first_count = len(decision.discovery_sources)
-
-        add_discovery_source_to_decision(
-            decision, DiscoverySource.DEFAULT_SEARCH, notes="run 2"
-        )
-        decision.refresh_from_db()
-
-        assert len(decision.discovery_sources) == first_count
-        assert first_count == 1
 
 
 class TestStoreHealthGuard:

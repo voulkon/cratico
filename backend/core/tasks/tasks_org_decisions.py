@@ -16,10 +16,6 @@ from celery import shared_task
 from core.constants.decision_import_constants import PICKLE_DIR
 from core.fetchers.diavgeia_fetcher import DiavgeiaFetcher
 from core.models.organizations import Organization
-from core.utils.discovery_tracking import (
-    DiscoverySource,
-    add_discovery_source_to_decision,
-)
 from loguru import logger
 
 
@@ -139,7 +135,7 @@ def fetch_org_decisions_to_pickle(
         # Save to pickle with metadata
         pickle_data = {
             "decisions": all_decisions,
-            "source_type": DiscoverySource.ORG_SPECIFIC,
+            "source_type": "org_specific",
             "search_params": search_params,
             "org_uid": org_uid,
             "fetched_at": datetime.utcnow().isoformat(),
@@ -182,10 +178,7 @@ def store_org_decisions_from_pickle(
     self, pickle_file: str, skip_opensearch: bool = False, delay_seconds: int = 0
 ):
     """
-    Load org-specific decisions from pickle and process with source tracking.
-
-    This is similar to store_decisions_from_pickle but tags decisions with
-    DiscoverySource.ORG_SPECIFIC to track they came from org-targeted search.
+    Load org-specific decisions from pickle and process them.
 
     Args:
         pickle_file: Path to pickle file
@@ -211,8 +204,7 @@ def store_org_decisions_from_pickle(
             )  # nosec: B301 - Internal pickle files for org decisions import
 
         decisions = pickle_data["decisions"]
-        source_type = pickle_data.get("source_type", DiscoverySource.ORG_SPECIFIC)
-        search_params = pickle_data.get("search_params", {})
+        source_type = pickle_data.get("source_type", "org_specific")
         org_uid = pickle_data.get("org_uid", "unknown")
 
         logger.info(
@@ -239,19 +231,6 @@ def store_org_decisions_from_pickle(
                 decision = orchestrator._step_import_decision(decision_dto)
 
                 if decision:
-                    # Tag with discovery source
-                    add_discovery_source_to_decision(
-                        decision,
-                        source_type=source_type,
-                        search_params={
-                            "org": org_uid,
-                            "from_date": search_params.get("from_date"),
-                            "to_date": search_params.get("to_date"),
-                        },
-                        notes=f"Found in org-specific search for {org_uid}",
-                        save=True,
-                    )
-
                     # Check if decision needs processing
                     needs_processing = is_new
 
