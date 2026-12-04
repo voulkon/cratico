@@ -952,6 +952,14 @@ def aggregate_relationship_decision_types(der_qs: QuerySet) -> Dict[str, Any]:
 
 def relationship_totals(der_qs: QuerySet) -> Dict[str, Any]:
     """Totals for a relationship-scoped queryset, at counterpart grain."""
+    from core.models.amount_summaries import DecisionAmountSummary
+
+    decision_total = (
+        DecisionAmountSummary.objects.filter(
+            decision_id__in=der_qs.values("decision_id")
+        ).aggregate(total=models.Sum("total_amount"))["total"]
+        or 0
+    )
     stats = der_qs.aggregate(
         total_decisions=models.Count("decision", distinct=True),
         total_amount=_summary_total("amount_summary__total_amount"),
@@ -964,5 +972,6 @@ def relationship_totals(der_qs: QuerySet) -> Dict[str, Any]:
     return {
         "total_decisions": stats["total_decisions"] or 0,
         "total_amount": float(stats["total_amount"] or 0),
+        "decision_total_amount": float(decision_total),
         "decisions_with_amounts": stats["decisions_with_amounts"] or 0,
     }

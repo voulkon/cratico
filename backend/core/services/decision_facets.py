@@ -111,6 +111,24 @@ def relationship_summary_total():
     )
 
 
+def linked_relationship_summary_total(filter=None):
+    """Sum the decision's linked counterpart summaries (no amount rows).
+
+    Equivalent to ``effective_amount_sum(filter=Q(amount_fields__associated_relationship__isnull=False))``
+    once every relationship has a summary row.  Pass a relationship filter
+    (for example ``Q(entity_relationships__role__in=roles)``) to match a
+    role-restricted linked total.
+    """
+    return Coalesce(
+        Sum(
+            "entity_relationships__amount_summary__total_amount",
+            filter=_and_filters(filter),
+        ),
+        Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
 def effective_amount_sum_excluding_kae():
     """Verified-aware sum excluding KAE rows (combines both helpers)."""
     return effective_amount_sum(
