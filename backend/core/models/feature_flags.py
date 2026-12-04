@@ -5,11 +5,13 @@ Provides database-backed feature flags with environment variable fallback.
 Allows runtime configuration of system features through the admin interface.
 """
 
-from api.redis_keys import FEATURE_FLAG_PREFIX
 from django.core.cache import cache
 from django.db import models
 from django.db.models import JSONField
 from django.utils import timezone
+
+from api.redis_keys import FEATURE_FLAG_PREFIX
+
 
 class FeatureFlag(models.Model):
     """
@@ -162,6 +164,7 @@ class FeatureFlag(models.Model):
         is_update = self.pk is not None
         old_enabled = None
         old_string_value = None
+        old_list_value = None
 
         if is_update:
             try:
@@ -176,6 +179,11 @@ class FeatureFlag(models.Model):
                     if old_instance.value_type in ("choice", "string")
                     else None
                 )
+                old_list_value = (
+                    list(old_instance.list_value or [])
+                    if old_instance.value_type == "list"
+                    else None
+                )
             except FeatureFlag.DoesNotExist:
                 pass
 
@@ -185,8 +193,9 @@ class FeatureFlag(models.Model):
             and self.string_value == "postgres_fts"
             and self.string_value != old_string_value  # only when actually changing
         ):
-            from core.services.prerequisite_check_service import prerequisite_check
             from django.core.exceptions import ValidationError
+
+            from core.services.prerequisite_check_service import prerequisite_check
 
             # Clear cache first to get real-time status when saving
             prerequisite_check.clear_cache()
@@ -205,14 +214,36 @@ class FeatureFlag(models.Model):
         # Also invalidate the all flags cache
         cache.delete(f"{FEATURE_FLAG_PREFIX}:all")
 
+        # Audit list-value toggles for the amount-summary cutover flag. The
+        # generic admin path only logs ``enabled`` changes; this flag's phases
+        # live in ``list_value``, so a phase change must still leave a trail.
+        if (
+            self.key == "USE_AMOUNT_SUMMARIES"
+            and is_update
+            and old_list_value != (self.list_value or [])
+        ):
+            enabled_now = bool(self.list_value)
+            FeatureFlagAuditLog.objects.create(
+                feature_flag=self,
+                changed_by="system",
+                change_type="enabled" if enabled_now else "disabled",
+                old_value=bool(old_list_value),
+                new_value=enabled_now,
+                notes=(
+                    "Enabled amount-summary phases: "
+                    f"{old_list_value or []} -> {self.list_value or []}"
+                ),
+            )
+
         # Trigger backfill when AUTO_BACKFILL_ENABLED is turned on
         if self.key == "AUTO_BACKFILL_ENABLED" and self.value_type == "boolean":
             # Check if we just enabled it (changed from False to True)
             if self.enabled and (old_enabled is False or old_enabled is None):
                 # Trigger the first backfill asynchronously
                 # Import here to avoid circular imports
-                from core.tasks.tasks_auto_import import trigger_next_backfill
                 from loguru import logger
+
+                from core.tasks.tasks_auto_import import trigger_next_backfill
 
                 logger.info(
                     "AUTO_BACKFILL_ENABLED was just enabled - triggering first backfill"
@@ -220,10 +251,14 @@ class FeatureFlag(models.Model):
                 trigger_next_backfill.delay()
 
         # Trigger company GEMI cycle when AUTO_COMPANY_GEMI_IMPORT_ENABLED is turned on
-        if self.key == "AUTO_COMPANY_GEMI_IMPORT_ENABLED" and self.value_type == "boolean":
+        if (
+            self.key == "AUTO_COMPANY_GEMI_IMPORT_ENABLED"
+            and self.value_type == "boolean"
+        ):
             if self.enabled and (old_enabled is False or old_enabled is None):
-                from core.tasks.tasks_auto_import import trigger_next_company_gemi_batch
                 from loguru import logger
+
+                from core.tasks.tasks_auto_import import trigger_next_company_gemi_batch
 
                 logger.info(
                     "AUTO_COMPANY_GEMI_IMPORT_ENABLED was just enabled - triggering first batch"

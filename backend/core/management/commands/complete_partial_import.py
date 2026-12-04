@@ -182,10 +182,6 @@ class Command(BaseCommand):
 
             # Now import them
             from core.importers.decisions import DecisionImporter
-            from core.utils.discovery_tracking import (
-                DiscoverySource,
-                add_discovery_source_to_decision,
-            )
 
             importer = DecisionImporter()
             DecisionPipelineOrchestrator()
@@ -205,13 +201,6 @@ class Command(BaseCommand):
                         imported += 1
                     else:
                         updated += 1
-
-                    # Add discovery tracking
-                    add_discovery_source_to_decision(
-                        decision=decision_db,
-                        source=DiscoverySource.MANUAL_COMPLETION,
-                        metadata={"original_job_id": job.id, "completion_run": True},
-                    )
 
                     # Dispatch to pipeline
                     result = run_decision_pipeline_task.delay(
