@@ -245,18 +245,33 @@ def build_entity_relationships_by_decision(decision_ids):
     )
 
     relationships_by_decision: dict = {}
+    grouped: dict = {}
     for rel in relationships_qs:
-        relationships_by_decision.setdefault(rel.decision_id, []).append(
-            {
+        key = (rel.decision_id, rel.role, rel.entity.afm)
+        bucket = grouped.get(key)
+        amount = rel.total_amount or Decimal("0")
+        if bucket is None:
+            bucket = {
                 "role": rel.role,
                 "entity": {
                     "afm": rel.entity.afm,
                     "name": rel.entity.name,
                     "entity_type": rel.entity.entity_type,
                 },
-                "total_amount": float(rel.total_amount) if rel.total_amount else 0,
+                "total_amount": Decimal("0"),
+                "occurrences": 0,
+                "parent_key_paths": [],
             }
-        )
+            grouped[key] = bucket
+            relationships_by_decision.setdefault(rel.decision_id, []).append(bucket)
+        bucket["total_amount"] += amount
+        bucket["occurrences"] += 1
+        if rel.parent_key_path:
+            bucket["parent_key_paths"].append(rel.parent_key_path)
+
+    for rows in relationships_by_decision.values():
+        for row in rows:
+            row["total_amount"] = float(row["total_amount"])
     return relationships_by_decision
 
 
@@ -440,6 +455,7 @@ def paginate_decisions(
     filters: Optional[Dict[str, Any]] = None,
     count_qs: Optional[QuerySet] = None,
     search_log_id: Optional[int] = None,
+    counterpart_afm: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Paginate a Decision queryset and return a standardised response dict.
@@ -465,6 +481,9 @@ def paginate_decisions(
                   ``apply_decision_facets(..., count_only=True)`` so the
                   COUNT does not join the amount table.  Defaults to ``qs``.
         search_log_id: Optional search-analytics log ID for click tracking.
+        counterpart_afm: When the caller is scoped to a counterpart
+                  (relationship/AFM entity list), expose its relationship-grain
+                  total as ``counterpart_amount`` alongside the decision total.
 
     Returns a dict with ``results``, ``pagination``, ``filters``, and
     (when present) ``search_log_id`` keys.
@@ -541,6 +560,19 @@ def paginate_decisions(
         if decision.id in invalid_amount_decision_ids:
             decision_data["amount"] = None
             decision_data["has_invalid_amount"] = True
+
+        # Explicit dual grain.  ``amount`` stays for legacy consumers.
+        decision_data["decision_total_amount"] = decision_data.get("amount")
+        if counterpart_afm:
+            decision_data["counterpart_afm"] = counterpart_afm
+            decision_data["counterpart_amount"] = round(
+                sum(
+                    rel.get("total_amount", 0)
+                    for rel in entity_rels
+                    if rel.get("entity", {}).get("afm") == counterpart_afm
+                ),
+                2,
+            )
 
         if decision.organization:
             decision_data["organization"] = {

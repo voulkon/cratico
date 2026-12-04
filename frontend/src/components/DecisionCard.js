@@ -11,8 +11,7 @@ import './DecisionCard.css';
 
 import {OrganizationIcon, PenIcon, CalendarIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, LoaderIcon, ChevronDown, ChevronUp, FileSearchIcon, AlertIcon} from './Icons.js';
 
-import EntityDisplay from './EntityDisplay';
-import { getMainRecipient, getTotalAmount, groupEntityRelationships, getCounterpartEntities } from '../utils/decisionUtils';
+import { getMainRecipient, getDecisionTotalAmount, getCounterpartAmount, getCounterpartEntities } from '../utils/decisionUtils';
 import { formatDate } from '../utils/dateUtils';
 
 
@@ -45,9 +44,8 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const [aiOpen, setAiOpen] = useState(false);
 
   const [entityRelationships, setEntityRelationships] = useState(null);
-  const [showEntities, setShowEntities] = useState(false);
-  const [loadingEntities, setLoadingEntities] = useState(false);
   const [showKae, setShowKae] = useState(false);
+  const [showAllCounterparts, setShowAllCounterparts] = useState(false);
   // Track which AI summaries are expanded (by analysis id or index)
   const [expandedSummaries, setExpandedSummaries] = useState({});
 
@@ -174,33 +172,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
     }
   };
 
-  const handleViewEntities = async () => {
-    if (entityRelationships) {
-      setShowEntities(!showEntities);
-      return;
-    }
-
-    setLoadingEntities(true);
-    try {
-      const response = await apiClient.get(`/decisions/${decision.id}/entities/`);
-
-      // Group relationships by role and entity AFM
-      const groupedRelationships = groupEntityRelationships(response.data.relationships);
-
-      const processedData = {
-        ...response.data,
-        relationships: groupedRelationships
-      };
-
-      setEntityRelationships(processedData);
-      setShowEntities(true);
-    } catch (error) {
-      console.error('Failed to fetch entity relationships:', error);
-    } finally {
-      setLoadingEntities(false);
-    }
-  };
-
   const handleOrganizationClick = (organizationUid) => {
     navigate(`/entity/organization/${organizationUid}`);
   };
@@ -239,8 +210,20 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
 
   // Use utility functions to calculate recipient and amount
   const mainRecipient = getMainRecipient(decision, entityRelationships, hasPreloadedEntityData);
-  const displayAmount = getTotalAmount(decision, entityRelationships, hasPreloadedEntityData, mainRecipient);
+  const decisionTotalAmount = getDecisionTotalAmount(
+    decision,
+    entityRelationships,
+    hasPreloadedEntityData,
+    mainRecipient
+  );
+  const counterpartAmount = getCounterpartAmount(decision);
   const counterpartEntities = getCounterpartEntities(decision);
+  const viewedCounterpart = counterpartEntities?.find(
+    (ent) => ent.entity?.afm === decision.counterpart_afm
+  );
+  const visibleCounterparts = showAllCounterparts
+    ? counterpartEntities
+    : counterpartEntities?.slice(0, 5);
 
   return (
     <div className={`decision-card ${isLastItem ? 'last-item' : ''}`}>
@@ -293,31 +276,41 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         </div>
       )}
 
-      {/* Simple amount and recipient display */}
+      {/* Decision total (explicit grain) and the viewed counterpart amount. */}
       <div className="decision-main-info">
-        {loadingEntities ? (
-          <div className="loading-state"><LoaderIcon className="spinner" size={14} /> {t('common.loading')}</div>
-        ) : (
-          <>
-            <div className="info-content">
-              <div className="amount-display">
-                {formatAmount(displayAmount)}
-              </div>
-              {mainRecipient && (
-                <div className="recipient-display">
+        <div className="info-content">
+          <div className="amount-label">{t('decisionCard.decisionTotal')}</div>
+          <div className="amount-display">{formatAmount(decisionTotalAmount)}</div>
+          {counterpartAmount != null && (
+            <div className="counterpart-amount-display">
+              {formatAmount(counterpartAmount)}
+              {viewedCounterpart?.entity?.name && (
+                <>
                   <span className="recipient-arrow">→</span>
                   <button
                     className="recipient-name"
-                    onClick={() => handleEntityClick(mainRecipient.entity.afm)}
+                    onClick={() => handleEntityClick(viewedCounterpart.entity.afm)}
                     title={t('decisionCard.viewEntityDetails')}
                   >
-                    {mainRecipient.entity.name}
+                    {viewedCounterpart.entity.name}
                   </button>
-                </div>
+                </>
               )}
             </div>
-          </>
-        )}
+          )}
+          {counterpartAmount == null && mainRecipient && (
+            <div className="recipient-display">
+              <span className="recipient-arrow">→</span>
+              <button
+                className="recipient-name"
+                onClick={() => handleEntityClick(mainRecipient.entity.afm)}
+                title={t('decisionCard.viewEntityDetails')}
+              >
+                {mainRecipient.entity.name}
+              </button>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Signers — below the recipient */}
@@ -341,13 +334,13 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         </div>
       )}
 
-      {/* Counterpart entities (all non-org entities from this decision) */}
+      {/* Every counterpart, never truncated silently. */}
       {counterpartEntities && counterpartEntities.length > 0 && (
         <div className="counterpart-entities">
           <div className="counterpart-entities-title">
-            {t('decisionCard.counterpartEntities', 'Συνδεδεμένες οντότητες')}
+            {t('decisionCard.counterpartEntities')} ({decision.entity_count ?? counterpartEntities.length})
           </div>
-          {counterpartEntities.map((ent, idx) => (
+          {visibleCounterparts.map((ent, idx) => (
             <button
               key={`${ent.entity.afm}-${ent.role}-${idx}`}
               className="counterpart-entity-item"
@@ -357,6 +350,9 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
               <span className="counterpart-entity-role">{ent.role}</span>
               <span className="counterpart-entity-name">
                 {ent.entity.name || `AFM: ${ent.entity.afm}`}
+                {ent.occurrences > 1 && (
+                  <span className="counterpart-occurrences"> ×{ent.occurrences}</span>
+                )}
               </span>
               {ent.total_amount > 0 && (
                 <span className="counterpart-entity-amount">
@@ -365,6 +361,16 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
               )}
             </button>
           ))}
+          {counterpartEntities.length > 5 && (
+            <button
+              className="counterpart-entities-toggle"
+              onClick={() => setShowAllCounterparts((value) => !value)}
+            >
+              {showAllCounterparts
+                ? t('decisionCard.showFewerCounterparts')
+                : t('decisionCard.showAllCounterparts', { count: counterpartEntities.length })}
+            </button>
+          )}
         </div>
       )}
 

@@ -11,12 +11,21 @@ from core.models.counterpart_recovery import (
     RecoveryStatus,
 )
 from core.models.decision_ai_analysis import DecisionAIAnalysis
+from core.models.amount_summaries import DecisionAmountSummary
 from core.models.decisions import Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
 from core.models.entities import DecisionAmountField, DecisionEntityRelationship
 from core.schemas.decision_detail import DecisionDetailResponse
 from core.services.decision_facets import effective_linked_amount_sum
 from core.services.non_monetary_value_guard import collect_self_counterparts
+
+
+def _decision_total_amount(decision):
+    """Decision-grain total from the summary (None when not populated)."""
+    try:
+        return float(decision.amount_summary.total_amount)
+    except DecisionAmountSummary.DoesNotExist:
+        return None
 
 
 @api_view(["GET"])
@@ -164,6 +173,7 @@ def decision_detail(request, decision_ref):
             "subject": decision.subject,
             # TODO: Do I need these?
             "amount": float(effective_total) if effective_total is not None else None,
+            "decision_total_amount": _decision_total_amount(decision),
             "currency": decision.currency,
             "financial_year": decision.financial_year,
             "issue_date": decision.issue_date_day,
@@ -467,6 +477,7 @@ def decision_entities(request, decision_ref):
         {
             "decision_id": decision.id,
             "decision_ada": decision.ada,
+            "decision_total_amount": _decision_total_amount(decision),
             "relationships": list(grouped.values()),
             "total_entities": len(grouped),
         }

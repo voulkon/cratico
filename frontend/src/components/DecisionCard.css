@@ -822,3 +822,40 @@
   color: var(--error-text);
   margin: var(--spacing-xs) 0;
 }
+
+/* Dual-grain amount labels (Task 18) */
+.amount-label {
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.counterpart-amount-display {
+  font-size: var(--font-sm);
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.counterpart-occurrences {
+  color: var(--muted-text);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.counterpart-entities-toggle {
+  align-self: center;
+  background: none;
+  border: none;
+  color: var(--accent-text, var(--palette-primary));
+  cursor: pointer;
+  font-size: var(--font-xs);
+  padding: 2px var(--spacing-sm);
+  text-decoration: underline;
+}
