@@ -148,7 +148,10 @@
     "expand": "Ανάπτυξη",
     "collapse": "Σύμπτυξη",
     "oneLiner": "Σύνοψη AI",
-    "counterpartEntities": "Συνδεδεμένες οντότητες"
+    "counterpartEntities": "Συνδεδεμένες οντότητες",
+    "decisionTotal": "Σύνολο απόφασης",
+    "showAllCounterparts": "Εμφάνιση όλων των {count} αντισυμβαλλομένων",
+    "showFewerCounterparts": "Εμφάνιση λιγότερων"
   },
   "personPage": {
     "errorTitle": "Σφάλμα Φόρτωσης Προσώπου",

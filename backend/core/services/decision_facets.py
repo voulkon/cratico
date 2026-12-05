@@ -20,13 +20,16 @@ Usage:
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 from typing import Optional, Tuple
 
 from django.db import models
-from django.db.models import Avg, Max, Min, Q, QuerySet, Sum
+from django.db.models import Avg, F, Max, Min, Q, QuerySet, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils.dateparse import parse_date
 from rest_framework.response import Response
+
+from core.services.feature_flag_service import use_amount_summaries
 
 
 # ---------------------------------------------------------------------------
@@ -90,6 +93,24 @@ def amount_sum_excluding_kae():
     )
 
 
+def decision_summary_total():
+    """Sum the 1:1 decision amount summary (canonical, unfiltered)."""
+    return Coalesce(
+        Sum("amount_summary__total_amount"),
+        Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
+def relationship_summary_total():
+    """Sum relationship amount summaries (counterpart grain)."""
+    return Coalesce(
+        Sum("amount_summary__total_amount"),
+        Value(Decimal("0")),
+        output_field=models.DecimalField(max_digits=15, decimal_places=2),
+    )
+
+
 def effective_amount_sum_excluding_kae():
     """Verified-aware sum excluding KAE rows (combines both helpers)."""
     return effective_amount_sum(
@@ -98,6 +119,23 @@ def effective_amount_sum_excluding_kae():
             _exclude_invalid_amounts(),
         )
     )
+
+
+def calculated_amount_expression():
+    """Amount shown/filtered/sorted on the decision list.
+
+    Task 09: with ``USE_AMOUNT_SUMMARIES`` on for ``decision_list`` this is a
+    1:1 summary lookup, not a SUM over ``core_decisionamountfield``.  The
+    default is zero, matching the summary contract for decisions without a
+    valid amount.  With the flag off the historical live Sum is unchanged.
+    """
+    if use_amount_summaries("decision_list"):
+        return Coalesce(
+            F("amount_summary__total_amount"),
+            Value(Decimal("0")),
+            output_field=models.DecimalField(max_digits=15, decimal_places=2),
+        )
+    return amount_sum_excluding_kae()
 
 
 def effective_amount_max(filter=None):
@@ -131,7 +169,11 @@ def effective_amount_sum(filter=None):
     """
     return Sum(
         Coalesce("amount_fields__verified_amount", "amount_fields__amount"),
-        filter=_and_filters(filter, _exclude_invalid_amounts()),
+        filter=_and_filters(
+            filter,
+            ~Q(amount_fields__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts(),
+        ),
     )
 
 
@@ -149,7 +191,9 @@ def effective_linked_amount_sum(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -161,7 +205,9 @@ def effective_linked_amount_avg(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -173,7 +219,9 @@ def effective_linked_amount_max(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -185,7 +233,9 @@ def effective_linked_amount_min(filter=None):
             "linked_amounts__verified_amount", "linked_amounts__amount"
         ),
         filter=_and_filters(
-            filter, _exclude_invalid_amounts("linked_amounts__")
+            filter,
+            ~Q(linked_amounts__parent_key_path__startswith="amountWithKae"),
+            _exclude_invalid_amounts("linked_amounts__"),
         ),
     )
 
@@ -531,9 +581,7 @@ def apply_sort(qs: QuerySet, sort_by: str, amount_field: str = "calculated_amoun
     # this is a fallback for direct callers.
     if sort_by in ("amount_desc", "amount_asc"):
         if "calculated_amount" not in qs.query.annotations:
-            qs = qs.annotate(
-                calculated_amount=amount_sum_excluding_kae()
-            )
+            qs = qs.annotate(calculated_amount=calculated_amount_expression())
         amount_field = "calculated_amount"
 
     return apply_decision_sorting(
@@ -670,7 +718,7 @@ def apply_decision_facets(
     skip_projection = count_only or aggregate_only
     if not skip_projection or needs_amount:
         if "calculated_amount" not in qs.query.annotations:
-            qs = qs.annotate(calculated_amount=amount_sum_excluding_kae())
+            qs = qs.annotate(calculated_amount=calculated_amount_expression())
     amount_field = "calculated_amount"
 
     # 6. Amount range

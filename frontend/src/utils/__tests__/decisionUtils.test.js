@@ -103,3 +103,28 @@ describe('getTotalAmount', () => {
     ).toBeNull();
   });
 });
+
+describe('dual amount helpers', () => {
+  const { getDecisionTotalAmount, getCounterpartAmount } = require('../decisionUtils');
+
+  it('prefers the explicit decision total over entity_amount', () => {
+    expect(
+      getDecisionTotalAmount(
+        { decision_total_amount: 1000000, entity_amount: 10, amount: 5 },
+        null,
+        true
+      )
+    ).toBe(1000000);
+  });
+
+  it('returns null for an invalid recorded amount even with a counterpart total', () => {
+    expect(
+      getDecisionTotalAmount({ has_invalid_amount: true, decision_total_amount: 10 })
+    ).toBeNull();
+  });
+
+  it('returns the relationship-grain counterpart amount', () => {
+    expect(getCounterpartAmount({ counterpart_amount: 10 })).toBe(10);
+    expect(getCounterpartAmount({})).toBeNull();
+  });
+});

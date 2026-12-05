@@ -323,11 +323,18 @@ def serialize_decision_with_entities(decision, entity_relationships=None):
                         "role": rel.get("role"),
                     }
 
-        # Add entity data to response
+        # Add entity data to response.  ``entities`` is complete (including
+        # the org row); the card filters org rows itself so the payload never
+        # silently drops a counterpart.
+        data["entities"] = list(entity_relationships)
         data["entity_amount"] = total_entity_amount if total_entity_amount > 0 else None
         data["main_recipient"] = main_recipient
         data["entity_count"] = len(
-            [r for r in entity_relationships if r.get("role", "").lower() != "org"]
+            {
+                r.get("entity", {}).get("afm")
+                for r in entity_relationships
+                if r.get("role", "").lower() != "org"
+            }
         )
 
     return data

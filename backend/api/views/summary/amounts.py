@@ -3,9 +3,12 @@ from datetime import datetime
 from core.models.companies import Company
 from core.models.entities import AFMEntity, DecisionEntityRelationship
 from core.models.organizations import Organization
-from core.services.decision_facets import effective_linked_amount_sum
+from core.services.decision_facets import (
+    effective_linked_amount_sum,
+    relationship_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 from dateutil.relativedelta import relativedelta
-from django.conf import settings
 from django.db.models import Count, F
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
@@ -54,6 +57,12 @@ def company_transactions_summary(request, afm):
         if start_date:
             base_query = base_query.filter(decision__issue_date_day__gte=start_date)
 
+        total_expr = (
+            relationship_summary_total()
+            if use_amount_summaries("remaining")
+            else effective_linked_amount_sum()
+        )
+
         # Prepare results based on group_by parameter
         if group_by == "organization":
             # Group transactions by organization
@@ -62,7 +71,7 @@ def company_transactions_summary(request, afm):
                     "decision__organization__uid", "decision__organization__label"
                 )
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=total_expr,
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("-total_amount")
@@ -91,7 +100,7 @@ def company_transactions_summary(request, afm):
                 base_query.annotate(period=F(period_column))
                 .values("period")
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=total_expr,
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("period")
@@ -191,13 +200,19 @@ def organization_expenditures_summary(request, organization_uid):
         if min_amount > 0:
             base_query = base_query.filter(linked_amounts__amount__gte=min_amount)
 
+        total_expr = (
+            relationship_summary_total()
+            if use_amount_summaries("remaining")
+            else effective_linked_amount_sum()
+        )
+
         # Prepare results based on group_by parameter
         if group_by == "company":
             # Group transactions by company (entity)
             result = (
                 base_query.values("entity__afm", "entity__name")
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=total_expr,
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("-total_amount")
@@ -233,7 +248,7 @@ def organization_expenditures_summary(request, organization_uid):
                 base_query.annotate(period=F(period_column))
                 .values("period")
                 .annotate(
-                    total_amount=effective_linked_amount_sum(),
+                    total_amount=total_expr,
                     decision_count=Count("decision", distinct=True),
                 )
                 .order_by("period")
@@ -311,6 +326,12 @@ def top_transactions(request):
         if start_date:
             base_query = base_query.filter(decision__issue_date_day__gte=start_date)
 
+        total_expr = (
+            relationship_summary_total()
+            if use_amount_summaries("remaining")
+            else effective_linked_amount_sum()
+        )
+
         # Aggregate and get top transactions
         top_transactions = (
             base_query.values(
@@ -324,7 +345,7 @@ def top_transactions(request):
                 "entity__name",
                 "role",
             )
-            .annotate(total_amount=effective_linked_amount_sum())
+            .annotate(total_amount=total_expr)
             .order_by("-total_amount")[:limit]
         )
 

@@ -159,3 +159,51 @@ describe('DecisionCard lazy detail loading', () => {
     expect(calledWith('/decisions/123/content/')).toBe(false);
   });
 });
+
+describe('DecisionCard dual amounts and all counterparts', () => {
+  const entities = [
+    { role: 'grantee', entity: { afm: '1', name: 'Vendor One' }, total_amount: 10, occurrences: 1, parent_key_paths: ['a'] },
+    { role: 'sponsorAFMName', entity: { afm: '1', name: 'Vendor One' }, total_amount: 5, occurrences: 2, parent_key_paths: ['b', 'c'] },
+    ...Array.from({ length: 6 }, (_, i) => ({
+      role: 'grantee',
+      entity: { afm: String(i + 2), name: `Vendor ${i + 2}` },
+      total_amount: 1,
+      occurrences: 1,
+      parent_key_paths: ['x'],
+    })),
+    { role: 'org', entity: { afm: '900', name: 'Org Row' }, total_amount: 0, occurrences: 1, parent_key_paths: [] },
+  ];
+
+  const dualDecision = makeDecision({
+    decision_total_amount: 1000000,
+    counterpart_amount: 15,
+    counterpart_afm: '1',
+    entity_count: 7,
+    entities,
+  });
+
+  test('shows distinct decision total and counterpart amount labels', () => {
+    const { container } = renderCard(dualDecision);
+
+    expect(container.querySelector('.amount-label')).not.toBeNull();
+    expect(container.querySelector('.amount-display')).toHaveTextContent('1000000');
+    expect(container.querySelector('.counterpart-amount-display')).toHaveTextContent('15');
+    expect(screen.getAllByText('Vendor One').length).toBeGreaterThan(0);
+  });
+
+  test('renders occurrences and never renders org rows', () => {
+    renderCard(dualDecision);
+
+    expect(screen.getAllByText(/Vendor One/).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Org Row')).not.toBeInTheDocument();
+    expect(screen.getByText(/×2/)).toBeInTheDocument();
+  });
+
+  test('expands to all counterparts', () => {
+    const { container } = renderCard(dualDecision);
+
+    expect(screen.queryByText('Vendor 7')).not.toBeInTheDocument();
+    fireEvent.click(container.querySelector('.counterpart-entities-toggle'));
+    expect(screen.getByText('Vendor 7')).toBeInTheDocument();
+  });
+});

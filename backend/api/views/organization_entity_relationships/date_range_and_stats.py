@@ -9,6 +9,7 @@ Provides endpoints for:
 from core.models.decisions import Decision
 from core.models.entities import DecisionEntityRelationship
 from core.services.decision_facets import amount_sum_excluding_kae
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.financial_calculation_service import financial_service
 from django.db import models
 from django.utils.dateparse import parse_date
@@ -33,6 +34,14 @@ def _get_relationship_decisions_qs(afm: str, org_uid: str):
     )
 
 
+def _get_relationship_der_qs(afm: str, org_uid: str):
+    """Relationship rows for the AFM↔organization pair (counterpart grain)."""
+    return DecisionEntityRelationship.objects.filter(
+        entity__afm=afm,
+        decision__organization__uid=org_uid,
+    )
+
+
 @swagger_auto_schema(
     method="get",
     manual_parameters=[],
@@ -51,13 +60,21 @@ def relationship_date_range_api(request, afm, orgUid):
         - monthly_activity: array of {period, count, amount} for chart
     """
     try:
-        decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
+        if use_amount_summaries("relationship_page"):
+            from core.services.decision_projections import (
+                compute_relationship_date_range,
+            )
 
-        # Delegate to shared projection (single source of truth for date-range
-        # metadata, activity chart, and granularity logic)
-        from core.services.decision_projections import compute_date_range
+            der_qs = _get_relationship_der_qs(afm, orgUid)
+            result = compute_relationship_date_range(der_qs)
+        else:
+            decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
 
-        result = compute_date_range(decisions_qs)
+            # Delegate to shared projection (single source of truth for
+            # date-range metadata, activity chart, and granularity logic).
+            from core.services.decision_projections import compute_date_range
+
+            result = compute_date_range(decisions_qs)
 
         if not result["has_data"]:
             result["message"] = (
@@ -128,35 +145,52 @@ def relationship_statistics_api(request, afm, orgUid):
         return err
 
     try:
-        decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
+        if use_amount_summaries("relationship_page"):
+            from core.services.decision_projections import relationship_totals
 
-        # Apply date filter via shared facet (supports partial ranges)
-        decisions_qs = apply_date_range(decisions_qs, start_dt=start_dt, end_dt=end_dt)
+            der_qs = _get_relationship_der_qs(afm, orgUid)
+            if start_dt is not None:
+                der_qs = der_qs.filter(decision__issue_date_day__gte=start_dt)
+            if end_dt is not None:
+                der_qs = der_qs.filter(decision__issue_date_day__lte=end_dt)
 
-        # Use financial service for accurate calculations (verified-aware)
-        try:
-            financial_summary = financial_service.get_global_financial_summary(
-                decisions_queryset=decisions_qs
+            totals = relationship_totals(der_qs)
+            total_decisions = totals["total_decisions"]
+            total_amount = totals["total_amount"]
+            decisions_with_amounts = totals["decisions_with_amounts"]
+        else:
+            decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
+
+            # Apply date filter via shared facet (supports partial ranges)
+            decisions_qs = apply_date_range(
+                decisions_qs, start_dt=start_dt, end_dt=end_dt
             )
-            total_amount = financial_summary.total_amount
-        except Exception:
-            # Fall back to verified-aware aggregation over amount fields.
-            # Aggregate the child rows directly; annotating the parent
-            # queryset first makes Django nest the aggregate in a grouped
-            # subquery.
-            total_amount = float(
-                decisions_qs.aggregate(total=amount_sum_excluding_kae())["total"]
-                or 0
+
+            # Use financial service for accurate calculations (verified-aware)
+            try:
+                financial_summary = financial_service.get_global_financial_summary(
+                    decisions_queryset=decisions_qs
+                )
+                total_amount = financial_summary.total_amount
+            except Exception:
+                # Fall back to verified-aware aggregation over amount fields.
+                # Aggregate the child rows directly; annotating the parent
+                # queryset first makes Django nest the aggregate in a grouped
+                # subquery.
+                total_amount = float(
+                    decisions_qs.aggregate(total=amount_sum_excluding_kae())["total"]
+                    or 0
+                )
+
+            stats = decisions_qs.aggregate(
+                total_decisions=models.Count("id"),
+                decisions_with_amounts=models.Count(
+                    "id", filter=models.Q(amount__isnull=False, amount__gt=0)
+                ),
             )
+            total_decisions = stats["total_decisions"] or 0
+            decisions_with_amounts = stats["decisions_with_amounts"] or 0
 
-        stats = decisions_qs.aggregate(
-            total_decisions=models.Count("id"),
-            decisions_with_amounts=models.Count(
-                "id", filter=models.Q(amount__isnull=False, amount__gt=0)
-            ),
-        )
-
-        total_decisions = stats["total_decisions"] or 0
         avg_amount = (float(total_amount) / total_decisions) if total_decisions else 0
 
         return Response(
@@ -164,7 +198,7 @@ def relationship_statistics_api(request, afm, orgUid):
                 "total_decisions": total_decisions,
                 "total_amount": float(total_amount),
                 "avg_amount": avg_amount,
-                "decisions_with_amounts": stats["decisions_with_amounts"] or 0,
+                "decisions_with_amounts": decisions_with_amounts,
             }
         )
 
@@ -214,6 +248,22 @@ def relationship_decision_types_api(request, afm, orgUid):
     end_date_str = request.GET.get("end_date")
 
     try:
+        if use_amount_summaries("relationship_page"):
+            from core.services.decision_projections import (
+                aggregate_relationship_decision_types,
+            )
+
+            der_qs = _get_relationship_der_qs(afm, orgUid)
+            if start_date_str:
+                der_qs = der_qs.filter(
+                    decision__issue_date_day__gte=parse_date(start_date_str)
+                )
+            if end_date_str:
+                der_qs = der_qs.filter(
+                    decision__issue_date_day__lte=parse_date(end_date_str)
+                )
+            return Response(aggregate_relationship_decision_types(der_qs))
+
         decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
 
         # Apply date filter. Unlike relationship_statistics_api, partial ranges
@@ -348,7 +398,13 @@ def relationship_decisions_api(request, afm, orgUid):
         )
 
         return Response(
-            paginate_decisions(qs, page=page, page_size=page_size, count_qs=count_qs)
+            paginate_decisions(
+                qs,
+                page=page,
+                page_size=page_size,
+                count_qs=count_qs,
+                counterpart_afm=afm,
+            )
         )
 
     except Exception as e:
