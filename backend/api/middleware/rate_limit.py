@@ -42,8 +42,8 @@ from api.redis_keys import (
     get_method_key,
     get_user_ratelimit_key,
 )
+from api.services.security_service import security_service
 from api.utils.ip import get_client_ip, is_infrastructure_ip
-from diavgeia_project.security_tracing import security_tracer
 from django.conf import settings
 from django.core.cache import cache
 from django.http import JsonResponse
@@ -102,6 +102,12 @@ class RateLimitMiddleware:
             or is_infrastructure_ip(client_ip)
         ):
             return self.get_response(request)
+
+        # A banned IP must reach SecurityMonitoringMiddleware's 403 fast path;
+        # returning 429 here would make the ban invisible to the client.
+        if security_service.is_banned(client_ip):
+            response = self.get_response(request)
+            return self.add_cors_headers(response)
 
         # ── Diagnostic log (remove once confirmed working) ────────────────
         # nginx's REMOTE_ADDR is only logged for diagnostics — it no longer
