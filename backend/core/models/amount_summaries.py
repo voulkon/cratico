@@ -44,6 +44,11 @@ class DecisionAmountSummary(models.Model):
                 fields=["organization_id", "issue_date_day"],
                 name="core_das_org_day_idx",
             ),
+            models.Index(
+                fields=["organization_id", "issue_date_year"],
+                name="core_das_org_year_idx",
+                include=["total_amount"],
+            ),
         ]
 
     def __str__(self):
