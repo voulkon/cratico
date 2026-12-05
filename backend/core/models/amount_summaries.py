@@ -49,6 +49,18 @@ class DecisionAmountSummary(models.Model):
                 name="core_das_org_year_idx",
                 include=["total_amount"],
             ),
+            # Date-bounded month/day charts filter on issue_date_day. A
+            # standalone month index cannot use that predicate; cover the day
+            # range instead so the grouped query stays index-only.
+            models.Index(
+                fields=["organization_id", "issue_date_day"],
+                name="core_das_org_day_cover_idx",
+                include=[
+                    "issue_date_month",
+                    "issue_date_year",
+                    "total_amount",
+                ],
+            ),
         ]
 
     def __str__(self):
