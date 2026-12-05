@@ -198,6 +198,30 @@ class TestPublicClientEnforced:
 
 
 # ---------------------------------------------------------------------------
+# 3b. A banned IP reaches the security 403 fast path, not the 429 limiter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestBannedIPSkipsLimiter:
+    @override_settings(**ENFORCED_LIMIT_3)
+    def test_banned_ip_is_not_rate_limited(self):
+        """An already-banned IP must not be converted to 429 before the
+        SecurityMonitoringMiddleware can return the ban's 403."""
+        client = _gateway_client()
+        limit = ENFORCED_LIMIT_3["ANON_API_DAILY_LIMIT"]
+
+        with patch(
+            "api.middleware.rate_limit.security_service.is_banned",
+            return_value=True,
+        ):
+            for _ in range(limit + 2):
+                response = client.get(API_PATH, **_as(PUBLIC_CLIENT_A))
+                assert response.status_code == 200
+                assert _no_ratelimit_headers(response)
+
+
+# ---------------------------------------------------------------------------
 # 4. Exempt paths are never 429 once throttled
 # ---------------------------------------------------------------------------
 
