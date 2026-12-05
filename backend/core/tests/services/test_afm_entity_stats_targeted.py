@@ -6,6 +6,7 @@ reflect the moved relationship without re-gathering the whole table.
 """
 
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 from conftest import (
@@ -54,7 +55,12 @@ def test_recompute_after_relationship_move(payment_type):
     relationship.metadata_source = "OCR_AFM"
     relationship.save(update_fields=["entity", "is_inferred", "metadata_source"])
 
-    AFMEntityStatsService().compute_entities([old_entity.id, new_entity.id])
+    with patch.object(
+        AFMEntityStatsService, "_compute_combined_ranks"
+    ) as compute_ranks:
+        AFMEntityStatsService().compute_entities([old_entity.id, new_entity.id])
+
+    compute_ranks.assert_not_called()
 
     new_stats = AFMEntityStats.objects.get(entity_id=new_entity.id)
     old_stats = AFMEntityStats.objects.get(entity_id=old_entity.id)
