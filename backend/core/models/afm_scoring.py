@@ -352,7 +352,6 @@ class AFMEntityScore(models.Model):
         indexes = [
             models.Index(fields=["-total_score"]),
             models.Index(fields=["is_eligible", "-total_score"]),
-            models.Index(fields=["fetch_priority"]),
             models.Index(fields=["direct_assignment_count"]),
             models.Index(fields=["direct_assignment_percentage"]),
         ]

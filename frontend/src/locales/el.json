@@ -45,6 +45,7 @@
     "totalDecisions": "Συνολικές Αποφάσεις",
     "totalAmount": "Συνολικό Ποσό",
     "averageAmount": "Μέσος Όρος Ποσού",
+    "decisionTotal": "Σύνολο αποφάσεων",
     "period": "Περίοδος",
     "days": "{count} ημέρες",
     "amountDiscrepancy": "Εντοπίστηκε ασυμφωνία ποσού ({percentage}%)",

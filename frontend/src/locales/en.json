@@ -45,6 +45,7 @@
     "totalDecisions": "Total Decisions",
     "totalAmount": "Total Amount",
     "averageAmount": "Average Amount",
+    "decisionTotal": "Decision total",
     "period": "Period",
     "days": "{count} days",
     "amountDiscrepancy": "Amount discrepancy detected ({percentage}%)",
