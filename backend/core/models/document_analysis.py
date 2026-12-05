@@ -94,7 +94,6 @@ class DocumentExtraction(models.Model):
         verbose_name = _("Document Extraction")
         verbose_name_plural = _("Document Extractions")
         indexes = [
-            models.Index(fields=["extraction_status"]),
             models.Index(fields=["extraction_provider"]),
             models.Index(fields=["is_scanned_document"]),
             GinIndex(fields=["search_vector"]),  # Add GIN index for FTS

@@ -157,6 +157,7 @@ def relationship_statistics_api(request, afm, orgUid):
             totals = relationship_totals(der_qs)
             total_decisions = totals["total_decisions"]
             total_amount = totals["total_amount"]
+            decision_total_amount = totals["decision_total_amount"]
             decisions_with_amounts = totals["decisions_with_amounts"]
         else:
             decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
@@ -189,6 +190,7 @@ def relationship_statistics_api(request, afm, orgUid):
                 ),
             )
             total_decisions = stats["total_decisions"] or 0
+            decision_total_amount = None
             decisions_with_amounts = stats["decisions_with_amounts"] or 0
 
         avg_amount = (float(total_amount) / total_decisions) if total_decisions else 0
@@ -198,6 +200,7 @@ def relationship_statistics_api(request, afm, orgUid):
                 "total_decisions": total_decisions,
                 "total_amount": float(total_amount),
                 "avg_amount": avg_amount,
+                "decision_total_amount": decision_total_amount,
                 "decisions_with_amounts": decisions_with_amounts,
             }
         )

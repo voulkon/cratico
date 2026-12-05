@@ -142,6 +142,7 @@ class TestRelationshipPageSummaryRead:
         assert response.status_code == 200, response.data
         assert response.data["total_decisions"] == 1
         assert response.data["total_amount"] == 100.0
+        assert response.data["decision_total_amount"] == 1299.0
         assert response.data["avg_amount"] == 100.0
         assert response.data["decisions_with_amounts"] == 1
         sql = _sql(ctx)

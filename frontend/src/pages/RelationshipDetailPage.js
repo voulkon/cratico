@@ -406,7 +406,7 @@ const RelationshipDetailPage = () => {
         <StatisticsGrid
           loading={statisticsLoading && !statistics}
           error={statisticsError}
-          columns={3}
+          columns={4}
           cards={
             statistics
               ? [
@@ -425,6 +425,14 @@ const RelationshipDetailPage = () => {
                       ? `${statistics.decisions_with_amounts} ${t('relationship.withAmounts')}`
                       : '',
                   },
+                  ...(statistics.decision_total_amount != null
+                    ? [
+                        {
+                          title: t('statistics.decisionTotal', 'Decision total'),
+                          value: formatAmount(statistics.decision_total_amount),
+                        },
+                      ]
+                    : []),
                 ]
               : null
           }

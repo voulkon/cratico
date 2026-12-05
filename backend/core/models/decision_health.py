@@ -130,7 +130,6 @@ class DecisionHealthCheck(models.Model):
         verbose_name = _("Decision Health Check")
         verbose_name_plural = _("Decision Health Checks")
         indexes = [
-            models.Index(fields=["overall_status"]),
             models.Index(fields=["last_checked_at"]),
             models.Index(fields=["has_errors", "has_warnings"]),
             GinIndex(fields=["findings"]),  # For searching in JSON findings
