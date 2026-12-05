@@ -25,19 +25,17 @@ from django.conf import settings
 from django.db.models import Count
 
 from core.services.decision_facets import (
-    effective_linked_amount_avg,
-    effective_linked_amount_max,
-    effective_linked_amount_min,
     effective_linked_amount_sum,
+    relationship_summary_total,
 )
-from django.utils import timezone
-from django.utils.dateparse import parse_datetime
+from core.services.feature_flag_service import use_amount_summaries
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from loguru import logger
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
 from rest_framework.response import Response
+
 
 @swagger_auto_schema(
     method="get",
@@ -96,9 +94,6 @@ from rest_framework.response import Response
                             "entity_type": "COMPANY",
                             "total_amount": "125000.50",
                             "decision_count": 15,
-                            "avg_amount": "8333.37",
-                            "max_amount": "35000.00",
-                            "min_amount": "500.00",
                         }
                     ],
                     "pagination": {
@@ -184,9 +179,6 @@ def organization_direct_assignment_top_recipients(request, organization_uid):
                 "entity_type": r.entity_type,
                 "total_amount": str(r.total_amount) if r.total_amount else "0",
                 "decision_count": r.decision_count,
-                "avg_amount": str(r.avg_amount) if r.avg_amount else "0",
-                "max_amount": str(r.max_amount) if r.max_amount else "0",
-                "min_amount": str(r.min_amount) if r.min_amount else "0",
             }
             for r in result_page.results
         ]
@@ -200,7 +192,11 @@ def organization_direct_assignment_top_recipients(request, organization_uid):
             role__in=financial_service.MONEY_RECEIVED_ROLES,
         ).aggregate(
             unique_entities=Count("entity", distinct=True),
-            total_amount=effective_linked_amount_sum(),
+            total_amount=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            ),
             total_decisions=Count("decision", distinct=True),
         )
         total_count = result_page.total_count
@@ -349,11 +345,12 @@ def entity_direct_assignment_top_organizations(request, afm):
             DecisionEntityRelationship.objects.filter(**base_filter)
             .values("decision__organization__uid", "decision__organization__label")
             .annotate(
-                total_amount=effective_linked_amount_sum(),
+                total_amount=(
+                    relationship_summary_total()
+                    if use_amount_summaries("remaining")
+                    else effective_linked_amount_sum()
+                ),
                 decision_count=Count("decision", distinct=True),
-                avg_amount=effective_linked_amount_avg(),
-                max_amount=effective_linked_amount_max(),
-                min_amount=effective_linked_amount_min(),
             )
             .filter(total_amount__gt=0)
             .order_by("-total_amount")[offset : offset + limit]
@@ -364,7 +361,11 @@ def entity_direct_assignment_top_organizations(request, afm):
             **base_filter
         ).aggregate(
             unique_organizations=Count("decision__organization", distinct=True),
-            total_amount=effective_linked_amount_sum(),
+            total_amount=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            ),
             total_decisions=Count("decision", distinct=True),
         )
         total_count = combined_stats["unique_organizations"] or 0
@@ -376,9 +377,6 @@ def entity_direct_assignment_top_organizations(request, afm):
                 "organization_label": r["decision__organization__label"],
                 "total_amount": str(r["total_amount"]) if r["total_amount"] else "0",
                 "decision_count": r["decision_count"],
-                "avg_amount": str(r["avg_amount"]) if r["avg_amount"] else "0",
-                "max_amount": str(r["max_amount"]) if r["max_amount"] else "0",
-                "min_amount": str(r["min_amount"]) if r["min_amount"] else "0",
             }
             for r in results
         ]

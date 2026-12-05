@@ -402,12 +402,18 @@ def decisions_unified_api(request):
                 request=request,
                 count_only=True,
             )
+            counterpart_afm = None
+            if source == "relationship":
+                counterpart_afm = request.GET.get("afm")
+            elif source == "entity" and request.GET.get("entity_type") == "afm":
+                counterpart_afm = request.GET.get("entity_id")
             result = paginate_decisions(
                 qs,
                 page=page,
                 page_size=page_size,
                 filters=filters,
                 count_qs=count_qs,
+                counterpart_afm=counterpart_afm,
             )
 
             # ── Log search completion ───────────────────────────────

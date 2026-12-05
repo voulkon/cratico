@@ -148,7 +148,10 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "oneLiner": "AI Summary",
-    "counterpartEntities": "Related entities"
+    "counterpartEntities": "Related entities",
+    "decisionTotal": "Decision total",
+    "showAllCounterparts": "Show all {count} counterparts",
+    "showFewerCounterparts": "Show fewer counterparts"
   },
   "personPage": {
     "errorTitle": "Error Loading Person",

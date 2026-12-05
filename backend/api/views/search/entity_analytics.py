@@ -3,7 +3,11 @@ from datetime import timedelta
 
 from api.utils.date_utils import _parse_optional_date_range
 from core.models.organizations import Organization, Signer, Unit
-from core.services.decision_facets import amount_sum_excluding_kae
+from core.services.decision_facets import (
+    amount_sum_excluding_kae,
+    decision_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.decision_projections import (
     decision_amount_summary,
     decision_totals,
@@ -216,11 +220,16 @@ def entity_statistics_api_dev(request, entity_type, entity_id):
         # Monthly breakdown for charts.  Grouping the child amount table by
         # month gives correct sums; the distinct count keeps decisions that
         # carry several amount rows from being counted more than once.
+        amount_expr = (
+            decision_summary_total()
+            if use_amount_summaries("remaining")
+            else amount_sum_excluding_kae()
+        )
         monthly_stats = (
             filtered_qs.values(month=models.F("issue_date_month"))
             .annotate(
                 count=models.Count("id", distinct=True),
-                amount=amount_sum_excluding_kae(),
+                amount=amount_expr,
             )
             .order_by("month")
         )
@@ -230,7 +239,7 @@ def entity_statistics_api_dev(request, entity_type, entity_id):
             filtered_qs.values("decision_type__label")
             .annotate(
                 count=models.Count("id", distinct=True),
-                total_amount=amount_sum_excluding_kae(),
+                total_amount=amount_expr,
             )
             .order_by("-count")[:10]
         )
@@ -244,7 +253,7 @@ def entity_statistics_api_dev(request, entity_type, entity_id):
 
         # Recent decisions
         recent_decisions = (
-            filtered_qs.annotate(calculated_amount=amount_sum_excluding_kae())
+            filtered_qs.annotate(calculated_amount=amount_expr)
             .order_by("-issue_date_day")[:5]
             .values(
                 "ada",
@@ -500,6 +509,9 @@ def entity_decisions_api_dev(request, entity_type, entity_id):
                 "max_amount": max_amount,
             },
             count_qs=count_qs,
+            counterpart_afm=(
+                entity_id if entity_type == "afm" else None
+            ),
         )
 
         # Log search completion
@@ -593,7 +605,11 @@ def entity_timeline_api_dev(request, entity_type, entity_id):
             decisions_qs.values(period=models.F(period_column))
             .annotate(
                 count=models.Count("id", distinct=True),
-                total_amount=amount_sum_excluding_kae(),
+                total_amount=(
+                    decision_summary_total()
+                    if use_amount_summaries("remaining")
+                    else amount_sum_excluding_kae()
+                ),
             )
             .order_by("period")
         )
