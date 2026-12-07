@@ -144,7 +144,7 @@ def _summary_scope_activity(scope, period_column):
         summary_qs.annotate(period=models.F(period_column))
         .values("period")
         .annotate(
-            count=models.Count("decision_id"),
+            count=models.Count("*"),
             total_amount=_summary_total("total_amount"),
         )
         .order_by("period")
