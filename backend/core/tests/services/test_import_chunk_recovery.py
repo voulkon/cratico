@@ -185,7 +185,7 @@ class TestRecoverStalledImportJobsTask:
         ImportJob.objects.create(
             start_date=date(2026, 11, 16),
             end_date=date(2026, 11, 16),
-            status=ImportJobStatus.PROCESSING,
+            status=ImportJobStatus.COMPLETED,
             total_chunks=1,
             chunks_completed=1,
             last_progress_at=timezone.now() - timedelta(hours=2),
@@ -259,3 +259,118 @@ class TestRecoverStalledImportJobsTask:
         assert result["fetch_results"][0]["status"] == "abandoned"
         job.refresh_from_db()
         assert job.status == ImportJobStatus.FAILED
+
+    def test_recently_dispatched_backlog_job_is_not_abandoned(self):
+        """A job that waited in PENDING for hours but was just dispatched
+        (fresh last_progress_at) must not be abandoned on created_at age."""
+        job = ImportJob.objects.create(
+            start_date=date(2026, 11, 17),
+            end_date=date(2026, 11, 17),
+            status=ImportJobStatus.FETCHING,
+            import_type=ImportJobType.DAILY,
+            total_chunks=0,
+            last_progress_at=timezone.now(),
+        )
+        old = timezone.now() - timedelta(hours=30)
+        ImportJob.objects.filter(pk=job.id).update(created_at=old)
+
+        service = Mock()
+        with patch(
+            "core.services.import_chunk_recovery.ImportChunkRecoveryService",
+            return_value=service,
+        ):
+            result = recover_stalled_import_jobs_task()
+
+        assert result["fetch_results"] == []
+        job.refresh_from_db()
+        assert job.status == ImportJobStatus.FETCHING
+
+    def test_redispatches_stalled_splitting_job_without_chunks(self):
+        """A SPLITTING job with no chunks (worker died mid-split) must be
+        re-dispatched; neither watchdog used to match it."""
+        job = ImportJob.objects.create(
+            start_date=date(2026, 11, 17),
+            end_date=date(2026, 11, 17),
+            status=ImportJobStatus.SPLITTING,
+            import_type=ImportJobType.DAILY,
+            total_chunks=0,
+        )
+        old = timezone.now() - timedelta(minutes=100)
+        ImportJob.objects.filter(pk=job.id).update(created_at=old)
+
+        service = Mock()
+        with (
+            patch(
+                "core.services.import_chunk_recovery.ImportChunkRecoveryService",
+                return_value=service,
+            ),
+            patch(
+                "core.tasks.tasks_decisions_import.fetch_daily_decisions_distributed"
+            ) as fetch_task,
+        ):
+            fetch_task.delay.return_value = Mock(id="split-refetch-id")
+            result = recover_stalled_import_jobs_task()
+
+        assert result["fetch_results"][0]["status"] == "redispatched"
+        fetch_task.delay.assert_called_once()
+        job.refresh_from_db()
+        assert job.status == ImportJobStatus.FETCHING
+        assert job.celery_task_id == "split-refetch-id"
+
+    def test_abandons_old_splitting_job_without_chunks(self):
+        job = ImportJob.objects.create(
+            start_date=date(2026, 11, 17),
+            end_date=date(2026, 11, 17),
+            status=ImportJobStatus.SPLITTING,
+            import_type=ImportJobType.DAILY,
+            total_chunks=0,
+        )
+        old = timezone.now() - timedelta(hours=7)
+        ImportJob.objects.filter(pk=job.id).update(created_at=old)
+
+        service = Mock()
+        with (
+            patch(
+                "core.services.import_chunk_recovery.ImportChunkRecoveryService",
+                return_value=service,
+            ),
+            patch(
+                "core.services.import_job_queue.ImportJobQueue.on_job_completed"
+            ),
+        ):
+            result = recover_stalled_import_jobs_task()
+
+        assert result["fetch_results"][0]["status"] == "abandoned"
+        job.refresh_from_db()
+        assert job.status == ImportJobStatus.FAILED
+
+    def test_finalizes_processing_job_whose_chunks_are_all_accounted(self):
+        """All chunks reported but the status transition never ran: the job
+        blocked the queue and neither watchdog selected it."""
+        job = ImportJob.objects.create(
+            start_date=date(2026, 11, 17),
+            end_date=date(2026, 11, 17),
+            status=ImportJobStatus.PROCESSING,
+            total_chunks=3,
+            chunks_completed=2,
+            chunks_failed=1,
+            last_progress_at=timezone.now() - timedelta(hours=2),
+        )
+
+        service = Mock()
+        with (
+            patch(
+                "core.services.import_chunk_recovery.ImportChunkRecoveryService",
+                return_value=service,
+            ),
+            patch(
+                "core.services.import_job_queue.ImportJobQueue.on_job_completed"
+            ) as on_completed,
+        ):
+            result = recover_stalled_import_jobs_task()
+
+        assert result["finalized"] == [job.id]
+        job.refresh_from_db()
+        assert job.status == ImportJobStatus.PARTIALLY_COMPLETED
+        on_completed.assert_called_once_with(job.id)
+        service.recover_job.assert_not_called()
