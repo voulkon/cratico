@@ -624,9 +624,10 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     # out one row per amount field.  Keep that path on the live aggregate so
     # its count and sum stay correct; only the unannotated path is summary-only.
     summary_only = use_summary and not qs.query.annotations
+    simple_count = summary_only and not qs.query.distinct
     count_expr = (
-        models.Count("id")
-        if summary_only
+        models.Count("*")
+        if simple_count
         else models.Count("id", distinct=True)
     )
     total_expr = _summary_total() if summary_only else amount_sum_excluding_kae()
