@@ -347,8 +347,14 @@ class Decision(models.Model):
             models.Index(fields=["organization", "issue_date"]),
             models.Index(fields=["organization", "status"]),
             models.Index(fields=["issue_date", "status"]),
-            # Efficient date grouping indexes
-            models.Index(fields=["organization", "issue_date_day"]),
+            # Efficient date grouping indexes.  The covering
+            # (organization, issue_date_day) index supersedes the old
+            # non-covering core_decisi_organiz_7b4cb8_idx.
+            models.Index(
+                fields=["organization", "issue_date_day"],
+                name="core_dec_org_day_cover_idx",
+                include=["id", "decision_type"],
+            ),
             # Publish-date grouping (mirrors Diavgeia API from_date / to_date)
             models.Index(fields=["organization", "publish_date_day"]),
             # Import-time range scans.  The post-import amount
