@@ -420,6 +420,29 @@ class TestDispatchNextJob:
         job.refresh_from_db()
         assert job.status == ImportJobStatus.FETCHING
 
+    def test_dispatch_stamps_last_progress_at(
+        self, queue, sample_date, mock_celery_task, clear_import_queue
+    ):
+        """A backlog job must get a fresh last_progress_at on dispatch.
+
+        Otherwise stall detection (admin STUCK badge, fetch watchdog) measures
+        from a stale created_at and treats the freshly started job as wedged.
+        """
+        job = ImportJob.objects.create(
+            start_date=sample_date,
+            end_date=sample_date,
+            status=ImportJobStatus.PENDING,
+        )
+        old = timezone.now() - timedelta(hours=30)
+        ImportJob.objects.filter(pk=job.id).update(created_at=old, last_progress_at=None)
+
+        before = timezone.now()
+        queue.dispatch_next_job()
+
+        job.refresh_from_db()
+        assert job.last_progress_at is not None
+        assert job.last_progress_at >= before
+
     def test_dispatch_includes_entity_filters_in_search_params(
         self, queue, sample_date, mock_celery_task, clear_import_queue
     ):
