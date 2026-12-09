@@ -57,7 +57,14 @@ IMPORT_FETCH_ABANDON_MINUTES = 360
 
 
 def _recover_stalled_fetch_jobs(now):
-    """Re-dispatch or abandon import jobs stuck before chunking (G1)."""
+    """Re-dispatch or abandon import jobs stuck before chunking.
+
+    Covers every pre-chunk status.  ``SPLITTING`` with ``total_chunks == 0`` is
+    the state a worker leaves behind when it dies while fetching/splitting,
+    before any chunk rows exist.  It is matched by neither the chunk watchdog
+    (needs ``total_chunks > 0``) nor, historically, this filter, so it could
+    block the single-slot queue forever.
+    """
     from django.db.models import Q
 
     from core.tasks.tasks_decisions_import import (
@@ -73,6 +80,7 @@ def _recover_stalled_fetch_jobs(now):
             status__in=[
                 ImportJobStatus.RUNNING,
                 ImportJobStatus.FETCHING,
+                ImportJobStatus.SPLITTING,
             ],
             total_chunks=0,
         )
@@ -85,7 +93,11 @@ def _recover_stalled_fetch_jobs(now):
 
     results = []
     for job in stalled:
-        if job.created_at < abandon_cutoff:
+        # Measure time-to-abandon from real dispatch/progress, not enqueue time.
+        # A job that waited in the queue for hours must not be abandoned on the
+        # first tick after it finally starts.
+        started_at = job.last_progress_at or job.created_at
+        if started_at < abandon_cutoff:
             status = job.mark_chunks_abandoned(
                 "Fetch never completed (chunk watchdog)"
             )
@@ -342,6 +354,38 @@ def reconcile_hourly_coverage_task():
     }
 
 
+def _finalize_complete_jobs() -> list[int]:
+    """Finalize PROCESSING jobs whose chunk counters already add up.
+
+    A worker can die after incrementing the last chunk counter but before the
+    atomic status transition in ``ImportJob._finalize_if_complete`` runs.  The
+    job then sits in PROCESSING with ``chunks_completed + chunks_failed ==
+    total_chunks``.  The chunk watchdog deliberately ignores such jobs (it only
+    looks for missing chunks), so without this pass the job blocks
+    ``MAX_CONCURRENT_JOBS`` forever.  Finalising is idempotent thanks to the
+    ``WHERE status='processing'`` guard.
+    """
+    from django.db.models import F
+
+    candidates = (
+        ImportJob.objects.filter(
+            status=ImportJobStatus.PROCESSING,
+            total_chunks__gt=0,
+        )
+        .annotate(accounted=F("chunks_completed") + F("chunks_failed"))
+        .filter(accounted__gte=F("total_chunks"))
+        .order_by("created_at")[:IMPORT_CHUNK_WATCHDOG_BATCH]
+    )
+
+    finalized = []
+    for job in candidates:
+        job._finalize_if_complete()
+        job.refresh_from_db()
+        if job.status != ImportJobStatus.PROCESSING:
+            finalized.append(job.id)
+    return finalized
+
+
 @shared_task
 @log_task_run(swallow_errors=True)
 def recover_stalled_import_jobs_task():
@@ -364,6 +408,8 @@ def recover_stalled_import_jobs_task():
     from django.db.models import F, Q
 
     from core.services.import_chunk_recovery import ImportChunkRecoveryService
+
+    finalized = _finalize_complete_jobs()
 
     cutoff = timezone.now() - timedelta(minutes=IMPORT_CHUNK_STALL_MINUTES)
 
@@ -409,7 +455,12 @@ def recover_stalled_import_jobs_task():
             f"IMPORT_ALERT Import fetch watchdog handled {len(fetch_results)} "
             f"job(s): {fetch_results}"
         )
-    if not summaries and not fetch_results:
+    if finalized:
+        logger.warning(
+            f"IMPORT_ALERT Import watchdog finalized {len(finalized)} complete "
+            f"job(s) stuck in PROCESSING: {finalized}"
+        )
+    if not summaries and not fetch_results and not finalized:
         logger.debug("Import chunk watchdog: no stalled jobs")
 
     return {
@@ -417,6 +468,7 @@ def recover_stalled_import_jobs_task():
         "examined": len(summaries),
         "results": summaries,
         "fetch_results": fetch_results,
+        "finalized": finalized,
     }
 
 
