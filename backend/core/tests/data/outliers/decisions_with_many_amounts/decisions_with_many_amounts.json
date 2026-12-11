@@ -1,0 +1,83 @@
+{
+"SET statement_timeout = 0;\nWITH top AS (\n    SELECT decision_id, COUNT(*) AS amount_field_count\n    FROM core_decisionamountfield\n    GROUP BY decision_id\n    ORDER BY amount_field_count DESC\n    LIMIT 20\n)\nSELECT d.ada, d.subject, t.amount_field_count\nFROM top t\nJOIN core_decision d ON d.id = t.decision_id\nORDER BY t.amount_field_count DESC": [
+	{
+		"ada" : "6Υ31ΩΞΥ-ΡΑ0",
+		"amount_field_count" : 1551
+	},
+	{
+		"ada" : "9Ε69ΩΞΥ-2ΗΗ",
+		"amount_field_count" : 1551
+	},
+	{
+		"ada" : "ΨΘ1ΜΩΗ5-9ΙΙ",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "9Ρ41ΩΗ5-62Ε",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "ΨΑΩΗΩΗ5-Ω7Σ",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "Ρ41ΟΩΗ5-Φ00",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "9Α31ΩΗ5-ΡΤ2",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "ΨΩΥΟΩΗ5-ΘΨΞ",
+		"amount_field_count" : 1217
+	},
+	{
+		"ada" : "ΨΞΦΕΩΞΥ-ΧΚ8",
+		"amount_field_count" : 1195
+	},
+	{
+		"ada" : "ΩΤΜΨ46Ψ8ΧΒ-ΗΘ6",
+		"amount_field_count" : 1052
+	},
+	{
+		"ada" : "6ΦΝ7ΩΞΥ-ΦΙΡ",
+		"amount_field_count" : 951
+	},
+	{
+		"ada" : "63Ψ0ΩΗ5-ΤΛ6",
+		"amount_field_count" : 890
+	},
+	{
+		"ada" : "Ψ1Μ9ΩΗ5-21Ε",
+		"amount_field_count" : 890
+	},
+	{
+		"ada" : "ΡΥΜ6ΩΞΥ-Τ2Η",
+		"amount_field_count" : 882
+	},
+	{
+		"ada" : "69ΤΚΩΨ9-ΕΤΞ",
+		"amount_field_count" : 769
+	},
+	{
+		"ada" : "ΡΩΨΟΩΞΥ-ΘΡ4",
+		"amount_field_count" : 753
+	},
+	{
+		"ada" : "6Η8ΖΩΞΥ-24Ω",
+		"amount_field_count" : 742
+	},
+	{
+		"ada" : "ΨΕ75ΩΞΥ-015",
+		"amount_field_count" : 726
+	},
+	{
+		"ada" : "ΨΗ5ΥΩΞΥ-ΕΕΟ",
+		"amount_field_count" : 684
+	},
+	{
+		"ada" : "6ΩΨΛΩΞΥ-ΟΝΝ",
+		"amount_field_count" : 629
+	}
+]}
