@@ -17,9 +17,11 @@ from conftest import (
     DecisionFactory,
     OrganizationFactory,
 )
+from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
+from core.services.feature_flag_service import AMOUNT_SUMMARY_FLAG_KEY
 from core.services.financial_calculation_service import financial_service
 
 pytestmark = pytest.mark.django_db
@@ -30,7 +32,13 @@ ISSUE_DATE = datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
 URL = f"/api/relationship/entity/{AFM}/org/{ORG_UID}/statistics/"
 
 
+def _clear_flag_cache():
+    cache.delete(f"feature_flag:{AMOUNT_SUMMARY_FLAG_KEY}")
+    cache.delete("feature_flags:all")
+
+
 def _seed():
+    _clear_flag_cache()
     organization = OrganizationFactory(uid=ORG_UID)
     entity = AFMEntityFactory(afm=AFM)
 
