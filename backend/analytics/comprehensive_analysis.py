@@ -29,7 +29,6 @@ def run_comprehensive_analysis():
     print("3. Analyzing financial patterns...")
     financial_analyzer = FinancialAnalyzer()
     monthly_spending = financial_analyzer.analyze_spending_patterns()
-    kae_distribution = financial_analyzer.analyze_kae_distribution()
 
     # 4. Entity Analysis
     print("4. Analyzing entity relationships...")
@@ -43,7 +42,7 @@ def run_comprehensive_analysis():
         "text_clusters": clusters,
         "embeddings": embeddings,
         "networks": {"organizations": org_network, "entities": entity_network},
-        "financial": {"monthly": monthly_spending, "kae": kae_distribution},
+        "financial": {"monthly": monthly_spending},
         "entities": {
             "centrality": centrality_scores,
             "suspicious": suspicious_patterns,

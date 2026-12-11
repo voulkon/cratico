@@ -104,7 +104,6 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
             "decision", "decision__organization", "decision__decision_type"
         ).prefetch_related(
             "decision__signers",
-            "decision__kae_amounts",
             "decision__text_extraction",
             "decision__ai_analyses",
         )

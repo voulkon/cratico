@@ -8,7 +8,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from core.models.decisions import Decision, DecisionAmountKAE
+from core.models.decisions import Decision
 from core.models.entities import (
     AFMEntity,
     DecisionAmountField,
@@ -1114,11 +1114,6 @@ class FinancialCalculationService:
         # Get decision's primary amount field
         decision_amount = decision.amount or Decimal("0.00")
 
-        # Calculate KAE total for comparison
-        kae_total = DecisionAmountKAE.objects.filter(decision=decision).aggregate(
-            total=Sum("amount")
-        )["total"] or Decimal("0.00")
-
         # Calculate discrepancy (use total from amount fields, not just linked)
         discrepancy = (
             abs(total_from_amount_fields - decision_amount) if decision_amount else None
@@ -1135,7 +1130,6 @@ class FinancialCalculationService:
             linked_amounts_total=linked_total,
             unlinked_amounts_total=total_from_amount_fields - linked_total,
             decision_amount_field=decision_amount,
-            kae_total=kae_total,
             discrepancy=discrepancy,
             discrepancy_percentage=discrepancy_percentage,
             is_consistent=discrepancy is None

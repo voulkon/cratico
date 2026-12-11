@@ -1,8 +1,7 @@
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
-from core.models.decisions import Decision, DecisionAmountKAE
-from django.db.models import Count, Sum
+from core.models.decisions import Decision
 
 
 class FinancialAnalyzer:
@@ -34,21 +33,6 @@ class FinancialAnalyzer:
         )
 
         return monthly_spending
-
-    def analyze_kae_distribution(self):
-        """Analyze KAE code distribution and amounts."""
-        kae_data = (
-            DecisionAmountKAE.objects.values(
-                "kae", "decision__organization__label", "decision__financial_year"
-            )
-            .annotate(
-                total_amount=Sum("amount"),
-                decision_count=Count("decision", distinct=True),
-            )
-            .order_by("-total_amount")
-        )
-
-        return pd.DataFrame(kae_data)
 
     def find_financial_outliers(self, threshold=3):
         """Find decisions with unusual amounts (using z-score)."""
@@ -82,17 +66,6 @@ def create_financial_dashboard():
     sns.heatmap(monthly_data.T, cmap="YlOrRd", annot=False)
     plt.title("Monthly Spending by Organization")
     plt.xticks(rotation=45)
-    plt.tight_layout()
-    plt.show()
-
-    # 2. KAE distribution
-    kae_data = analyzer.analyze_kae_distribution()
-
-    plt.figure(figsize=(12, 8))
-    top_kaes = kae_data.head(20)
-    plt.barh(top_kaes["kae"], top_kaes["total_amount"])
-    plt.title("Top 20 KAE Codes by Total Amount")
-    plt.xlabel("Total Amount")
     plt.tight_layout()
     plt.show()
 
