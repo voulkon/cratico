@@ -439,7 +439,6 @@ def _prefetch_list_relations(qs: QuerySet) -> QuerySet:
         .order_by("-created_at", "-id")
     )
     return qs.prefetch_related(
-        "kae_amounts",
         "signers",
         Prefetch("ai_analyses", queryset=completed_analyses),
     )

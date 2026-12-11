@@ -7,7 +7,7 @@ decision must be cheap and side-effect free:
 
   * one Decision row, with ``created_at`` unchanged (it is in
     ``do_not_update_fields``),
-  * no duplicate attachments or KAE amount rows,
+  * no duplicate attachments,
   * no second heavy-pipeline dispatch when the decision is HEALTHY.
 
 WARNING/ERROR decisions ARE re-dispatched on every refetch.  That is the known
@@ -18,7 +18,7 @@ import pytest
 from conftest import OrganizationFactory, SignerFactory, UnitFactory
 from core.importers.decisions import DecisionImporter
 from core.models.decision_health import DecisionHealthCheck, HealthStatus
-from core.models.decisions import Attachment, Decision, DecisionAmountKAE
+from core.models.decisions import Attachment, Decision
 from core.models.import_jobs import ImportJob, ImportJobStatus
 from core.tasks.tasks_decisions_import import store_decisions_from_redis
 from core.tests.utils import create_decision_dto
@@ -72,16 +72,13 @@ class TestImporterRefetch:
         importer.import_many([shared, new_one])
         decision = Decision.objects.get(ada=shared.ada)
         attachments = Attachment.objects.filter(decision=decision).count()
-        kae_rows = DecisionAmountKAE.objects.filter(decision=decision).count()
         assert attachments > 0
-        assert kae_rows > 0
 
         # The next hourly window overlaps and hands back the same DTO.
         importer.import_many([shared])
 
         assert Decision.objects.filter(ada=shared.ada).count() == 1
         assert Attachment.objects.filter(decision=decision).count() == attachments
-        assert DecisionAmountKAE.objects.filter(decision=decision).count() == kae_rows
 
 
 class TestStoreHealthGuard:

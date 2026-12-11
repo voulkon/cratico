@@ -174,7 +174,7 @@ def compute_explore_decisions(
     # ── Optimize ────────────────────────────────────────────────────
     decisions_qs = decisions_qs.select_related(
         "decision_type", "organization", "text_extraction"
-    ).prefetch_related("kae_amounts", "signers")
+    ).prefetch_related("signers")
 
     # ── Pagination ──────────────────────────────────────────────────
     paginator = Paginator(decisions_qs, page_size)

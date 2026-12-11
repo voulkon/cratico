@@ -29,7 +29,6 @@ const BASE_DECISION = {
   decision_type: { uid: 'Δ1', label: 'Type' },
   organization: { uid: '100', label: 'Org' },
   signers: [],
-  kae_amounts: [],
   has_document_content: true,
   one_liner: null,
   ai_analyses: [
