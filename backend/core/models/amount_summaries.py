@@ -74,9 +74,15 @@ class RelationshipAmountSummary(models.Model):
     so counterpart reads filter the summary directly instead of joining
     ``core_decision``/``core_decisionentityrelationship``. The
     ``(organization_id, entity_id)`` index serves the dominant
-    "top counterparts for an organization" shape (filter org, group by entity);
-    an entity-first index can be added in Task 10/11 only if a measured
-    entity-first query needs it.
+    "top counterparts for an organization" shape (filter org, group by entity).
+
+    The AFM↔organization page additionally needs the decision's date and type
+    plus a distinct decision count for a single pair. Those are copied here too
+    (``decision_id``, ``decision_type_id``, ``issue_date_{day,month,year}``),
+    so ``relationship_date_range_api``, ``relationship_statistics_api`` and
+    ``relationship_decision_types_api`` can scan one narrow pair range of
+    ``core_ras_org_entity_day_idx`` instead of walking every relationship for
+    the entity and probing ``core_decision`` 15k times.
     """
 
     relationship = models.OneToOneField(
@@ -89,12 +95,33 @@ class RelationshipAmountSummary(models.Model):
     # Immutable denormalized predicate columns, populated at insert.
     organization_id = models.CharField(max_length=255, null=True, blank=True)
     entity_id = models.BigIntegerField()
+    # Immutable copies of the parent decision (no FK / cascade). Populated by
+    # the init trigger and the backfill rows pass; never updated.
+    decision_id = models.BigIntegerField(null=True, blank=True)
+    decision_type_id = models.CharField(max_length=255, null=True, blank=True)
+    issue_date_day = models.DateField(null=True, blank=True)
+    issue_date_month = models.DateField(null=True, blank=True)
+    issue_date_year = models.IntegerField(null=True, blank=True)
 
     class Meta:
         indexes = [
             models.Index(
                 fields=["organization_id", "entity_id"],
                 name="core_ras_org_entity_idx",
+            ),
+            # The pair's date range / chart / decision types. The key filters
+            # the pair and the day range; the includes make the sums, distinct
+            # decision count, type grouping and month/year buckets index-only.
+            models.Index(
+                fields=["organization_id", "entity_id", "issue_date_day"],
+                name="core_ras_org_entity_day_idx",
+                include=[
+                    "total_amount",
+                    "decision_id",
+                    "decision_type_id",
+                    "issue_date_month",
+                    "issue_date_year",
+                ],
             ),
         ]
 

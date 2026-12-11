@@ -68,6 +68,11 @@ def test_zero_rows_created_for_all_parents():
     assert relationship_summary.total_amount == Decimal("0")
     assert relationship_summary.organization_id == decision.organization_id
     assert relationship_summary.entity_id == relationship.entity_id
+    assert relationship_summary.decision_id == relationship.decision_id
+    assert relationship_summary.decision_type_id == decision.decision_type_id
+    assert relationship_summary.issue_date_day == decision.issue_date_day
+    assert relationship_summary.issue_date_month == decision.issue_date_month
+    assert relationship_summary.issue_date_year == decision.issue_date_year
 
 
 def test_decision_totals_match_live_aggregate():

@@ -14,6 +14,7 @@ from api.views.organization_entity_relationships.date_range_and_stats import (
     relationship_statistics_api,
 )
 from core.models.feature_flags import FeatureFlag
+from core.services.decision_sources import build_relationship_source
 from core.services.feature_flag_service import AMOUNT_SUMMARY_FLAG_KEY
 from core.services.financial_calculation_service import financial_service
 
@@ -112,6 +113,14 @@ def _sql(ctx):
     return "\n".join(query["sql"] for query in ctx.captured_queries)
 
 
+def _assert_pair_summary_only(sql):
+    """The pair aggregates must not walk DER or probe core_decision."""
+    assert "core_decisionamountfield" not in sql
+    assert "core_relationshipamountsummary" in sql
+    assert "core_decisionentityrelationship" not in sql
+    assert '"core_decision"' not in sql
+
+
 class TestRelationshipPageSummaryRead:
     def test_date_range_uses_relationship_grain(self, organization, decision_type):
         _seed(organization, decision_type)
@@ -126,9 +135,7 @@ class TestRelationshipPageSummaryRead:
         assert response.data["has_data"] is True
         assert response.data["summary"]["total_decisions"] == 1
         assert response.data["summary"]["total_amount"] == 100.0
-        sql = _sql(ctx)
-        assert "core_decisionamountfield" not in sql
-        assert "core_relationshipamountsummary" in sql
+        _assert_pair_summary_only(_sql(ctx))
 
     def test_statistics_uses_relationship_grain(self, organization, decision_type):
         _seed(organization, decision_type)
@@ -145,9 +152,7 @@ class TestRelationshipPageSummaryRead:
         assert response.data["decision_total_amount"] == 1299.0
         assert response.data["avg_amount"] == 100.0
         assert response.data["decisions_with_amounts"] == 1
-        sql = _sql(ctx)
-        assert "core_decisionamountfield" not in sql
-        assert "core_relationshipamountsummary" in sql
+        _assert_pair_summary_only(_sql(ctx))
 
     def test_decision_types_uses_relationship_grain(
         self, organization, decision_type
@@ -166,9 +171,25 @@ class TestRelationshipPageSummaryRead:
         assert row["count"] == 1
         assert row["total_amount"] == 100.0
         assert row["avg_amount"] == 100.0
-        sql = _sql(ctx)
-        assert "core_decisionamountfield" not in sql
-        assert "core_relationshipamountsummary" in sql
+        _assert_pair_summary_only(_sql(ctx))
+
+    def test_unified_relationship_source_uses_summary_when_enabled(
+        self, organization, decision_type
+    ):
+        _seed(organization, decision_type)
+        _enable_summary_flag()
+        try:
+            request = RequestFactory().get(
+                "/api/decisions/unified/",
+                {"afm": AFM, "org_uid": ORG_UID},
+            )
+            qs = build_relationship_source(request)
+            sql = str(qs.query)
+            assert "core_relationshipamountsummary" in sql
+            assert "core_decisionentityrelationship" not in sql
+            assert qs.count() == 1
+        finally:
+            _clear_flag_cache()
 
     def test_card_total_matches_page_total(self, organization, decision_type):
         _seed(organization, decision_type)

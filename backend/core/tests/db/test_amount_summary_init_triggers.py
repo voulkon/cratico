@@ -85,6 +85,11 @@ def test_relationship_insert_creates_zero_summary():
     assert summary.total_amount == Decimal("0")
     assert summary.organization_id == relationship.decision.organization_id
     assert summary.entity_id == relationship.entity_id
+    assert summary.decision_id == relationship.decision_id
+    assert summary.decision_type_id == relationship.decision.decision_type_id
+    assert summary.issue_date_day == relationship.decision.issue_date_day
+    assert summary.issue_date_month == relationship.decision.issue_date_month
+    assert summary.issue_date_year == relationship.decision.issue_date_year
 
 
 def test_raw_sql_insert_creates_summary():

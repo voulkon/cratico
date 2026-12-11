@@ -26,19 +26,18 @@ def _get_relationship_decisions_qs(afm: str, org_uid: str):
     Build a queryset for decisions linking a specific entity (by AFM)
     and a specific organization.
     """
+    if use_amount_summaries("relationship_page"):
+        from core.services.decision_projections import relationship_summary_qs
+
+        return Decision.objects.filter(
+            id__in=relationship_summary_qs(afm, org_uid).values("decision_id")
+        )
+
     return Decision.objects.filter(
         id__in=DecisionEntityRelationship.objects.filter(
             entity__afm=afm
         ).values_list("decision_id", flat=True),
         organization__uid=org_uid,
-    )
-
-
-def _get_relationship_der_qs(afm: str, org_uid: str):
-    """Relationship rows for the AFM↔organization pair (counterpart grain)."""
-    return DecisionEntityRelationship.objects.filter(
-        entity__afm=afm,
-        decision__organization__uid=org_uid,
     )
 
 
@@ -63,10 +62,12 @@ def relationship_date_range_api(request, afm, orgUid):
         if use_amount_summaries("relationship_page"):
             from core.services.decision_projections import (
                 compute_relationship_date_range,
+                relationship_summary_qs,
             )
 
-            der_qs = _get_relationship_der_qs(afm, orgUid)
-            result = compute_relationship_date_range(der_qs)
+            result = compute_relationship_date_range(
+                relationship_summary_qs(afm, orgUid)
+            )
         else:
             decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
 
@@ -146,15 +147,18 @@ def relationship_statistics_api(request, afm, orgUid):
 
     try:
         if use_amount_summaries("relationship_page"):
-            from core.services.decision_projections import relationship_totals
+            from core.services.decision_projections import (
+                relationship_summary_qs,
+                relationship_totals,
+            )
 
-            der_qs = _get_relationship_der_qs(afm, orgUid)
+            summary_qs = relationship_summary_qs(afm, orgUid)
             if start_dt is not None:
-                der_qs = der_qs.filter(decision__issue_date_day__gte=start_dt)
+                summary_qs = summary_qs.filter(issue_date_day__gte=start_dt)
             if end_dt is not None:
-                der_qs = der_qs.filter(decision__issue_date_day__lte=end_dt)
+                summary_qs = summary_qs.filter(issue_date_day__lte=end_dt)
 
-            totals = relationship_totals(der_qs)
+            totals = relationship_totals(summary_qs)
             total_decisions = totals["total_decisions"]
             total_amount = totals["total_amount"]
             decision_total_amount = totals["decision_total_amount"]
@@ -254,18 +258,19 @@ def relationship_decision_types_api(request, afm, orgUid):
         if use_amount_summaries("relationship_page"):
             from core.services.decision_projections import (
                 aggregate_relationship_decision_types,
+                relationship_summary_qs,
             )
 
-            der_qs = _get_relationship_der_qs(afm, orgUid)
+            summary_qs = relationship_summary_qs(afm, orgUid)
             if start_date_str:
-                der_qs = der_qs.filter(
-                    decision__issue_date_day__gte=parse_date(start_date_str)
+                summary_qs = summary_qs.filter(
+                    issue_date_day__gte=parse_date(start_date_str)
                 )
             if end_date_str:
-                der_qs = der_qs.filter(
-                    decision__issue_date_day__lte=parse_date(end_date_str)
+                summary_qs = summary_qs.filter(
+                    issue_date_day__lte=parse_date(end_date_str)
                 )
-            return Response(aggregate_relationship_decision_types(der_qs))
+            return Response(aggregate_relationship_decision_types(summary_qs))
 
         decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
 

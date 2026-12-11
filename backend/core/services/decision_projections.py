@@ -868,20 +868,34 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# relationship page — counterpart grain (Tasks 11 / 18)
+# relationship page — counterpart grain (Tasks 11 / 21)
 # ---------------------------------------------------------------------------
 
-def compute_relationship_date_range(der_qs: QuerySet) -> Dict[str, Any]:
-    """Date-range/activity chart at relationship grain.
+def relationship_summary_qs(afm: str, org_uid: str) -> QuerySet:
+    """Summary rows for one AFM↔organization pair.
 
-    ``der_qs`` is a ``DecisionEntityRelationship`` queryset scoped to one
-    AFM↔organization pair.  Only this pair's linked amount summaries are
-    summed, so a decision shared with other counterparts contributes just the
-    rows linked to this relationship.
+    Resolves the entity id once, then ``core_ras_org_entity_day_idx`` drives
+    every pair aggregate without touching DER or ``core_decision``.
     """
-    date_bounds = der_qs.aggregate(
-        earliest_date=models.Min("decision__issue_date_day"),
-        latest_date=models.Max("decision__issue_date_day"),
+    from core.models.amount_summaries import RelationshipAmountSummary
+    from core.models.entities import AFMEntity
+
+    entity_id = (
+        AFMEntity.objects.filter(afm=afm).values_list("id", flat=True).first()
+    )
+    if entity_id is None:
+        return RelationshipAmountSummary.objects.none()
+    return RelationshipAmountSummary.objects.filter(
+        organization_id=org_uid,
+        entity_id=entity_id,
+    )
+
+
+def compute_relationship_date_range(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Date-range/activity chart from relationship-summary rows only."""
+    date_bounds = summary_qs.aggregate(
+        earliest_date=models.Min("issue_date_day"),
+        latest_date=models.Max("issue_date_day"),
     )
     if not date_bounds["earliest_date"]:
         return {
@@ -897,47 +911,54 @@ def compute_relationship_date_range(der_qs: QuerySet) -> Dict[str, Any]:
 
     if span_days <= 31:
         granularity = "day"
-        period_column = "decision__issue_date_day"
+        period_column = "issue_date_day"
     elif span_days <= 1825:
         granularity = "month"
-        period_column = "decision__issue_date_month"
+        period_column = "issue_date_month"
     else:
         granularity = "year"
-        period_column = "decision__issue_date_year"
+        period_column = "issue_date_year"
 
     activity_data = (
-        der_qs.annotate(period=models.F(period_column))
+        summary_qs.annotate(period=models.F(period_column))
         .values("period")
         .annotate(
-            count=models.Count("decision", distinct=True),
-            total_amount=_summary_total("amount_summary__total_amount"),
+            count=models.Count("decision_id", distinct=True),
+            total_amount=_summary_total("total_amount"),
         )
         .order_by("period")
     )
     return _build_date_range_response(earliest, latest, granularity, activity_data)
 
 
-def aggregate_relationship_decision_types(der_qs: QuerySet) -> Dict[str, Any]:
-    """``aggregate_decision_types`` at counterpart grain."""
-    decision_types = (
-        der_qs.values("decision__decision_type__uid")
+def aggregate_relationship_decision_types(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Decision-type breakdown from relationship-summary rows only."""
+    from core.models.types import ActType
+
+    rows = list(
+        summary_qs.filter(decision_type_id__isnull=False)
+        .values("decision_type_id")
         .annotate(
-            count=models.Count("decision", distinct=True),
-            total_amount=_summary_total("amount_summary__total_amount"),
-            label=models.Max("decision__decision_type__label"),
+            count=models.Count("decision_id", distinct=True),
+            total_amount=_summary_total("total_amount"),
         )
-        .filter(decision__decision_type__uid__isnull=False)
         .order_by("-count")
     )
 
+    labels = dict(
+        ActType.objects.filter(
+            uid__in=[row["decision_type_id"] for row in rows]
+        ).values_list("uid", "label")
+    )
+
     formatted_types = []
-    for dt in decision_types:
-        count_val = dt["count"]
-        total = float(dt["total_amount"] or 0)
+    for row in rows:
+        count_val = row["count"]
+        total = float(row["total_amount"] or 0)
         formatted_types.append(
             {
-                "uid": dt["decision__decision_type__uid"],
-                "label": dt["label"],
+                "uid": row["decision_type_id"],
+                "label": labels.get(row["decision_type_id"]),
                 "count": count_val,
                 "total_amount": total,
                 "avg_amount": round(total / count_val, 2) if count_val else 0,
@@ -950,28 +971,28 @@ def aggregate_relationship_decision_types(der_qs: QuerySet) -> Dict[str, Any]:
     }
 
 
-def relationship_totals(der_qs: QuerySet) -> Dict[str, Any]:
-    """Totals for a relationship-scoped queryset, at counterpart grain."""
+def relationship_totals(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Totals for a relationship-scoped summary queryset."""
     from core.models.amount_summaries import DecisionAmountSummary
 
+    stats = summary_qs.aggregate(
+        total_decisions=models.Count("decision_id", distinct=True),
+        relationship_amount_total=_summary_total("total_amount"),
+        decisions_with_amounts=models.Count(
+            "decision_id",
+            distinct=True,
+            filter=models.Q(total_amount__gt=0),
+        ),
+    )
     decision_total = (
         DecisionAmountSummary.objects.filter(
-            decision_id__in=der_qs.values("decision_id")
+            decision_id__in=summary_qs.values("decision_id")
         ).aggregate(total=models.Sum("total_amount"))["total"]
         or 0
     )
-    stats = der_qs.aggregate(
-        total_decisions=models.Count("decision", distinct=True),
-        total_amount=_summary_total("amount_summary__total_amount"),
-        decisions_with_amounts=models.Count(
-            "decision",
-            distinct=True,
-            filter=models.Q(amount_summary__total_amount__gt=0),
-        ),
-    )
     return {
         "total_decisions": stats["total_decisions"] or 0,
-        "total_amount": float(stats["total_amount"] or 0),
+        "total_amount": float(stats["relationship_amount_total"] or 0),
         "decision_total_amount": float(decision_total),
         "decisions_with_amounts": stats["decisions_with_amounts"] or 0,
     }
