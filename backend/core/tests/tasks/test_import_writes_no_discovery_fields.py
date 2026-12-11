@@ -1,8 +1,8 @@
 """The import path must not write the retired discovery columns (Task 15).
 
-Steps 1-3 remove the post-insert tagging and the readers. The columns still
-exist until step 4, so Django includes them in the INSERT with their defaults;
-what must be gone is the second UPDATE that used to set them.
+Steps 1–3 removed the post-insert tagging and the readers; step 4 removed the
+columns themselves. This test guards against reintroducing either the columns
+or the writer.
 """
 
 import importlib.util
@@ -63,3 +63,9 @@ def test_import_does_not_write_discovery_fields(import_dto):
 
 def test_discovery_helpers_are_removed():
     assert importlib.util.find_spec("core.utils.discovery_tracking") is None
+
+
+def test_discovery_columns_are_gone():
+    field_names = {field.name for field in Decision._meta.get_fields()}
+    assert "discovery_sources" not in field_names
+    assert "first_discovery_source" not in field_names
