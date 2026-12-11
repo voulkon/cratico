@@ -580,69 +580,6 @@
   flex-shrink: 0;
 }
 
-/* ---------- KAE breakdown (custom disclosure with chevron) ---------- */
-.kae-breakdown {
-  margin-top: var(--spacing-md);
-  border-radius: var(--radius-md);
-  background-color: var(--hover-bg);
-  padding: var(--spacing-sm) var(--spacing-md);
-  border: none;
-}
-
-.kae-summary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs);
-  cursor: pointer;
-  font-size: var(--font-xs);
-  color: var(--accent-text, var(--palette-primary));
-  user-select: none;
-  font-weight: var(--font-medium);
-  width: 100%;
-  background: none;
-  border: none;
-  padding: var(--spacing-xs) 0;
-  font-family: inherit;
-  transition: color var(--transition-fast);
-}
-
-.kae-summary:hover {
-  color: var(--palette-emphasis);
-}
-
-.kae-content {
-  margin-top: var(--spacing-sm);
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-xs);
-}
-
-.kae-item {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: var(--spacing-xs) 0;
-  font-size: var(--font-sm);
-  max-width: 100%;
-}
-
-.kae-item.has-border {
-  border-bottom: 1px solid var(--border-color);
-}
-
-.kae-code {
-  color: var(--muted-text);
-  font-family: monospace;
-  font-size: var(--font-xs);
-}
-
-.kae-amount {
-  font-weight: var(--font-bold);
-  color: var(--accent-text, var(--palette-primary));
-  white-space: nowrap;
-}
-
 /* CollapsibleCard overrides inside DecisionCard */
 .dc-collapsible {
   margin: var(--spacing-sm) 0;

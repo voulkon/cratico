@@ -3,9 +3,9 @@ Query-budget regression tests for the expanded decision card.
 
 The card now fetches ``GET /api/decisions/<id>/`` only when a section is
 expanded.  That single request must stay within a fixed query budget: its
-related collections (signers, units, KAEs, attachments, entity
-relationships, amount fields, AI analyses) are prefetched once per request,
-so the cost does not grow with the number of related rows.
+related collections (signers, units, attachments, entity relationships,
+amount fields, AI analyses) are prefetched once per request, so the cost does
+not grow with the number of related rows.
 """
 
 import pytest
@@ -65,7 +65,6 @@ class TestDecisionDetailQueryBudget:
 
         assert _count_table(queries, "core_signer") == 1
         assert _count_table(queries, "core_unit") == 1
-        assert _count_table(queries, "core_decisionamountkae") == 1
         assert _count_table(queries, "core_attachment") == 1
         assert _count_table(queries, "core_decisionentityrelationship") == 1
         assert _count_table(queries, "core_afmentity") == 1

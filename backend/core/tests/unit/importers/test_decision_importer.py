@@ -1,12 +1,9 @@
-import decimal
-
 import pytest
 from core.importers.decisions import DecisionImporter
 from core.models import Decision
-from core.models.decisions import Attachment, DecisionAmountKAE, DecisionStatus
+from core.models.decisions import Attachment, DecisionStatus
 from core.models.organizations import Organization, Signer, Unit
 from core.tests.utils import (
-    create_amount_with_kae_dto,
     create_attachment_dto,
     create_decision_dto,
 )
@@ -232,20 +229,6 @@ def test_import_decisions_full(
     )
     assert db_attachment.filename == first_attachment_dto.filename
 
-    # Verify KAE amounts
-    assert imported_decision.kae_amounts.count() == num_kae
-    assert (
-        DecisionAmountKAE.objects.filter(decision=imported_decision).count() == num_kae
-    )
-    db_kae = imported_decision.kae_amounts.get(kae=specific_kae_codes[0])
-    # Find corresponding DTO KAE amount
-    dto_kae_amount = next(
-        k.amountWithVAT
-        for k in decision_dtos[0].extraFieldValues.amountWithKae
-        if k.kae == specific_kae_codes[0]
-    )
-    assert db_kae.amount == decimal.Decimal(str(dto_kae_amount))
-
     # --- Test Update (Re-import same data) ---
     # Modify one DTO slightly
     decision_dtos[0].subject = "Updated Subject"
@@ -256,14 +239,6 @@ def test_import_decisions_full(
     decision_dtos[0].attachments = [
         decision_dtos[0].attachments[0],  # Keep the first one
         new_attachment_dto,  # Add a new one
-    ]
-    # Modify KAEs (change amount on one, remove one, add one)
-    old_kae_to_update = decision_dtos[0].extraFieldValues.amountWithKae[0]
-    old_kae_to_update.amountWithVAT = 9999.99
-    new_kae_dto = create_amount_with_kae_dto(kae="NEW_KAE_CODE")
-    decision_dtos[0].extraFieldValues.amountWithKae = [
-        old_kae_to_update,  # Keep the first one with updated amount
-        new_kae_dto,  # Add a new one
     ]
 
     update_created_count = importer.import_decisions(decision_dtos)
@@ -284,15 +259,6 @@ def test_import_decisions_full(
     assert updated_decision.attachments.filter(
         attachment_id=new_attachment_dto.id
     ).exists()
-
-    # Verify KAE updates
-    assert updated_decision.kae_amounts.count() == 2  # One removed, one added
-    updated_kae = updated_decision.kae_amounts.get(kae=old_kae_to_update.kae)
-    assert updated_kae.amount == decimal.Decimal("9999.99")
-    assert updated_decision.kae_amounts.filter(kae=new_kae_dto.kae).exists()
-    assert not updated_decision.kae_amounts.filter(
-        kae=specific_kae_codes[1]
-    ).exists()  # Verify the second original KAE was removed
 
 
 import pytest
