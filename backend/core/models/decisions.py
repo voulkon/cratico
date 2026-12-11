@@ -1,11 +1,9 @@
-import decimal
 from enum import Enum
 from zoneinfo import ZoneInfo
 
 from core.models.organizations import Organization, Signer, Unit
 from django.conf import settings
 from django.contrib.postgres.search import SearchVectorField
-from django.core.validators import MinValueValidator
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
@@ -396,41 +394,3 @@ class Attachment(models.Model):
     def __str__(self) -> str:
         return f"Attachment {self.filename} for Decision {self.decision.ada}"
 
-
-class DecisionAmountKAE(models.Model):
-    """Represents a specific KAE amount associated with a Decision."""
-
-    decision = models.ForeignKey(
-        Decision,
-        on_delete=models.CASCADE,  # If Decision deleted, KAE amounts go too
-        related_name="kae_amounts",  # How to access from Decision instance
-        verbose_name=_("Decision"),
-    )
-    kae = models.CharField(
-        _("KAE Code"),
-        max_length=40,
-        db_index=True,  # Likely filter/group by KAE
-    )
-    amount = models.DecimalField(
-        _("Amount (with VAT)"),
-        max_digits=15,  # Adjust as needed
-        decimal_places=2,
-        validators=[MinValueValidator(decimal.Decimal("0.00"))],  # Usually non-negative
-    )
-    # Optional: Add currency here ONLY if it can differ per KAE line
-    # within the SAME decision, which seems unlikely based on Pydantic.
-    # If currency is always the same as the main Decision amount,
-    # you don't need it here.
-
-    class Meta:
-        verbose_name = _("Decision KAE Amount")
-        verbose_name_plural = _("Decision KAE Amounts")
-        unique_together = [["decision", "kae"]]
-        indexes = [
-            # NEW: Critical for aggregation queries
-            models.Index(fields=["decision", "amount"]),  # For Sum operations
-            models.Index(fields=["amount"]),  # For general amount queries
-        ]
-
-    def __str__(self) -> str:
-        return f"KAE {self.kae}: {self.amount} for Decision {self.decision.ada}"

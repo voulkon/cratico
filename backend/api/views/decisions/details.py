@@ -47,7 +47,6 @@ def decision_detail(request, decision_ref):
             ).prefetch_related(
                 "signers",
                 "units",
-                "kae_amounts",
                 "attachments",
                 # collect_self_counterparts() below scans the relationships
                 # (and their entities) — prefetch or every detail request
@@ -241,10 +240,6 @@ def decision_detail(request, decision_ref):
                     "category": unit.category,
                 }
                 for unit in decision.units.all()
-            ],
-            "kae_amounts": [
-                {"kae": kae.kae, "amount": float(kae.amount)}
-                for kae in decision.kae_amounts.all()
             ],
             "attachments": [
                 {

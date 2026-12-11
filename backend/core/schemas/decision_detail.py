@@ -43,11 +43,6 @@ class UnitInfo(BaseModel):
     category: Optional[str] = None
 
 
-class KaeAmount(BaseModel):
-    kae: str
-    amount: float
-
-
 class AttachmentInfo(BaseModel):
     attachment_id: str
     filename: str
@@ -131,7 +126,6 @@ class DecisionDetailResponse(BaseModel):
     decision_type: Optional[DecisionTypeInfo] = None
     signers: list[SignerInfo] = []
     units: list[UnitInfo] = []
-    kae_amounts: list[KaeAmount] = []
     attachments: list[AttachmentInfo] = []
     thematic_category_ids: Optional[list] = None
     # Amount correction state (for the "verify amount" UI knob)

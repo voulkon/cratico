@@ -9,7 +9,7 @@ import ModelDropdown from './ModelDropdown';
 import CollapsibleCard from './CollapsibleCard';
 import './DecisionCard.css';
 
-import {OrganizationIcon, PenIcon, CalendarIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, LoaderIcon, ChevronDown, ChevronUp, FileSearchIcon, AlertIcon} from './Icons.js';
+import {OrganizationIcon, PenIcon, CalendarIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, LoaderIcon, FileSearchIcon, AlertIcon} from './Icons.js';
 
 import { getMainRecipient, getDecisionTotalAmount, getCounterpartAmount, getCounterpartEntities } from '../utils/decisionUtils';
 import { formatDate } from '../utils/dateUtils';
@@ -44,7 +44,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const [aiOpen, setAiOpen] = useState(false);
 
   const [entityRelationships, setEntityRelationships] = useState(null);
-  const [showKae, setShowKae] = useState(false);
   const [showAllCounterparts, setShowAllCounterparts] = useState(false);
   // Track which AI summaries are expanded (by analysis id or index)
   const [expandedSummaries, setExpandedSummaries] = useState({});
@@ -563,32 +562,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
           </div>
         )}
       </CollapsibleCard>
-
-      {decision.kae_amounts && decision.kae_amounts.length > 1 && (
-        <div className="kae-breakdown">
-          <button
-            className="kae-summary"
-            onClick={() => setShowKae(!showKae)}
-            aria-expanded={showKae}
-          >
-            <span>{t('decisionCard.viewKaeBreakdown', { count: decision.kae_amounts.length })}</span>
-            {showKae ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
-          {showKae && (
-            <div className="kae-content">
-              {decision.kae_amounts.map((kae, kaeIndex) => (
-                <div
-                  key={kaeIndex}
-                  className={`kae-item ${kaeIndex < decision.kae_amounts.length - 1 ? 'has-border' : ''}`}
-                >
-                  <span className="kae-code">KAE: {kae.kae}</span>
-                  <span className="kae-amount">{formatAmount(kae.amount)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };
