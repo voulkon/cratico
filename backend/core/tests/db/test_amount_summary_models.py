@@ -100,8 +100,7 @@ def test_decision_summary_has_org_day_index():
 
 
 def test_relationship_summary_has_org_entity_index():
-    # Dominant counterpart shape: filter org, group by entity. An entity-first
-    # index is added only if a measured query needs it (Tasks 10/11).
+    # Dominant counterpart shape: filter org, group by entity.
     relationship_indexes = table_indexes(RELATIONSHIP_SUMMARY_TABLE)
     by_name = dict(relationship_indexes)
     assert f"{RELATIONSHIP_SUMMARY_TABLE}_pkey" in by_name
@@ -109,6 +108,27 @@ def test_relationship_summary_has_org_entity_index():
     indexdef = by_name["core_ras_org_entity_idx"]
     assert "organization_id" in indexdef
     assert "entity_id" in indexdef
+
+
+def test_relationship_summary_has_pair_day_cover_index():
+    # AFM↔organization page: filter the pair + day range and read the amount,
+    # decision id/type and month/year buckets from the index only.
+    relationship_indexes = table_indexes(RELATIONSHIP_SUMMARY_TABLE)
+    by_name = dict(relationship_indexes)
+    assert "core_ras_org_entity_day_idx" in by_name
+    indexdef = by_name["core_ras_org_entity_day_idx"]
+    assert "organization_id" in indexdef
+    assert "entity_id" in indexdef
+    assert "issue_date_day" in indexdef
+    assert "INCLUDE" in indexdef
+    for column in (
+        "total_amount",
+        "decision_id",
+        "decision_type_id",
+        "issue_date_month",
+        "issue_date_year",
+    ):
+        assert column in indexdef
 
 
 def test_summary_predicate_columns_exist():
@@ -126,3 +146,8 @@ def test_summary_predicate_columns_exist():
     assert (DECISION_SUMMARY_TABLE, "issue_date_year") in cols
     assert (RELATIONSHIP_SUMMARY_TABLE, "organization_id") in cols
     assert (RELATIONSHIP_SUMMARY_TABLE, "entity_id") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "decision_id") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "decision_type_id") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "issue_date_day") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "issue_date_month") in cols
+    assert (RELATIONSHIP_SUMMARY_TABLE, "issue_date_year") in cols
