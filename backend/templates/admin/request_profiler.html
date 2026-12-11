@@ -210,6 +210,20 @@
         color: var(--body-quiet-color);
         padding: 18px 0;
     }
+    .history-target-list {
+        margin: 6px 0 0;
+        padding-left: 18px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        line-height: 1.5;
+        word-break: break-all;
+    }
+    .history-target-list li {
+        margin-bottom: 3px;
+    }
+    .history-target-details summary {
+        cursor: pointer;
+    }
 </style>
 {% endblock %}
 
@@ -526,21 +540,49 @@
                                     {{ history_run.status }}
                                 </span>
                             </td>
-                            <td>{{ history_run.target_count }}</td>
+                            <td>
+                                <details class="history-target-details">
+                                    <summary>{{ history_run.target_summary }} ({{ history_run.target_count }})</summary>
+                                    <ul class="history-target-list">
+                                        {% for target in history_run.targets %}<li>{{ target }}</li>{% endfor %}
+                                    </ul>
+                                </details>
+                            </td>
                             <td>{{ history_run.total_wall_ms|floatformat:1 }} ms</td>
                             <td>{{ history_run.total_db_ms|floatformat:1 }} ms</td>
                             <td>{% if history_run.user %}{{ history_run.user.username }}{% else %}—{% endif %}</td>
-                            <td>
+                            <td style="white-space: nowrap;">
                                 <a href="{% url 'admin:request_profiler' %}?job={{ history_run.id }}">Open</a>
                                 {% if history_run.status == 'SUCCESS' %}
                                     | <a href="{% url 'admin:request_profiler_compare' %}?a={{ history_run.id }}{% if history_run.previous_id %}&b={{ history_run.previous_id }}{% endif %}">Compare</a>
                                 {% endif %}
+                                <form method="post" style="display: inline; margin-left: 6px;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="repeat">
+                                    <input type="hidden" name="run_id" value="{{ history_run.id }}">
+                                    <button type="submit" class="button" style="padding: 1px 7px; font-size: 11px;">Repeat</button>
+                                </form>
                             </td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+
+        {% if history_page and history_page.has_other_pages %}
+            <div class="profiler-actions">
+                {% if history_page.has_previous %}
+                    <a class="button" href="?hp={{ history_page.previous_page_number }}">Previous</a>
+                {% endif %}
+                <span class="helptext">
+                    Page {{ history_page.number }} of {{ history_page.paginator.num_pages }}
+                    · {{ history_page.paginator.count }} run{{ history_page.paginator.count|pluralize }}
+                </span>
+                {% if history_page.has_next %}
+                    <a class="button" href="?hp={{ history_page.next_page_number }}">Next</a>
+                {% endif %}
+            </div>
+        {% endif %}
     {% endif %}
 </div>
 {% endblock %}

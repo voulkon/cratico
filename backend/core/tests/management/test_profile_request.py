@@ -549,3 +549,127 @@ def test_compare_rows_reports_negative_delta_as_improvement():
     assert rows[0]["query_delta_display"] == "-2"
     assert totals["wall_delta_display"] == "-40.0"
     assert totals["db_delta_display"] == "-30.0"
+
+
+def test_describe_targets_labels_each_page():
+    from admin_custom.views.profiler import _describe_targets
+
+    assert _describe_targets(expand_profile_targets("/entity/organization/42")) == (
+        "Organization 42"
+    )
+    assert _describe_targets(expand_profile_targets("/entity/unit/55")) == "Unit 55"
+    assert _describe_targets(expand_profile_targets("/entity/signer/77")) == "Signer 77"
+    assert _describe_targets(expand_profile_targets("/entity/afm/090009802")) == (
+        "AFM 090009802"
+    )
+    assert _describe_targets(
+        expand_profile_targets("/relationship/entity/090009802/org/99222005")
+    ) == "Relationship 090009802 ↔ 99222005"
+    assert _describe_targets(
+        expand_profile_targets("/explore/temporal/2026-01-01/2026-01-31")
+    ) == "Temporal 2026-01-01 → 2026-01-31"
+    assert _describe_targets(["/api/version/"]) == "/api/version/"
+    assert _describe_targets(
+        ["/api/organizations/42/top-counterparts/?start_date=2026-01-01"]
+    ) == "Top counterparts 42"
+    assert _describe_targets(
+        ["/api/direct-assignments/top-pairs/?start_date=2026-01-01&end_date=2026-01-31"]
+    ) == "Top pairs 2026-01-01 → 2026-01-31"
+    assert _describe_targets([]) == "—"
+
+
+@pytest.mark.django_db
+def test_history_paginates_runs():
+    from admin_custom.views.profiler import _history
+
+    for _ in range(25):
+        RequestProfileRun.objects.create(
+            id=uuid.uuid4(),
+            task_id=str(uuid.uuid4()),
+            targets=["/api/version/"],
+            options={},
+        )
+
+    page_one, runs_one = _history(page=1, per_page=20)
+    page_two, runs_two = _history(page=2, per_page=20)
+    fallback, _runs = _history(page="not-a-page", per_page=20)
+
+    assert page_one.paginator.count == 25
+    assert len(runs_one) == 20
+    assert page_two.number == 2
+    assert len(runs_two) == 5
+    assert fallback.number == 1
+
+
+@pytest.mark.django_db
+def test_admin_profiler_repeat_clones_run_and_queues(
+    client, django_user_model, settings
+):
+    settings.ALLOWED_HOSTS = ["localhost", "testserver"]
+    user = django_user_model.objects.create_superuser(
+        username="profiler-repeat", email="repeat@example.com", password="x"
+    )
+    client.force_login(user)
+    source = RequestProfileRun.objects.create(
+        id=uuid.uuid4(),
+        task_id=str(uuid.uuid4()),
+        user=user,
+        label="org baseline",
+        targets=[
+            "/api/decisions/unified/?source=entity&entity_type=organization"
+            "&entity_id=42&view=date_range"
+        ],
+        options={"repeat": 2, "user": None},
+        status=RequestProfileRun.Status.SUCCESS,
+    )
+
+    with patch("admin_custom.views.profiler.celery_app.send_task") as send_task:
+        response = client.post(
+            "/api/admin/profiler/",
+            {"action": "repeat", "run_id": str(source.id)},
+            HTTP_HOST="localhost",
+        )
+
+    assert response.status_code == 302
+    new_id = response["Location"].split("job=", 1)[1]
+    new_run = RequestProfileRun.objects.get(pk=new_id)
+    assert new_run.id != source.id
+    assert new_run.targets == source.targets
+    assert new_run.options == source.options
+    assert new_run.label == "org baseline (repeat)"
+    assert new_run.status == RequestProfileRun.Status.PENDING
+    profiler_calls = [
+        call
+        for call in send_task.call_args_list
+        if call.args and call.args[0] == "admin.profile_request"
+    ]
+    assert len(profiler_calls) == 1
+    assert profiler_calls[0].kwargs["args"][1] == source.targets
+
+
+@pytest.mark.django_db
+def test_admin_profiler_history_shows_target_and_repeat(
+    client, django_user_model, settings
+):
+    settings.ALLOWED_HOSTS = ["localhost", "testserver"]
+    user = django_user_model.objects.create_superuser(
+        username="profiler-history", email="history@example.com", password="x"
+    )
+    client.force_login(user)
+    RequestProfileRun.objects.create(
+        id=uuid.uuid4(),
+        task_id=str(uuid.uuid4()),
+        user=user,
+        targets=expand_profile_targets(
+            "/relationship/entity/090009802/org/99222005"
+        ),
+        options={"repeat": 1},
+        status=RequestProfileRun.Status.SUCCESS,
+    )
+
+    response = client.get("/api/admin/profiler/", HTTP_HOST="localhost")
+
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Relationship 090009802 ↔ 99222005" in content
+    assert 'name="action" value="repeat"' in content
