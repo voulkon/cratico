@@ -219,7 +219,10 @@
     <p class="profiler-intro">
         Paste page URLs, API paths, <strong>cURL commands</strong> or a
         <strong>HAR</strong> network export. Page URLs expand to the requests
-        the frontend makes; cURL/HAR input is reduced to the GET
+        the frontend makes: organization, unit, signer, AFM entity,
+        AFM↔organization relationship, and temporal exploration
+        (<code>/explore/temporal/...</code>, <code>/explore/month/...</code>,
+        <code>/explore/week/...</code>). cURL/HAR input is reduced to the GET
         <code>/api/...</code> calls the browser actually made. The host is
         ignored; paths are profiled against this deployment.
     </p>
@@ -234,7 +237,7 @@
     <form method="post" enctype="multipart/form-data" class="profiler-form">
         {% csrf_token %}
         <label for="urls">Page URLs, API paths, cURL commands, or HAR JSON</label>
-        <textarea id="urls" name="urls" placeholder="/entity/organization/100054489?start_date=2025-11-01&amp;end_date=2026-10-31&#10;/explore/temporal/2026-10-24/2026-11-24?sort=amount_desc&#10;or paste DevTools &quot;Copy all as cURL&quot; / a HAR JSON here">{{ form.urls }}</textarea>
+        <textarea id="urls" name="urls" placeholder="/entity/organization/100054489?start_date=2025-11-01&amp;end_date=2026-10-31&#10;/entity/unit/12345?start_date=2025-01-01&amp;end_date=2025-12-31&#10;/entity/afm/090009802&#10;/relationship/entity/090009802/org/99222005?start_date=2025-12-10&amp;end_date=2026-12-10&#10;/explore/temporal/2026-10-24/2026-11-24?sort=amount_desc&#10;or paste DevTools &quot;Copy all as cURL&quot; / a HAR JSON here">{{ form.urls }}</textarea>
 
         <label for="har_file">Or upload a HAR file</label>
         <input type="file" id="har_file" name="har_file" accept=".har,application/json">

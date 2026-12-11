@@ -7,8 +7,9 @@ SQL logs when the debug cursor is active; ``CaptureQueriesContext`` enables it
 for this process only, so no settings change, log-level change or restart is
 needed.
 
-The command accepts an API path, an organization page URL, or a temporal page
-URL (``/explore/temporal/...``, ``/explore/month/...``, ``/explore/week/...``).
+The command accepts an API path or a page URL: organization, unit, signer,
+AFM entity, AFM↔organization relationship, or temporal exploration
+(``/explore/temporal/...``, ``/explore/month/...``, ``/explore/week/...``).
 Page URLs expand to the same requests the frontend makes, which makes a cold
 page measurement a single command.
 
@@ -16,6 +17,9 @@ Examples (inside the backend container):
 
     python manage.py profile_request \
       "/entity/organization/100054489?start_date=2025-11-01&end_date=2026-10-31"
+
+    python manage.py profile_request \
+      "/relationship/entity/090009802/org/99222005?start_date=2025-12-10&end_date=2026-12-10"
 
     python manage.py profile_request --repeat 2 --db-info \
       "/api/decisions/unified/?source=entity&entity_type=organization&entity_id=100054489&view=date_range"
@@ -54,8 +58,10 @@ class Command(BaseCommand):
             nargs="*",
             help=(
                 "API paths (/api/...), page URLs, cURL commands, or HAR JSON. "
-                "Page URLs expand to the requests the frontend makes; cURL/HAR "
-                "input is reduced to the GET /api/ calls the browser made."
+                "Page URLs expand to the requests the frontend makes "
+                "(organization, unit, signer, AFM, relationship, temporal); "
+                "cURL/HAR input is reduced to the GET /api/ calls the browser "
+                "made."
             ),
         )
         parser.add_argument(
