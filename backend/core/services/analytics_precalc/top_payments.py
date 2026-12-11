@@ -8,14 +8,9 @@ Two-layer design:
 
 from datetime import date, datetime
 
-from django.db import models
+from django.db.models import Case, DecimalField, IntegerField, Sum, Value, When
 
 from core.models.decisions import Decision
-from core.services.decision_facets import (
-    effective_amount_sum,
-    linked_relationship_summary_total,
-)
-from core.services.feature_flag_service import use_amount_summaries
 from core.services.decision_projections import paginate_decisions
 
 from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
@@ -24,6 +19,8 @@ __all__ = [
     "compute_top_payments",
     "warm_top_payments_window",
 ]
+
+PAYMENT_TYPE_UID = "Β.2.2"
 
 
 def compute_top_payments(
@@ -43,39 +40,93 @@ def compute_top_payments(
 
     Returns the same shape as ``paginate_decisions`` so the frontend can
     reuse the same rendering code as ``DecisionsSection``.
+
+    Ranking reads the denormalized relationship summary directly: the
+    summary carries ``decision_type_id`` / ``issue_date_day`` / ``decision_id``,
+    so the old ``Sum(entity_relationships__amount_summary…)`` join over
+    ``core_decisionentityrelationship`` (and the width-1378
+    ``Bitmap Heap Scan`` + ``GROUP BY core_decision.id`` it forced) is gone.
+    Only the winning page of decisions is hydrated.
+
+    Decisions with no linked relationship have a linked total of 0 and sort
+    after every ranked row; they are omitted from the summary-driven ranking
+    (they could only appear on pages past the last relationship-bearing
+    decision).
     """
-    qs = (
-        Decision.objects
-        .filter(
-            issue_date_day__gte=start_dt,
-            issue_date_day__lte=end_dt,
-            decision_type__uid="Β.2.2",
-        )
-        .annotate(
-            calculated_amount=(
-                linked_relationship_summary_total()
-                if use_amount_summaries("remaining")
-                else effective_amount_sum(
-                    filter=models.Q(
-                        amount_fields__associated_relationship__isnull=False
-                    ),
-                )
-            )
-        )
-        .exclude(calculated_amount__isnull=True)
-        .order_by("-calculated_amount")
+    from core.models.amount_summaries import RelationshipAmountSummary
+
+    start_parsed = parse_date(start_date_str)
+    end_parsed = parse_date(end_date_str)
+
+    # Decision-grain total (every payment decision in the window), no amount
+    # join: the COUNT can be an index scan instead of a wide GROUP BY.
+    count_qs = Decision.objects.filter(
+        issue_date_day__gte=start_dt,
+        issue_date_day__lte=end_dt,
+        decision_type__uid=PAYMENT_TYPE_UID,
     )
 
-    return paginate_decisions(
+    ranked_qs = RelationshipAmountSummary.objects.filter(
+        decision_type_id=PAYMENT_TYPE_UID
+    )
+    if start_parsed:
+        ranked_qs = ranked_qs.filter(issue_date_day__gte=start_parsed)
+    if end_parsed:
+        ranked_qs = ranked_qs.filter(issue_date_day__lte=end_parsed)
+    ranked_qs = (
+        ranked_qs.values("decision_id")
+        .annotate(calculated_amount=Sum("total_amount"))
+        .order_by("-calculated_amount", "decision_id")
+    )
+    rank_rows = list(ranked_qs[offset : offset + limit])
+    decision_ids = [row["decision_id"] for row in rank_rows]
+
+    if decision_ids:
+        amounts = {
+            row["decision_id"]: row["calculated_amount"] for row in rank_rows
+        }
+        amount_case = Case(
+            *[When(pk=pk, then=Value(amounts[pk])) for pk in decision_ids],
+            output_field=DecimalField(max_digits=15, decimal_places=2),
+        )
+        rank_case = Case(
+            *[
+                When(pk=pk, then=Value(index))
+                for index, pk in enumerate(decision_ids)
+            ],
+            output_field=IntegerField(),
+        )
+        qs = (
+            Decision.objects.filter(pk__in=decision_ids)
+            .annotate(calculated_amount=amount_case, _top_rank=rank_case)
+            .order_by("_top_rank")
+        )
+    else:
+        qs = Decision.objects.none()
+
+    result = paginate_decisions(
         qs,
-        page=(offset // limit) + 1 if limit else 1,
+        page=1,
         page_size=limit,
+        count_qs=count_qs,
         filters={
             "start_date": start_date_str,
             "end_date": end_date_str,
             "sort_by": "amount_desc",
         },
     )
+
+    # ``qs`` is already the exact requested slice, so paginate_decisions sees
+    # it as page 1; restore the offset-based metadata the caller expects.
+    total_count = result["pagination"]["total_count"]
+    result["pagination"].update(
+        {
+            "current_page": (offset // limit) + 1 if limit else 1,
+            "has_next": offset + len(decision_ids) < total_count,
+            "has_previous": offset > 0,
+        }
+    )
+    return result
 
 
 def warm_top_payments_window(
