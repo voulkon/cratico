@@ -210,6 +210,20 @@
         color: var(--body-quiet-color);
         padding: 18px 0;
     }
+    .history-target-list {
+        margin: 6px 0 0;
+        padding-left: 18px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 11px;
+        line-height: 1.5;
+        word-break: break-all;
+    }
+    .history-target-list li {
+        margin-bottom: 3px;
+    }
+    .history-target-details summary {
+        cursor: pointer;
+    }
 </style>
 {% endblock %}
 
@@ -219,7 +233,10 @@
     <p class="profiler-intro">
         Paste page URLs, API paths, <strong>cURL commands</strong> or a
         <strong>HAR</strong> network export. Page URLs expand to the requests
-        the frontend makes; cURL/HAR input is reduced to the GET
+        the frontend makes: organization, unit, signer, AFM entity,
+        AFM↔organization relationship, and temporal exploration
+        (<code>/explore/temporal/...</code>, <code>/explore/month/...</code>,
+        <code>/explore/week/...</code>). cURL/HAR input is reduced to the GET
         <code>/api/...</code> calls the browser actually made. The host is
         ignored; paths are profiled against this deployment.
     </p>
@@ -234,7 +251,7 @@
     <form method="post" enctype="multipart/form-data" class="profiler-form">
         {% csrf_token %}
         <label for="urls">Page URLs, API paths, cURL commands, or HAR JSON</label>
-        <textarea id="urls" name="urls" placeholder="/entity/organization/100054489?start_date=2025-11-01&amp;end_date=2026-10-31&#10;/explore/temporal/2026-10-24/2026-11-24?sort=amount_desc&#10;or paste DevTools &quot;Copy all as cURL&quot; / a HAR JSON here">{{ form.urls }}</textarea>
+        <textarea id="urls" name="urls" placeholder="/entity/organization/100054489?start_date=2025-11-01&amp;end_date=2026-10-31&#10;/entity/unit/12345?start_date=2025-01-01&amp;end_date=2025-12-31&#10;/entity/afm/090009802&#10;/relationship/entity/090009802/org/99222005?start_date=2025-12-10&amp;end_date=2026-12-10&#10;/explore/temporal/2026-10-24/2026-11-24?sort=amount_desc&#10;or paste DevTools &quot;Copy all as cURL&quot; / a HAR JSON here">{{ form.urls }}</textarea>
 
         <label for="har_file">Or upload a HAR file</label>
         <input type="file" id="har_file" name="har_file" accept=".har,application/json">
@@ -523,21 +540,49 @@
                                     {{ history_run.status }}
                                 </span>
                             </td>
-                            <td>{{ history_run.target_count }}</td>
+                            <td>
+                                <details class="history-target-details">
+                                    <summary>{{ history_run.target_summary }} ({{ history_run.target_count }})</summary>
+                                    <ul class="history-target-list">
+                                        {% for target in history_run.targets %}<li>{{ target }}</li>{% endfor %}
+                                    </ul>
+                                </details>
+                            </td>
                             <td>{{ history_run.total_wall_ms|floatformat:1 }} ms</td>
                             <td>{{ history_run.total_db_ms|floatformat:1 }} ms</td>
                             <td>{% if history_run.user %}{{ history_run.user.username }}{% else %}—{% endif %}</td>
-                            <td>
+                            <td style="white-space: nowrap;">
                                 <a href="{% url 'admin:request_profiler' %}?job={{ history_run.id }}">Open</a>
                                 {% if history_run.status == 'SUCCESS' %}
                                     | <a href="{% url 'admin:request_profiler_compare' %}?a={{ history_run.id }}{% if history_run.previous_id %}&b={{ history_run.previous_id }}{% endif %}">Compare</a>
                                 {% endif %}
+                                <form method="post" style="display: inline; margin-left: 6px;">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="repeat">
+                                    <input type="hidden" name="run_id" value="{{ history_run.id }}">
+                                    <button type="submit" class="button" style="padding: 1px 7px; font-size: 11px;">Repeat</button>
+                                </form>
                             </td>
                         </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+
+        {% if history_page and history_page.has_other_pages %}
+            <div class="profiler-actions">
+                {% if history_page.has_previous %}
+                    <a class="button" href="?hp={{ history_page.previous_page_number }}">Previous</a>
+                {% endif %}
+                <span class="helptext">
+                    Page {{ history_page.number }} of {{ history_page.paginator.num_pages }}
+                    · {{ history_page.paginator.count }} run{{ history_page.paginator.count|pluralize }}
+                </span>
+                {% if history_page.has_next %}
+                    <a class="button" href="?hp={{ history_page.next_page_number }}">Next</a>
+                {% endif %}
+            </div>
+        {% endif %}
     {% endif %}
 </div>
 {% endblock %}
