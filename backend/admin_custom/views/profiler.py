@@ -9,8 +9,10 @@ revoke, and compare runs across improvements.
 
 import json
 import uuid
+from urllib.parse import parse_qs, urlparse
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
@@ -25,6 +27,8 @@ _FAILURE = RequestProfileRun.Status.FAILURE
 _REVOKED = RequestProfileRun.Status.REVOKED
 _PENDING = RequestProfileRun.Status.PENDING
 _STARTED = RequestProfileRun.Status.STARTED
+
+HISTORY_PAGE_SIZE = 20
 
 
 def _int_value(raw, default: int, low: int, high: int) -> int:
@@ -69,12 +73,65 @@ def _previous_run(run):
         return None
 
 
-def _history(limit=20):
-    runs = list(
-        RequestProfileRun.objects.select_related("user").order_by("-created_at")[:limit]
-    )
+def _describe_targets(targets):
+    """Short human label for an expanded target list (page + query)."""
+    targets = targets or []
+    if not targets:
+        return "—"
+
+    parsed = urlparse(targets[0])
+    path = parsed.path
+    params = parse_qs(parsed.query)
+
+    def param(name):
+        values = params.get(name) or [""]
+        return values[-1]
+
+    if path == "/api/decisions/unified/":
+        source = param("source")
+        view = param("view")
+        if source == "entity":
+            kind = (param("entity_type") or "entity").replace("_", " ").title()
+            return f"{kind} {param('entity_id')}".strip()
+        if source == "afm":
+            return f"AFM {param('afm')}".strip()
+        if source == "relationship":
+            return f"Relationship {param('afm')} ↔ {param('org_uid')}"
+        if source == "temporal":
+            start = param("start_date")
+            end = param("end_date")
+            return f"Temporal {start} → {end}" if start and end else "Temporal exploration"
+        if source:
+            return f"{source.title()} decisions"
+        return f"Decisions ({view})" if view else "Decisions"
+
+    if path.startswith("/api/entity/afm/"):
+        parts = [part for part in path.split("/") if part]
+        if len(parts) >= 4:
+            return f"AFM {parts[3]}"
+
+    if path.startswith("/api/relationship/entity/"):
+        parts = [part for part in path.split("/") if part]
+        if len(parts) >= 6:
+            return f"Relationship {parts[3]} ↔ {parts[5]}"
+
+    if path.startswith("/api/organizations/") and path.endswith("/top-counterparts/"):
+        parts = [part for part in path.split("/") if part]
+        if len(parts) >= 3:
+            return f"Top counterparts {parts[2]}"
+
+    if path == "/api/direct-assignments/top-pairs/":
+        start = param("start_date")
+        end = param("end_date")
+        return f"Top pairs {start} → {end}" if start and end else "Top relationship pairs"
+
+    return path or targets[0]
+
+
+def _annotate_history(runs):
     seen = {}
     for run in runs:
+        run.target_summary = _describe_targets(run.targets)
         run.previous_id = None
         if run.status != _SUCCESS:
             continue
@@ -83,6 +140,43 @@ def _history(limit=20):
             run.previous_id = seen[key].id
         seen[key] = run
     return runs
+
+
+def _history(page=1, per_page=HISTORY_PAGE_SIZE):
+    queryset = RequestProfileRun.objects.select_related("user").order_by("-created_at")
+    paginator = Paginator(queryset, per_page)
+    try:
+        page_obj = paginator.page(page)
+    except (PageNotAnInteger, EmptyPage):
+        page_obj = paginator.page(1)
+    return page_obj, _annotate_history(list(page_obj.object_list))
+
+
+def _enqueue_run(*, user, label, targets, options):
+    """Create a run row and send it to Celery. Returns (run, error)."""
+    run_id = str(uuid.uuid4())
+    run = RequestProfileRun.objects.create(
+        id=run_id,
+        task_id=run_id,
+        user=user,
+        label=label,
+        targets=targets,
+        options=options,
+        status=_PENDING,
+    )
+    try:
+        celery_app.send_task(
+            "admin.profile_request",
+            args=[run_id, targets, options],
+            task_id=run_id,
+        )
+    except Exception as exc:  # noqa: BLE001 - broker may be unavailable
+        run.status = _FAILURE
+        run.error = f"Could not queue the profiler task: {exc}"
+        run.finished_at = timezone.now()
+        run.save(update_fields=["status", "error", "finished_at"])
+        return run, exc
+    return run, None
 
 
 def _revoke_run(run):
@@ -203,8 +297,12 @@ def profiler_view(request):
     job_state = None
     download_url = None
     compare_id = None
+    history_page = _int_value(request.GET.get("hp"), 1, 1, 100000)
+    action = request.POST.get("action") if request.method == "POST" else None
+    action_handled = False
 
-    if request.method == "POST" and request.POST.get("action") == "revoke":
+    if action == "revoke":
+        action_handled = True
         run = _get_run(request.POST.get("run_id"))
         if run is None:
             errors.append("Run not found.")
@@ -212,7 +310,28 @@ def profiler_view(request):
             _revoke_run(run)
             return redirect(f"{request.path}?job={run.id}")
 
-    if request.method == "POST":
+    if action == "repeat":
+        action_handled = True
+        source = _get_run(request.POST.get("run_id"))
+        if source is None:
+            errors.append("Run not found.")
+        elif not source.targets:
+            errors.append("This run has no targets to repeat.")
+        else:
+            label = (source.label or "").strip()
+            repeat_label = f"{label} (repeat)" if label else "repeat"
+            run, queue_error = _enqueue_run(
+                user=request.user,
+                label=repeat_label[:200],
+                targets=list(source.targets),
+                options=dict(source.options or {}),
+            )
+            if queue_error is not None:
+                errors.append(run.error)
+            else:
+                return redirect(f"{request.path}?job={run.id}")
+
+    if request.method == "POST" and not action_handled:
         form.update(
             {
                 "urls": request.POST.get("urls", ""),
@@ -260,7 +379,6 @@ def profiler_view(request):
             errors.append("Paste at least one URL, cURL command, or HAR file.")
 
         if expanded:
-            run_id = str(uuid.uuid4())
             options = {
                 "method": "GET",
                 "host": request.get_host(),
@@ -274,33 +392,20 @@ def profiler_view(request):
                 "bust_cache": form["bust_cache"],
                 "statement_timeout_ms": form["statement_timeout_ms"] or None,
             }
-            run = RequestProfileRun.objects.create(
-                id=run_id,
-                task_id=run_id,
+            run, queue_error = _enqueue_run(
                 user=request.user if form["authenticated"] else None,
                 label=form["label"],
                 targets=expanded,
                 options=options,
-                status=_PENDING,
             )
-            try:
-                celery_app.send_task(
-                    "admin.profile_request",
-                    args=[run_id, expanded, options],
-                    task_id=run_id,
-                )
-            except Exception as exc:  # noqa: BLE001 - broker may be unavailable
-                run.status = _FAILURE
-                run.error = f"Could not queue the profiler task: {exc}"
-                run.finished_at = timezone.now()
-                run.save(update_fields=["status", "error", "finished_at"])
+            if queue_error is not None:
                 errors.append(run.error)
-                job_id = run_id
+                job_id = str(run.id)
                 job_state = run.status
             else:
                 return redirect(f"{request.path}?job={run.id}")
 
-    elif job_id:
+    elif job_id and not action_handled:
         run = _get_run(job_id)
         if run is None:
             errors.append("Run not found (it may have been deleted).")
@@ -328,6 +433,7 @@ def profiler_view(request):
                     result = run.result
                     download_url = f"{request.path}?job={run.id}&download=1"
 
+    history_page_obj, history_runs = _history(history_page)
     context = {
         **admin_site.each_context(request),
         "title": "Request Profiler",
@@ -340,7 +446,8 @@ def profiler_view(request):
         "job_state": job_state,
         "download_url": download_url,
         "compare_id": compare_id,
-        "runs": _history(),
+        "runs": history_runs,
+        "history_page": history_page_obj,
     }
     return render(request, "admin/request_profiler.html", context)
 
@@ -402,6 +509,6 @@ def profiler_compare_view(request):
         "rows": rows,
         "totals": totals,
         "errors": errors,
-        "runs": _history(30),
+        "runs": _history(per_page=30)[1],
     }
     return render(request, "admin/request_profiler_compare.html", context)
