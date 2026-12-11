@@ -123,6 +123,108 @@ def test_expand_org_page_without_dates_uses_a_default_window():
     assert decisions["start_date"] < decisions["end_date"]
 
 
+def test_expand_unit_page_into_frontend_requests_without_counterparts():
+    targets = expand_profile_targets(
+        "/entity/unit/555?start_date=2025-01-01&end_date=2025-12-31&sort=recent"
+    )
+
+    assert len(targets) == 3
+    assert all(target.startswith("/api/") for target in targets)
+
+    date_range = parse_qs(urlparse(targets[0]).query)
+    assert date_range["source"] == ["entity"]
+    assert date_range["entity_type"] == ["unit"]
+    assert date_range["entity_id"] == ["555"]
+    assert date_range["view"] == ["date_range"]
+
+    decision_types = parse_qs(urlparse(targets[1]).query)
+    assert decision_types["entity_type"] == ["unit"]
+    assert decision_types["view"] == ["decision_types"]
+    assert decision_types["start_date"] == ["2025-01-01"]
+
+    decisions = parse_qs(urlparse(targets[2]).query)
+    assert decisions["entity_type"] == ["unit"]
+    assert decisions["view"] == ["decisions"]
+    assert decisions["sort_by"] == ["recent"]
+
+    assert not any("/top-counterparts/" in target for target in targets)
+
+
+def test_expand_signer_page_into_frontend_requests_without_counterparts():
+    targets = expand_profile_targets(
+        "/entity/signer/777?start_date=2025-02-01&end_date=2025-02-28"
+    )
+
+    assert len(targets) == 3
+    decisions = parse_qs(urlparse(targets[2]).query)
+    assert decisions["source"] == ["entity"]
+    assert decisions["entity_type"] == ["signer"]
+    assert decisions["entity_id"] == ["777"]
+    assert decisions["start_date"] == ["2025-02-01"]
+    assert decisions["end_date"] == ["2025-02-28"]
+
+
+def test_expand_afm_page_into_frontend_requests():
+    targets = expand_profile_targets(
+        "/entity/afm/090009802?start_date=2025-01-01&end_date=2025-12-31"
+    )
+
+    assert len(targets) == 5
+    assert targets[0] == "/api/entity/afm/090009802/"
+    assert targets[4] == "/api/companies/afm/090009802/"
+
+    date_range = parse_qs(urlparse(targets[1]).query)
+    assert date_range["source"] == ["afm"]
+    assert date_range["afm"] == ["090009802"]
+    assert date_range["view"] == ["date_range"]
+
+    decision_types = parse_qs(urlparse(targets[2]).query)
+    assert decision_types["view"] == ["decision_types"]
+    assert decision_types["start_date"] == ["2025-01-01"]
+
+    decisions = parse_qs(urlparse(targets[3]).query)
+    assert decisions["source"] == ["afm"]
+    assert decisions["afm"] == ["090009802"]
+    assert decisions["view"] == ["decisions"]
+
+
+def test_expand_relationship_page_into_frontend_requests():
+    targets = expand_profile_targets(
+        "/relationship/entity/090009802/org/99222005"
+        "?start_date=2025-12-10&end_date=2026-12-10&sort=entity_amount_desc"
+    )
+
+    assert len(targets) == 3
+    assert targets[0] == (
+        "/api/relationship/entity/090009802/org/99222005/date-range/"
+    )
+    assert targets[1].startswith(
+        "/api/relationship/entity/090009802/org/99222005/decision-types/?"
+    )
+
+    decision_types = parse_qs(urlparse(targets[1]).query)
+    assert decision_types["start_date"] == ["2025-12-10"]
+    assert decision_types["end_date"] == ["2026-12-10"]
+
+    decisions = parse_qs(urlparse(targets[2]).query)
+    assert decisions["source"] == ["relationship"]
+    assert decisions["afm"] == ["090009802"]
+    assert decisions["org_uid"] == ["99222005"]
+    assert decisions["view"] == ["decisions"]
+    assert decisions["sort_by"] == ["entity_amount_desc"]
+
+
+def test_expand_relationship_page_defaults_to_entity_amount_sort():
+    targets = expand_profile_targets(
+        "/relationship/entity/090009802/org/99222005"
+    )
+
+    decisions = parse_qs(urlparse(targets[2]).query)
+    assert decisions["sort_by"] == ["entity_amount_desc"]
+    assert decisions["start_date"]
+    assert decisions["end_date"]
+
+
 def test_expand_temporal_range_page():
     targets = expand_profile_targets(
         "/explore/temporal/2026-10-24/2026-11-24?sort=amount_desc"
