@@ -107,7 +107,21 @@ class DocumentAnalysisViewSet(viewsets.ViewSet):
         decision = get_object_or_404(Decision, ada=pk)
 
         try:
-            extraction = DocumentExtraction.objects.get(decision=decision)
+            # The wide raw_text column is intentionally deferred: this endpoint
+            # only needs its emptiness, not the text itself.
+            extraction = DocumentExtraction.objects.only(
+                "extraction_status",
+                "updated_at",
+                "error_message",
+                "is_scanned_document",
+                "task_id",
+            ).get(decision=decision)
+            has_text = (
+                DocumentExtraction.objects.filter(decision=decision)
+                .exclude(raw_text__isnull=True)
+                .exclude(raw_text="")
+                .exists()
+            )
             data = {
                 "ada": decision.ada,
                 "status": extraction.extraction_status,
@@ -117,7 +131,7 @@ class DocumentAnalysisViewSet(viewsets.ViewSet):
                     if extraction.extraction_status == ProcessingStatus.FAILED
                     else None
                 ),
-                "has_text": bool(extraction.raw_text),
+                "has_text": has_text,
                 "is_scanned": extraction.is_scanned_document,
             }
 

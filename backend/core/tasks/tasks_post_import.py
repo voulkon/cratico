@@ -642,6 +642,9 @@ def _warm_window(label: str, start: date, end: date) -> dict:
 
     Returns ``{"keys_warmed": n, "errors": [...]}``.
     """
+    from core.services.analytics_precalc._helpers import (
+        extended_statement_timeout,
+    )
     from core.services.analytics_precalc_service import (
         warm_da_top_pairs_window,
         warm_explore_orgs_window,
@@ -694,12 +697,15 @@ def _warm_window(label: str, start: date, end: date) -> dict:
             response_cache.set_warmup_status(key, "in_progress")
 
         try:
-            warm_fn(
-                start_date_str=start_str,
-                end_date_str=end_str,
-                end_date=end,
-                **kwargs,
-            )
+            # Yearly windows exceed the role's 30s statement_timeout; raise it
+            # only for this query (transaction-scoped, PgBouncer-safe).
+            with extended_statement_timeout():
+                warm_fn(
+                    start_date_str=start_str,
+                    end_date_str=end_str,
+                    end_date=end,
+                    **kwargs,
+                )
             for key in sentinel_keys:
                 response_cache.set_warmup_status(key, "ready")
             warmed += 1
@@ -877,14 +883,20 @@ def warm_single_window(
     try:
         from datetime import date as date_type
 
+        from core.services.analytics_precalc._helpers import (
+            extended_statement_timeout,
+        )
+
         end_date = date_type.fromisoformat(end_date_str)
 
-        # Call the warm function
-        warm_fn(
-            start_date_str=start_date_str,
-            end_date_str=end_date_str,
-            end_date=end_date,
-        )
+        # Call the warm function; the same heavy-query timeout as the scheduled
+        # warmups (the defer fallback can be asked for a yearly window too).
+        with extended_statement_timeout():
+            warm_fn(
+                start_date_str=start_date_str,
+                end_date_str=end_date_str,
+                end_date=end_date,
+            )
 
         # Mark warmup as ready
         response_cache.set_warmup_status(cache_key, "ready")
