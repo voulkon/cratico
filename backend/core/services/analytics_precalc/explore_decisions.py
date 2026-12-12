@@ -12,7 +12,13 @@ from typing import List, Optional
 
 from django.core.paginator import Paginator
 from django.db.models import (
-    Case, DecimalField, F, OuterRef, Q, Subquery, When,
+    Case,
+    DecimalField,
+    F,
+    OuterRef,
+    Q,
+    Subquery,
+    When,
 )
 from loguru import logger
 
@@ -22,6 +28,7 @@ from core.services.decision_facets import (
     effective_linked_amount_sum,
     relationship_summary_total,
 )
+from core.services.decision_projections import annotate_has_document_content
 from core.services.feature_flag_service import feature_flags, use_amount_summaries
 from api.views.search.base import serialize_decision_with_entities
 
@@ -83,9 +90,7 @@ def compute_explore_decisions(
 
     # ── Search ─────────────────────────────────────────────────────
     if search_query:
-        q_filter = Q(subject__icontains=search_query) | Q(
-            ada__icontains=search_query
-        )
+        q_filter = Q(subject__icontains=search_query) | Q(ada__icontains=search_query)
         if feature_flags.is_enabled("INDEX_THE_POSTGRES"):
             from django.contrib.postgres.search import SearchQuery
 
@@ -99,9 +104,7 @@ def compute_explore_decisions(
 
     # ── Decision types ──────────────────────────────────────────────
     if decision_type_uids:
-        decisions_qs = decisions_qs.filter(
-            decision_type__uid__in=decision_type_uids
-        )
+        decisions_qs = decisions_qs.filter(decision_type__uid__in=decision_type_uids)
 
     # ── Organization (single) ───────────────────────────────────────
     if organization_uid:
@@ -127,9 +130,7 @@ def compute_explore_decisions(
 
     # ── Direct assignments only ─────────────────────────────────────
     if direct_assignments_only:
-        decisions_qs = decisions_qs.filter(
-            classification__is_direct_assignment=True
-        )
+        decisions_qs = decisions_qs.filter(classification__is_direct_assignment=True)
 
     # ── Annotate with entity total amount ───────────────────────────
     entity_total_expr = (
@@ -172,9 +173,11 @@ def compute_explore_decisions(
         decisions_qs = decisions_qs.order_by("-sort_amount", "-issue_date_day")
 
     # ── Optimize ────────────────────────────────────────────────────
-    decisions_qs = decisions_qs.select_related(
-        "decision_type", "organization", "text_extraction"
-    ).prefetch_related("signers")
+    decisions_qs = annotate_has_document_content(
+        decisions_qs.select_related("decision_type", "organization").prefetch_related(
+            "signers"
+        )
+    )
 
     # ── Pagination ──────────────────────────────────────────────────
     paginator = Paginator(decisions_qs, page_size)
@@ -253,7 +256,9 @@ def compute_explore_decisions(
             "sort_by": sort_by,
             "organization_uid": organization_uid,
             "entity_afm": entity_afm,
-            "decision_types": ",".join(decision_type_uids) if decision_type_uids else "",
+            "decision_types": (
+                ",".join(decision_type_uids) if decision_type_uids else ""
+            ),
             "organization_ids": ",".join(organization_ids) if organization_ids else "",
             "min_amount": min_amount,
             "max_amount": max_amount,
@@ -345,7 +350,12 @@ def warm_explore_decisions_window(
             entity_afm="",
             direct_assignments_only="",
         )
-        response_cache.set(cache_key, page_data, end_date=end_date, timeout=response_cache.EXPIRE_HISTORICAL)
+        response_cache.set(
+            cache_key,
+            page_data,
+            end_date=end_date,
+            timeout=response_cache.EXPIRE_HISTORICAL,
+        )
         cached += 1
 
         # ── also cache under the "amount_desc" alias ───────────────
@@ -365,7 +375,12 @@ def warm_explore_decisions_window(
             entity_afm="",
             direct_assignments_only="",
         )
-        response_cache.set(alias_key, page_data, end_date=end_date, timeout=response_cache.EXPIRE_HISTORICAL)
+        response_cache.set(
+            alias_key,
+            page_data,
+            end_date=end_date,
+            timeout=response_cache.EXPIRE_HISTORICAL,
+        )
 
     # ── always cache at least page 1 (even if empty) so subsequent
     #     requests get cache hits instead of triggering defer_on_miss ─
@@ -393,7 +408,12 @@ def warm_explore_decisions_window(
             entity_afm="",
             direct_assignments_only="",
         )
-        response_cache.set(empty_key, empty_data, end_date=end_date, timeout=response_cache.EXPIRE_HISTORICAL)
+        response_cache.set(
+            empty_key,
+            empty_data,
+            end_date=end_date,
+            timeout=response_cache.EXPIRE_HISTORICAL,
+        )
 
         # Also cache the empty result under the amount_desc alias.
         empty_alias_key = response_cache.build_key(
@@ -407,7 +427,12 @@ def warm_explore_decisions_window(
             entity_afm="",
             direct_assignments_only="",
         )
-        response_cache.set(empty_alias_key, empty_data, end_date=end_date, timeout=response_cache.EXPIRE_HISTORICAL)
+        response_cache.set(
+            empty_alias_key,
+            empty_data,
+            end_date=end_date,
+            timeout=response_cache.EXPIRE_HISTORICAL,
+        )
         cached += 1
 
     # Constant part of the primary warmed keys (everything except ``page``).
