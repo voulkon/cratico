@@ -20,6 +20,9 @@ from core.services.analytics_precalc.explore_decisions import (
     compute_explore_decisions,
 )
 from core.services.analytics_precalc.explore_orgs import compute_explore_orgs
+from core.services.analytics_precalc.explore_statistics import (
+    compute_explore_statistics,
+)
 from core.services.analytics_precalc.top_by_amount import compute_top_by_amount
 from core.services.analytics_precalc.top_direct_assignments import (
     compute_top_direct_assignments,
@@ -205,6 +208,24 @@ class TestFilteredPrecalcSummary:
         row = data["decision_types"][0]
         assert row["total_amount"] == 100.0
         assert "max_amount" not in row
+
+    def test_explore_statistics(self, organization, decision_type):
+        _seed(organization, decision_type)
+        _enable()
+        try:
+            with CaptureQueriesContext(connection) as ctx:
+                data = compute_explore_statistics(
+                    START, END, "2026-01-01", "2026-09-30"
+                )
+        finally:
+            _clear_flag_cache()
+
+        sql = "\n".join(query["sql"] for query in ctx.captured_queries)
+        assert "core_decisionamountfield" not in sql
+        assert "core_relationshipamountsummary" in sql
+        # Linked, non-KAE amounts only: 100 (the 9999 KAE and 900 unlinked
+        # rows are excluded by the summary contract).
+        assert data["summary"]["decisions"]["total_amount"] == 100.0
 
     def test_top_by_amount_uses_decision_total(self, organization, decision_type):
         _seed(organization, decision_type)
