@@ -6,7 +6,9 @@ and filtering decisions based on subscription criteria.
 """
 
 from core.models.decisions import Decision
+from core.services.decision_projections import annotate_has_document_content
 from django.db import models
+from django.db.models import Prefetch
 from notifications.constants import (
     KEYWORD_OPERATOR_OR,
     SUBSCRIPTION_TYPE_ENTITY,
@@ -16,6 +18,25 @@ from notifications.constants import (
     SUBSCRIPTION_TYPE_RELATIONSHIP,
     SUBSCRIPTION_TYPE_SIGNER,
 )
+
+
+def optimize_batch_decision_queryset(queryset, *, include_batch=False):
+    """Attach the relations a notification decision card reads.
+
+    The card only needs ``has_document_content`` from the extraction, not the
+    extraction row itself.  ``text_extraction`` was previously prefetched in
+    full, pulling the TOASTed ``raw_text`` column (p50 ~4 KB, p95 ~18 KB) for
+    every decision on the page just to test whether it was non-empty.
+    """
+    decision_qs = annotate_has_document_content(
+        Decision.objects.select_related("organization", "decision_type")
+    )
+    select_related = ("batch",) if include_batch else ()
+    return queryset.select_related(*select_related).prefetch_related(
+        Prefetch("decision", queryset=decision_qs),
+        "decision__signers",
+        "decision__ai_analyses",
+    )
 
 
 def build_keyword_q_filter(keyword, field_names=None):

@@ -24,6 +24,7 @@ from notifications.serializers import (
     NotificationBatchGroupDetailSerializer,
     NotificationBatchGroupListSerializer,
 )
+from notifications.utils import optimize_batch_decision_queryset
 
 
 class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
@@ -52,15 +53,11 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
             .order_by("-period_end")
         )
 
-        local_date = parse_date(
-            self.request.query_params.get("local_date", "")
-        )
+        local_date = parse_date(self.request.query_params.get("local_date", ""))
         if local_date is not None:
             queryset = queryset.filter(local_date=local_date)
 
-        period_end = parse_datetime(
-            self.request.query_params.get("period_end", "")
-        )
+        period_end = parse_datetime(self.request.query_params.get("period_end", ""))
         if period_end is not None:
             if timezone.is_naive(period_end):
                 period_end = timezone.make_aware(
@@ -98,14 +95,8 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
         from api.utils.sorting import apply_decision_sorting
 
         group = self.get_object()
-        queryset = NotificationBatchDecision.objects.filter(
-            batch__group=group
-        ).select_related(
-            "decision", "decision__organization", "decision__decision_type"
-        ).prefetch_related(
-            "decision__signers",
-            "decision__text_extraction",
-            "decision__ai_analyses",
+        queryset = optimize_batch_decision_queryset(
+            NotificationBatchDecision.objects.filter(batch__group=group)
         )
 
         is_viewed = request.query_params.get("is_viewed")
@@ -120,14 +111,12 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         paginator = PageNumberPagination()
-        paginator.page_size = min(
-            int(request.query_params.get("page_size", 20)), 100
-        )
+        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
         page = paginator.paginate_queryset(queryset, request)
         page_ids = [nbd.decision_id for nbd in page] if page is not None else []
         context = build_decision_card_context(page_ids)
-        context["one_liners_by_decision"] = (
-            build_shareable_one_liners_by_decision(page_ids)
+        context["one_liners_by_decision"] = build_shareable_one_liners_by_decision(
+            page_ids
         )
 
         if page is not None:
