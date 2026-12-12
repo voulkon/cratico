@@ -56,6 +56,85 @@ class TestUnifiedEndpoint:
         assert len(data["results"]) == 5
         assert data["pagination"]["total_count"] == 5
 
+    @pytest.mark.requires_postgresql
+    def test_temporal_amount_sort_ranks_summary_and_hydrates_page(
+        self, organization, decision_type
+    ):
+        """Unfiltered temporal amount sort ranks the summary and hydrates ids."""
+        from datetime import datetime, timezone
+
+        from django.core.cache import cache
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from conftest import DecisionAmountFieldFactory, DecisionFactory
+        from core.models.feature_flags import FeatureFlag
+        from core.services.feature_flag_service import AMOUNT_SUMMARY_FLAG_KEY
+
+        def clear_flag_cache():
+            cache.delete(f"feature_flag:{AMOUNT_SUMMARY_FLAG_KEY}")
+            cache.delete("feature_flags:all")
+
+        def make(ada, day, amount):
+            decision = DecisionFactory(
+                ada=ada,
+                organization=organization,
+                decision_type=decision_type,
+                issue_date=datetime(2026, 12, day, 12, tzinfo=timezone.utc),
+            )
+            DecisionAmountFieldFactory(
+                decision=decision,
+                amount=amount,
+                parent_key_path=f"{ada}.expenseAmount",
+            )
+            return decision
+
+        make("RANK-LOW", 5, 100)
+        make("RANK-HIGH", 6, 900)
+        make("RANK-MID", 7, 400)
+        make("RANK-OUT", 1, 99999)  # outside the requested window
+
+        clear_flag_cache()
+        feature_flag = FeatureFlag.objects.create(
+            key=AMOUNT_SUMMARY_FLAG_KEY,
+            name="Use Amount Summary Tables",
+            description="",
+            value_type="list",
+            list_value=["decision_list"],
+            category="system",
+        )
+        try:
+            factory = RequestFactory()
+            req = factory.get(
+                "/",
+                {
+                    "source": "temporal",
+                    "view": "decisions",
+                    "sort_by": "amount_desc",
+                    "start_date": "2026-12-04",
+                    "end_date": "2026-12-11",
+                    "page": "1",
+                    "page_size": "20",
+                },
+            )
+            with CaptureQueriesContext(connection) as ctx:
+                resp = decisions_unified_api(req)
+        finally:
+            feature_flag.delete()
+            clear_flag_cache()
+
+        assert resp.status_code == 200
+        assert [row["ada"] for row in resp.data["results"]] == [
+            "RANK-HIGH",
+            "RANK-MID",
+            "RANK-LOW",
+        ]
+        assert resp.data["pagination"]["total_count"] == 3
+
+        sql = "\n".join(query["sql"] for query in ctx.captured_queries)
+        assert 'FROM "core_decisionamountsummary"' in sql
+        assert 'SELECT COUNT(*) AS "__count" FROM "core_decision"' not in sql
+
     def test_source_entity(self, decision_type, organization):
         """source=entity returns decisions for a specific organization."""
         from conftest import DecisionFactory

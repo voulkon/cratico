@@ -252,21 +252,17 @@ def explore_decisions_api_dev(request):
 
     try:
         from core.services.decision_facets import apply_decision_facets
-        from core.services.decision_projections import paginate_decisions
+        from core.services.decision_projections import (
+            paginate_decisions,
+            rank_decisions_by_amount_summary,
+            temporal_amount_rank_params,
+        )
 
         # Build base queryset and apply all standard facets via shared layer
         # (date range, search, status, decision types, org IDs, amount
         # range, direct-only, viewed, sort — with calculated_amount annot.)
         decisions_qs = Decision.objects.all()
         decisions_qs = apply_decision_facets(decisions_qs, request=request)
-
-        # The paginator count must not inherit the ``calculated_amount``
-        # annotation or its amount-table join (see 01.organization-page docs).
-        count_qs = apply_decision_facets(
-            Decision.objects.all(),
-            request=request,
-            count_only=True,
-        )
 
         # Build filters dict for response echo
         filters = {
@@ -281,15 +277,48 @@ def explore_decisions_api_dev(request):
             "max_amount": request.GET.get("max_amount", ""),
         }
 
-        # Paginate via shared layer (handles select_related, N+1 entity
-        # relationships, calculated_amount→amount, organization object)
-        result = paginate_decisions(
-            decisions_qs,
-            page=page,
-            page_size=page_size,
-            filters=filters,
-            count_qs=count_qs,
-        )
+        # Unfiltered amount sorts rank the narrow summary table and hydrate
+        # only the page; the generic path reads and sorts every decision row
+        # in the window and probes the summary PK once per row.
+        rank = temporal_amount_rank_params(request, start_dt, end_dt)
+        ranked_ids = None
+        if rank is not None:
+            rank_start, rank_end, ascending = rank
+            ranked_ids, ranked_total = rank_decisions_by_amount_summary(
+                rank_start,
+                rank_end,
+                page=page,
+                page_size=page_size,
+                ascending=ascending,
+            )
+
+        if ranked_ids is not None and (ranked_ids or ranked_total == 0):
+            result = paginate_decisions(
+                decisions_qs,
+                page=page,
+                page_size=page_size,
+                filters=filters,
+                page_ids=ranked_ids,
+                total_count=ranked_total,
+            )
+        else:
+            # The paginator count must not inherit the ``calculated_amount``
+            # annotation or its amount-table join (see 01.organization-page
+            # docs).
+            count_qs = apply_decision_facets(
+                Decision.objects.all(),
+                request=request,
+                count_only=True,
+            )
+            # Paginate via shared layer (handles select_related, N+1 entity
+            # relationships, calculated_amount→amount, organization object)
+            result = paginate_decisions(
+                decisions_qs,
+                page=page,
+                page_size=page_size,
+                filters=filters,
+                count_qs=count_qs,
+            )
 
         # Log search completion (uses total_count from paginate_decisions)
         if search_tracking:
