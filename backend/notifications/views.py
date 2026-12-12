@@ -31,6 +31,7 @@ from notifications.serializers import (
     NotificationSubscriptionListSerializer,
     NotificationSubscriptionSerializer,
 )
+from notifications.utils import optimize_batch_decision_queryset
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.pagination import PageNumberPagination
@@ -405,13 +406,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(is_viewed=is_viewed.lower() == "true")
 
         # Optimize with select_related and prefetch_related
-        queryset = queryset.select_related(
-            "decision", "decision__organization", "decision__decision_type", "batch"
-        ).prefetch_related(
-            "decision__signers",
-            "decision__text_extraction",
-            "decision__ai_analyses",
-        )
+        queryset = optimize_batch_decision_queryset(queryset, include_batch=True)
 
         # Apply sorting
         from api.utils.sorting import apply_decision_sorting
@@ -473,9 +468,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         serializer = NotificationBatchDecisionSerializer(
             queryset,
             many=True,
-            context=build_decision_card_context(
-                [nbd.decision_id for nbd in queryset]
-            ),
+            context=build_decision_card_context([nbd.decision_id for nbd in queryset]),
         )
         return Response(serializer.data)
 
@@ -775,13 +768,7 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
             queryset = queryset.filter(is_viewed=is_viewed.lower() == "true")
 
         # Optimize with select_related and prefetch_related
-        queryset = queryset.select_related(
-            "decision", "decision__organization", "decision__decision_type"
-        ).prefetch_related(
-            "decision__signers",
-            "decision__text_extraction",
-            "decision__ai_analyses",
-        )
+        queryset = optimize_batch_decision_queryset(queryset)
 
         # Apply sorting with proper NULL handling
         from api.utils.sorting import apply_decision_sorting
@@ -929,9 +916,7 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
             batch_id=batch.id,
             manual_override=override,
         )
-        return Response(
-            {"status": "started", "task_id": task.id, "batch_id": batch.id}
-        )
+        return Response({"status": "started", "task_id": task.id, "batch_id": batch.id})
 
     @action(detail=True, methods=["get"], url_path="summary")
     def summary(self, request, pk=None):
