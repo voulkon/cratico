@@ -43,6 +43,8 @@ from core.services.decision_projections import (
     compute_date_range,
     compute_statistics,
     paginate_decisions,
+    rank_decisions_by_amount_summary,
+    temporal_amount_rank_params,
 )
 from core.services.decision_sources import (
     authorize_source,
@@ -203,6 +205,18 @@ def _should_defer_unified(request) -> bool:
     """
     source = (request.GET.get("source") or "").strip().lower()
     return source == "temporal"
+
+
+def _temporal_amount_rank(request, source, view_name, start_dt, end_dt):
+    """Return ranking params for the summary-first temporal amount sort.
+
+    Only the temporal decision list can use it; the eligibility rules live in
+    :func:`temporal_amount_rank_params` so the legacy explore endpoint shares
+    them.
+    """
+    if source != "temporal" or view_name != "decisions":
+        return None
+    return temporal_amount_rank_params(request, start_dt, end_dt)
 
 
 # ---------------------------------------------------------------------------
@@ -394,6 +408,36 @@ def decisions_unified_api(request):
                 "max_amount": request.GET.get("max_amount", ""),
                 "status": request.GET.get("status", ""),
             }
+
+            # Unfiltered temporal amount sorts rank the narrow summary table
+            # and hydrate only the page.  The generic path reads and sorts
+            # every decision row in the window (and probes the summary PK
+            # once per row).
+            rank = _temporal_amount_rank(
+                request, source, view_name, start_dt, end_dt
+            )
+            if rank is not None:
+                rank_start, rank_end, ascending = rank
+                ranked_ids, ranked_total = rank_decisions_by_amount_summary(
+                    rank_start,
+                    rank_end,
+                    page=page,
+                    page_size=page_size,
+                    ascending=ascending,
+                )
+                # An empty page beyond the last one is rare; fall through so
+                # the generic paginator clamps it to the last page.
+                if ranked_ids or ranked_total == 0:
+                    return Response(
+                        paginate_decisions(
+                            qs,
+                            page=page,
+                            page_size=page_size,
+                            filters=filters,
+                            page_ids=ranked_ids,
+                            total_count=ranked_total,
+                        )
+                    )
 
             count_qs = apply_decision_facets(
                 source_qs,
