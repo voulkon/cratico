@@ -155,6 +155,7 @@ def _summary_scope_activity(scope, period_column):
 # Shared decision totals — no to-many fan-out, no double aggregation
 # ---------------------------------------------------------------------------
 
+
 def _amount_fields_for(qs: QuerySet):
     """``DecisionAmountField`` rows belonging to the decisions in ``qs``.
 
@@ -172,9 +173,9 @@ def decision_totals(qs: QuerySet) -> Dict[str, Any]:
     """Return ``total_decisions`` and ``total_amount`` for a decision qs."""
     total_decisions = qs.aggregate(n=models.Count("id", distinct=True))["n"] or 0
     total_amount = (
-        _amount_fields_for(qs).aggregate(
-            total=daf_effective_sum_excluding_kae()
-        )["total"]
+        _amount_fields_for(qs).aggregate(total=daf_effective_sum_excluding_kae())[
+            "total"
+        ]
         or 0
     )
     return {
@@ -216,6 +217,7 @@ def decision_amount_summary(qs: QuerySet) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # Batch helpers — entity relationships + calculated amounts
 # ---------------------------------------------------------------------------
+
 
 def build_entity_relationships_by_decision(decision_ids):
     """
@@ -292,7 +294,9 @@ def build_calculated_amounts_by_decision(decision_ids):
         .values("id", "calculated_amount")
     )
     return {
-        row["id"]: (float(row["calculated_amount"]) if row["calculated_amount"] else None)
+        row["id"]: (
+            float(row["calculated_amount"]) if row["calculated_amount"] else None
+        )
         for row in amounts_qs
     }
 
@@ -336,17 +340,15 @@ def build_one_liners_by_decision(decision_ids, prompt_kinds=None):
     if not decision_ids:
         return {}
 
-    rows = DecisionOneLiner.objects.filter(
+    rows = DecisionOneLiner.display_queryset().filter(
         decision_id__in=decision_ids,
         status=OneLinerStatus.COMPLETED,
         one_liner__isnull=False,
     )
     if prompt_kinds is not None:
         rows = rows.filter(config__prompt_kind__in=prompt_kinds)
-    rows = (
-        rows.exclude(one_liner__exact="")
-        .select_related("config", "extraction")
-        .order_by("decision_id", "-completed_at", "-attempt", "-id")
+    rows = rows.exclude(one_liner__exact="").order_by(
+        "decision_id", "-completed_at", "-attempt", "-id"
     )
 
     one_liners_by_decision: dict = {}
@@ -378,6 +380,7 @@ def build_shareable_one_liners_by_decision(decision_ids):
 # ---------------------------------------------------------------------------
 # paginate_decisions  (view=decisions)
 # ---------------------------------------------------------------------------
+
 
 def annotate_has_document_content(qs: QuerySet) -> QuerySet:
     """
@@ -534,12 +537,10 @@ def paginate_decisions(
     from core.models.entities import DecisionAmountField
 
     invalid_amount_decision_ids = set(
-        DecisionAmountField.objects
-        .filter(
+        DecisionAmountField.objects.filter(
             decision_id__in=decision_ids,
             invalid_amount_reason__isnull=False,
-        )
-        .values_list("decision_id", flat=True)
+        ).values_list("decision_id", flat=True)
     )
 
     # Serialize
@@ -604,6 +605,7 @@ def paginate_decisions(
 # aggregate_decision_types  (view=decision_types)
 # ---------------------------------------------------------------------------
 
+
 def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     """
     Aggregate a Decision queryset into a list of unique decision types
@@ -625,9 +627,7 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     summary_only = use_summary and not qs.query.annotations
     simple_count = summary_only and not qs.query.distinct
     count_expr = (
-        models.Count("*")
-        if simple_count
-        else models.Count("id", distinct=True)
+        models.Count("*") if simple_count else models.Count("id", distinct=True)
     )
     total_expr = _summary_total() if summary_only else amount_sum_excluding_kae()
 
@@ -666,6 +666,7 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
 # compute_statistics  (view=statistics)
 # ---------------------------------------------------------------------------
 
+
 def compute_statistics(
     qs: QuerySet,
     start_date_str: str = "",
@@ -685,9 +686,12 @@ def compute_statistics(
     # ``distinct`` keeps the count correct even if a caller hands us a
     # queryset that still carries an aggregate annotation (which fans the
     # amount join out one row per amount field).
-    total_decisions = qs.aggregate(
-        total_decisions=models.Count("id", distinct=True)
-    )["total_decisions"] or 0
+    total_decisions = (
+        qs.aggregate(total_decisions=models.Count("id", distinct=True))[
+            "total_decisions"
+        ]
+        or 0
+    )
     if use_amount_summaries("date_range") and not qs.query.annotations:
         total_amount = float(
             qs.aggregate(total_amount=_summary_total())["total_amount"] or 0
@@ -709,7 +713,9 @@ def compute_statistics(
             "decisions": {
                 "total_count": total_decisions,
                 "total_amount": total_amount,
-                "avg_amount": round(total_amount / total_decisions, 2) if total_decisions else 0,
+                "avg_amount": (
+                    round(total_amount / total_decisions, 2) if total_decisions else 0
+                ),
             },
             "financial": {
                 "primary_amount": total_amount,
@@ -725,6 +731,7 @@ def compute_statistics(
 # ---------------------------------------------------------------------------
 # compute_date_range  (view=date_range)
 # ---------------------------------------------------------------------------
+
 
 def _build_date_range_response(earliest, latest, granularity, activity_data):
     """Shape the shared date-range response from grouped activity rows."""
@@ -766,7 +773,9 @@ def _build_date_range_response(earliest, latest, granularity, activity_data):
         "has_data": True,
         "date_range": {
             "earliest": (
-                earliest.isoformat() if hasattr(earliest, "isoformat") else str(earliest)
+                earliest.isoformat()
+                if hasattr(earliest, "isoformat")
+                else str(earliest)
             ),
             "latest": (
                 latest.isoformat() if hasattr(latest, "isoformat") else str(latest)
@@ -871,6 +880,7 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
 # relationship page — counterpart grain (Tasks 11 / 21)
 # ---------------------------------------------------------------------------
 
+
 def relationship_summary_qs(afm: str, org_uid: str) -> QuerySet:
     """Summary rows for one AFM↔organization pair.
 
@@ -880,9 +890,7 @@ def relationship_summary_qs(afm: str, org_uid: str) -> QuerySet:
     from core.models.amount_summaries import RelationshipAmountSummary
     from core.models.entities import AFMEntity
 
-    entity_id = (
-        AFMEntity.objects.filter(afm=afm).values_list("id", flat=True).first()
-    )
+    entity_id = AFMEntity.objects.filter(afm=afm).values_list("id", flat=True).first()
     if entity_id is None:
         return RelationshipAmountSummary.objects.none()
     return RelationshipAmountSummary.objects.filter(

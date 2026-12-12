@@ -13,13 +13,13 @@ from core.models.counterpart_recovery import (
 from core.models.decision_ai_analysis import DecisionAIAnalysis
 from core.models.amount_summaries import DecisionAmountSummary
 from core.models.decisions import Decision
-from core.models.document_analysis import DocumentExtraction, ProcessingStatus
 from core.models.entities import DecisionAmountField, DecisionEntityRelationship
 from core.schemas.decision_detail import DecisionDetailResponse
 from core.services.decision_facets import (
     effective_linked_amount_sum,
     relationship_summary_total,
 )
+from core.services.decision_projections import annotate_has_document_content
 from core.services.feature_flag_service import use_amount_summaries
 from core.services.non_monetary_value_guard import collect_self_counterparts
 
@@ -39,33 +39,27 @@ def decision_detail(request, decision_ref):
 
     ``decision_ref`` is either the integer PK or the ΑΔΑ (ADA).
     """
-    try:
-        decision = resolve_decision(
-            decision_ref,
-            Decision.objects.select_related(
-                "organization", "decision_type"
-            ).prefetch_related(
-                "signers",
-                "units",
-                "attachments",
-                # collect_self_counterparts() below scans the relationships
-                # (and their entities) — prefetch or every detail request
-                # pays 1 + R extra queries for the decision-level signal.
-                "entity_relationships__entity",
-            ),
+    decision_qs = annotate_has_document_content(
+        Decision.objects.select_related(
+            "organization", "decision_type"
+        ).prefetch_related(
+            "signers",
+            "units",
+            "attachments",
+            # collect_self_counterparts() below scans the relationships
+            # (and their entities) — prefetch or every detail request
+            # pays 1 + R extra queries for the decision-level signal.
+            "entity_relationships__entity",
         )
+    )
+    try:
+        decision = resolve_decision(decision_ref, decision_qs)
 
         # Document content availability (so the frontend can decide whether to
         # show the "view extracted content" action or a "request extraction" CTA).
-        has_document_content = False
-        try:
-            extraction = DocumentExtraction.objects.get(decision=decision)
-            has_document_content = (
-                extraction.extraction_status == ProcessingStatus.COMPLETED
-                and bool(extraction.raw_text)
-            )
-        except DocumentExtraction.DoesNotExist:
-            has_document_content = False
+        # Annotated as an Exists subquery so the wide raw_text column is never
+        # selected just to test whether it is non-empty.
+        has_document_content = bool(decision.has_document_content)
 
         # AI analyses — all completed, newest first
         ai_analyses_data = []
@@ -114,15 +108,13 @@ def decision_detail(request, decision_ref):
             }
 
         one_liner_rows = (
-            DecisionOneLiner.objects.filter(decision=decision)
-            .select_related("config", "extraction")
+            DecisionOneLiner.display_queryset()
+            .filter(decision=decision)
             .order_by("-created_at", "-id")
         )
         one_liners_data = [_serialize_one_liner(row) for row in one_liner_rows]
         default_row = DecisionOneLiner.default_for_decision(decision.id)
-        default_one_liner = (
-            _serialize_one_liner(default_row) if default_row else None
-        )
+        default_one_liner = _serialize_one_liner(default_row) if default_row else None
 
         # Serialize decision data
         # ── Single pass over DecisionAmountField ────────────────────────
@@ -303,6 +295,22 @@ def decision_detail(request, decision_ref):
                 ],
             )
             .select_related("new_relationship__entity", "extraction")
+            .only(
+                "id",
+                "status",
+                "method",
+                "chosen_afm",
+                "original_afm",
+                "confidence",
+                "span_text",
+                "evidence",
+                "completed_at",
+                "created_at",
+                "extraction_id",
+                "new_relationship_id",
+                "new_relationship__entity__name",
+                "extraction__extraction_provider",
+            )
             .order_by("-created_at", "-id")
             .first()
         )
@@ -322,9 +330,7 @@ def decision_detail(request, decision_ref):
                     else None
                 )
             )
-            if evidence_snippet is not None and not isinstance(
-                evidence_snippet, str
-            ):
+            if evidence_snippet is not None and not isinstance(evidence_snippet, str):
                 evidence_snippet = str(evidence_snippet)
             decision_data["counterpart_recovery"] = {
                 "id": recovery_attempt.id,
@@ -341,8 +347,7 @@ def decision_detail(request, decision_ref):
                     else None
                 ),
                 "recovered_at": (
-                    recovery_attempt.completed_at
-                    or recovery_attempt.created_at
+                    recovery_attempt.completed_at or recovery_attempt.created_at
                 ),
             }
         else:
@@ -467,9 +472,7 @@ def decision_entities(request, decision_ref):
                 "is_inferred": rel.is_inferred,
                 "metadata_source": rel.metadata_source,
                 "confidence_score": rel.confidence_score,
-                "recovery_attempt_id": recovery_attempt_by_entity.get(
-                    rel.entity_id
-                ),
+                "recovery_attempt_id": recovery_attempt_by_entity.get(rel.entity_id),
                 **totals_map.get(
                     key, {"total_amount": 0.0, "occurrences": 0, "currency": "EUR"}
                 ),

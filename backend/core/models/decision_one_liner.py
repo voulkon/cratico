@@ -77,7 +77,9 @@ class DecisionOneLiner(models.Model):
         max_length=10,
         choices=BilledTo.choices,
         default=BilledTo.SYSTEM,
-        help_text=_("Whose API key paid for this attempt (null-cost hits keep the fill's value)"),
+        help_text=_(
+            "Whose API key paid for this attempt (null-cost hits keep the fill's value)"
+        ),
     )
 
     pipeline_run = models.ForeignKey(
@@ -126,9 +128,7 @@ class DecisionOneLiner(models.Model):
                 decision=decision,
                 extraction_id=extraction_id,
                 config=config,
-            )
-            .aggregate(models.Max("attempt"))
-            ["attempt__max"]
+            ).aggregate(models.Max("attempt"))["attempt__max"]
             or 0
         )
         return cls.objects.create(
@@ -183,10 +183,36 @@ class DecisionOneLiner(models.Model):
         )
 
     @classmethod
+    def display_queryset(cls):
+        """Rows the detail/AI card renders, without the extraction's raw_text.
+
+        ``extraction_provider`` is the only extraction field these callers
+        read; selecting the whole joined row used to pull the TOASTed
+        ``raw_text`` column for every one-liner.
+        """
+        return cls.objects.select_related("config", "extraction").only(
+            "id",
+            "decision_id",
+            "attempt",
+            "status",
+            "one_liner",
+            "extraction_id",
+            "cost_usd",
+            "input_tokens",
+            "output_tokens",
+            "error_message",
+            "completed_at",
+            "config__model",
+            "config__prompt_kind",
+            "extraction__extraction_provider",
+        )
+
+    @classmethod
     def default_for_decision(cls, decision_id):
         """Latest COMPLETED attempt across all lineages — the display value."""
         return (
-            cls.objects.filter(
+            cls.display_queryset()
+            .filter(
                 decision_id=decision_id,
                 status=OneLinerStatus.COMPLETED,
                 one_liner__isnull=False,

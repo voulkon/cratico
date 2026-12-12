@@ -183,6 +183,9 @@ class TestFilteredPrecalcSummary:
         sql = "\n".join(query["sql"] for query in ctx.captured_queries)
         assert "core_decisionamountfield" not in sql
         assert "core_relationshipamountsummary" in sql
+        # The yearly warm must not go through the multi-valued relationship
+        # join (the 6.4M-row hash join that drove it into multi-GB memory).
+        assert "core_decisionentityrelationship" not in sql
         row = data["organizations"][0]
         assert row["total_amount"] == 100.0
         assert "max_amount" not in row

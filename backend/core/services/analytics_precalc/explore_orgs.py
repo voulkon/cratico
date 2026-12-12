@@ -8,15 +8,9 @@ Two-layer design:
 
 from datetime import date
 
-from django.db import models
+from django.db.models import Count, Sum
 
-from core.services.decision_facets import (
-    effective_amount_sum,
-    linked_relationship_summary_total,
-)
-from core.services.feature_flag_service import use_amount_summaries
-
-from ._helpers import _make_aware_start, _make_aware_end, parse_date
+from ._helpers import parse_date
 
 __all__ = [
     "compute_explore_orgs",
@@ -43,48 +37,74 @@ def compute_explore_orgs(
         limit:          Max number of orgs to return
         offset:         Number of orgs to skip (for infinite-scroll pagination)
     """
+    from core.models.amount_summaries import RelationshipAmountSummary
     from core.models.decisions import Decision  # avoid circular import at module level
+    from core.models.organizations import Organization
 
     start_parsed = parse_date(start_date_str)
     end_parsed = parse_date(end_date_str)
 
-    decisions_qs = Decision.objects.all()
+    # Two narrow aggregations instead of one multi-valued join:
+    #
+    #   * decision counts come from core_decision (index-only on
+    #     core_dec_org_day_cover_idx), so decisions with no linked
+    #     relationship are still counted;
+    #   * linked totals come from the denormalized relationship summary,
+    #     which already carries organization_id + issue_date_day.
+    #
+    # Neither query joins core_decisionentityrelationship.  The previous
+    # `Sum(entity_relationships__amount_summary…)` shape hash-joined both
+    # 6.4M-row tables and drove the yearly warm into multi-GB memory.
+    counts_qs = Decision.objects.all()
+    linked_qs = RelationshipAmountSummary.objects.all()
     if start_parsed:
-        decisions_qs = decisions_qs.filter(issue_date_day__gte=_make_aware_start(start_parsed))
+        counts_qs = counts_qs.filter(issue_date_day__gte=start_parsed)
+        linked_qs = linked_qs.filter(issue_date_day__gte=start_parsed)
     if end_parsed:
-        decisions_qs = decisions_qs.filter(issue_date_day__lte=_make_aware_end(end_parsed))
+        counts_qs = counts_qs.filter(issue_date_day__lte=end_parsed)
+        linked_qs = linked_qs.filter(issue_date_day__lte=end_parsed)
 
-    # Fetch limit+1 to detect has_more for infinite scroll
-    organizations = (
-        decisions_qs.values("organization__uid", "organization__label")
-        .annotate(
-            count=models.Count("id", distinct=True),
-            total_amount=(
-                linked_relationship_summary_total()
-                if use_amount_summaries("remaining")
-                else effective_amount_sum(
-                    filter=models.Q(
-                        amount_fields__associated_relationship__isnull=False
-                    ),
-                )
-            ),
-        )
-        .filter(organization__uid__isnull=False)
-        .order_by("-count")[offset : offset + limit + 1]
+    counts = {
+        row["organization_id"]: row["count"]
+        for row in counts_qs.filter(organization_id__isnull=False)
+        .values("organization_id")
+        .annotate(count=Count("pk"))
+    }
+    linked_totals = {
+        row["organization_id"]: row["total_amount"] or 0
+        for row in linked_qs.filter(organization_id__isnull=False)
+        .values("organization_id")
+        .annotate(total_amount=Sum("total_amount"))
+    }
+
+    rows = [
+        {
+            "uid": uid,
+            "count": count,
+            "total_amount": linked_totals.get(uid, 0),
+        }
+        for uid, count in counts.items()
+    ]
+    # Deterministic tie-break keeps the warmed pages stable across runs.
+    rows.sort(key=lambda row: (-row["count"], row["uid"]))
+
+    has_more = len(rows) > offset + limit
+    page = rows[offset : offset + limit]
+
+    labels = dict(
+        Organization.objects.filter(
+            uid__in=[row["uid"] for row in page]
+        ).values_list("uid", "label")
     )
 
-    has_more = len(organizations) > limit
-    if has_more:
-        organizations = organizations[:limit]
-
     formatted = []
-    for org in organizations:
-        count = org["count"]
-        total = float(org["total_amount"] or 0)
+    for row in page:
+        count = row["count"]
+        total = float(row["total_amount"] or 0)
         formatted.append(
             {
-                "uid": org["organization__uid"],
-                "label": org["organization__label"],
+                "uid": row["uid"],
+                "label": labels.get(row["uid"], ""),
                 "count": count,
                 "total_amount": total,
                 "avg_amount": total / count if count > 0 else 0,
