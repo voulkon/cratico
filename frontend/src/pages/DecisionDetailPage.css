@@ -280,6 +280,23 @@
   color: var(--muted-text);
 }
 
+/* Candidate counterparts from a NEEDS_REVIEW attempt. */
+.counterpart-recovery-candidates-title {
+  margin: var(--spacing-sm) 0 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  max-width: 60ch;
+}
+
+.counterpart-recovery-candidates {
+  list-style: none;
+  margin: var(--spacing-xs) 0 0;
+  padding: 0;
+  font-size: var(--font-sm);
+  color: var(--text-secondary);
+  max-width: 60ch;
+}
+
 .amount-corrected-badge {
   position: relative;
   display: inline-flex;

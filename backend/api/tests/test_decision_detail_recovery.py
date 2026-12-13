@@ -10,6 +10,7 @@ entity grouping.
 from decimal import Decimal
 
 import pytest
+
 from conftest import (
     AFMEntityFactory,
     DecisionAmountFieldFactory,
@@ -18,11 +19,13 @@ from conftest import (
     OrganizationFactory,
 )
 from core.models.counterpart_recovery import CounterpartRecoveryAttempt
+from core.models.entities import AFMEntity
 
 pytestmark = pytest.mark.django_db
 
 SELF_AFM = "090064864"
 REAL_AFM = "899972873"
+UNKNOWN_AFM = "999999999"
 
 
 def _seed():
@@ -68,6 +71,27 @@ def _seed():
     return decision, relationship, attempt
 
 
+def _seed_needs_review(candidate_afms):
+    org = OrganizationFactory(vat_number=SELF_AFM)
+    decision = DecisionFactory(
+        ada="6ΧΩΜ469ΗΣΥ-ΒΗ5",
+        organization=org,
+        extra_field_values_json={"person": [{"afm": SELF_AFM, "afmType": "EL"}]},
+    )
+    known = AFMEntityFactory(afm=REAL_AFM, name="MENERGA HELLAS", entity_type="company")
+    AFMEntity.objects.filter(pk=known.pk).update(total_appearances=3)
+    attempt = CounterpartRecoveryAttempt.objects.create(
+        decision=decision,
+        method="REGEX_OCR",
+        status="NEEDS_REVIEW",
+        original_afm=SELF_AFM,
+        candidate_afms=candidate_afms,
+        evidence={"ambiguous": bool(candidate_afms)},
+        span_text="ΑΦΜ 899972873",
+    )
+    return decision, attempt
+
+
 def test_detail_suppresses_warning_and_exposes_recovery(api_client):
     decision, _, attempt = _seed()
 
@@ -84,6 +108,75 @@ def test_detail_suppresses_warning_and_exposes_recovery(api_client):
     assert recovery["method"] == "REGEX_OCR"
     assert recovery["confidence"] == pytest.approx(0.92)
     assert recovery["evidence"] == "ΑΦΜ 899972873"
+    # APPLIED responses keep the backward-compatible candidate shape.
+    assert recovery["candidates"] == []
+    assert recovery["ambiguous"] is False
+
+
+def test_needs_review_lists_candidates_without_creating_entities(api_client):
+    decision, _ = _seed_needs_review(
+        [
+            {
+                "afm": REAL_AFM,
+                "score": 0.8,
+                "signals": ["near_afm_keyword"],
+                "occurrences": 2,
+                "span_start": 10,
+                "span_end": 19,
+                "span_text": "ΑΦΜ 899972873",
+            },
+            {
+                "afm": UNKNOWN_AFM,
+                "score": 0.6,
+                "signals": [],
+                "occurrences": 1,
+                "span_start": 30,
+                "span_end": 39,
+                "span_text": "ΑΦΜ 999999999",
+            },
+        ]
+    )
+    entity_count_before = AFMEntity.objects.count()
+
+    resp = api_client.get(f"/api/decisions/{decision.id}/")
+    assert resp.status_code == 200
+    recovery = resp.json()["counterpart_recovery"]
+
+    assert recovery["status"] == "NEEDS_REVIEW"
+    assert recovery["ambiguous"] is True
+    candidates = {c["afm"]: c for c in recovery["candidates"]}
+    assert set(candidates) == {REAL_AFM, UNKNOWN_AFM}
+
+    known = candidates[REAL_AFM]
+    assert known["exists_in_db"] is True
+    assert known["name"] == "MENERGA HELLAS"
+    assert known["entity_type"] == "company"
+    assert known["total_appearances"] == 3
+    assert known["score"] == pytest.approx(0.8)
+    assert known["signals"] == ["near_afm_keyword"]
+    # Span internals stay out of the API payload.
+    assert "span_start" not in known
+    assert "span_text" not in known
+
+    unknown = candidates[UNKNOWN_AFM]
+    assert unknown["exists_in_db"] is False
+    assert unknown["name"] is None
+    assert unknown["entity_type"] is None
+    assert unknown["total_appearances"] is None
+
+    # The detail view never creates entities for unknown candidates.
+    assert AFMEntity.objects.count() == entity_count_before
+
+
+def test_needs_review_without_candidates(api_client):
+    decision, _ = _seed_needs_review([])
+
+    resp = api_client.get(f"/api/decisions/{decision.id}/")
+    assert resp.status_code == 200
+    recovery = resp.json()["counterpart_recovery"]
+
+    assert recovery["candidates"] == []
+    assert recovery["ambiguous"] is False
 
 
 def test_entities_include_recovery_provenance(api_client):
