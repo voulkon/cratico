@@ -153,7 +153,7 @@ class HighValueAnalysisJob(BaseAIJob):
         # Optimize queries
         decisions_qs = decisions_qs.select_related(
             "decision_type", "organization", "text_extraction"
-        ).prefetch_related("kae_amounts", "signers")
+        ).prefetch_related("signers")
 
         # Build items list with entity data
         items = []

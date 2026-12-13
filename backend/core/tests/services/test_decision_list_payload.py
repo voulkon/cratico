@@ -108,7 +108,7 @@ class TestHasDocumentContent:
 
         legacy = serialize_decision_with_content_info(
             Decision.objects.select_related("text_extraction")
-            .prefetch_related("kae_amounts", "signers", "ai_analyses")
+            .prefetch_related("signers", "ai_analyses")
             .get(pk=decision.pk)
         )
         payload = paginate_decisions(Decision.objects.all(), page_size=10)

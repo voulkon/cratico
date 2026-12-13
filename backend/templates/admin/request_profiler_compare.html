@@ -122,7 +122,7 @@
                     {% for run in runs %}
                         {% if run.status == 'SUCCESS' %}
                             <option value="{{ run.id }}" {% if current and run.id == current.id %}selected{% endif %}>
-                                {{ run.created_at|date:"Y-m-d H:i" }} — {{ run.label|default:"no label" }}
+                                {{ run.created_at|date:"Y-m-d H:i" }} — {{ run.label|default:"no label" }} — {{ run.target_summary }}
                             </option>
                         {% endif %}
                     {% endfor %}
@@ -135,7 +135,7 @@
                     {% for run in runs %}
                         {% if run.status == 'SUCCESS' %}
                             <option value="{{ run.id }}" {% if baseline and run.id == baseline.id %}selected{% endif %}>
-                                {{ run.created_at|date:"Y-m-d H:i" }} — {{ run.label|default:"no label" }}
+                                {{ run.created_at|date:"Y-m-d H:i" }} — {{ run.label|default:"no label" }} — {{ run.target_summary }}
                             </option>
                         {% endif %}
                     {% endfor %}

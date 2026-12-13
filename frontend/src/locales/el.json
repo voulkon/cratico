@@ -45,6 +45,7 @@
     "totalDecisions": "Συνολικές Αποφάσεις",
     "totalAmount": "Συνολικό Ποσό",
     "averageAmount": "Μέσος Όρος Ποσού",
+    "decisionTotal": "Σύνολο αποφάσεων",
     "period": "Περίοδος",
     "days": "{count} ημέρες",
     "amountDiscrepancy": "Εντοπίστηκε ασυμφωνία ποσού ({percentage}%)",
@@ -130,7 +131,6 @@
     "downloadOriginalDocument": "Λήψη αρχικού εγγράφου",
     "downloadDocument": "Λήψη",
     "decisionType": "Τύπος Απόφασης",
-    "viewKaeBreakdown": "Προβολή Ανάλυσης ΚΑΕ ({count} στοιχεία)",
     "viewDecisionDetails": "Προβολή πλήρων στοιχείων απόφασης",
     "viewEntityDetails": "Προβολή στοιχείων οντότητας",
     "documentContent": "Περιεχόμενο Εγγράφου",
@@ -148,7 +148,10 @@
     "expand": "Ανάπτυξη",
     "collapse": "Σύμπτυξη",
     "oneLiner": "Σύνοψη AI",
-    "counterpartEntities": "Συνδεδεμένες οντότητες"
+    "counterpartEntities": "Συνδεδεμένες οντότητες",
+    "decisionTotal": "Σύνολο απόφασης",
+    "showAllCounterparts": "Εμφάνιση όλων των {count} αντισυμβαλλομένων",
+    "showFewerCounterparts": "Εμφάνιση λιγότερων"
   },
   "personPage": {
     "errorTitle": "Σφάλμα Φόρτωσης Προσώπου",

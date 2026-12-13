@@ -11,14 +11,13 @@ from typing import Dict
 
 from core.models.afm_entity_stats import AFMEntityStats
 from core.models.entities import (
-    AFMEntity,
     DecisionAmountField,
     DecisionEntityRelationship,
 )
 from core.services.financial_calculation_service import FinancialCalculationService
 from core.services.decision_facets import daf_effective_max, daf_effective_sum
 from django.db import transaction
-from django.db.models import Count, F, Min, Q, Window
+from django.db.models import Count, F, Window
 from django.db.models.functions import Rank
 from loguru import logger
 
@@ -381,22 +380,31 @@ class AFMEntityStatsService:
                 AFMEntityStats(entity_id=entity_id, combined_rank=rank)
             )
 
-        AFMEntityStats.objects.bulk_update(updates, ["combined_rank"])
+        # Keep each write short.  A single bulk_update over every row held one
+        # transaction open for hours and blocked CREATE INDEX CONCURRENTLY at
+        # "waiting for old snapshots".
+        AFMEntityStats.objects.bulk_update(
+            updates, ["combined_rank"], batch_size=5000
+        )
         logger.info("  combined_rank updated for {} entities", len(updates))
 
     # ------------------------------------------------------------------
     # Targeted recomputation (counterpart recovery)
     # ------------------------------------------------------------------
 
-    def compute_entities(self, entity_ids) -> Dict[str, int]:
+    def compute_entities(
+        self, entity_ids, recompute_ranks: bool = False
+    ) -> Dict[str, int]:
         """
         Refresh stats for a small set of entities after their relationships
         changed (e.g. counterpart recovery repointed a relationship).
 
         Unlike :meth:`compute_single`, this does NOT re-gather every entity's
         metrics in the database — relevant when a post-import run recovers many
-        decisions.  Combined ranks are still recomputed globally because they
-        are relative to every row.
+        decisions.  Global ``combined_rank`` is intentionally NOT rebuilt here:
+        it is a full-table operation and used to hold a single transaction for
+        hours, blocking DDL.  Use :meth:`compute_all` or the admin recompute
+        when ranks actually need refreshing.
         """
         ids = [eid for eid in set(entity_ids or []) if eid is not None]
         if not ids:
@@ -428,7 +436,8 @@ class AFMEntityStatsService:
             )
             updated += 1
 
-        self._compute_combined_ranks()
+        if recompute_ranks:
+            self._compute_combined_ranks()
         return {"updated": updated}
 
     def _gather_entity_metrics(self, entity_id: int) -> dict:

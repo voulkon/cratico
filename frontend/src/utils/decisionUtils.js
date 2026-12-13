@@ -168,3 +168,35 @@ export const getCounterpartEntities = (decision) => {
     .filter(e => e.role?.toLowerCase() !== 'org')
     .sort((a, b) => (b.total_amount || 0) - (a.total_amount || 0));
 };
+
+/**
+ * Decision-grain total for the card/detail hero.
+ * Never falls back to relationship grain when the explicit field exists.
+ */
+export const getDecisionTotalAmount = (
+  decision,
+  entityRelationships,
+  hasPreloadedEntityData,
+  mainRecipient = null
+) => {
+  if (decision?.has_invalid_amount) return null;
+
+  if (decision?.has_corrected_amounts && decision?.corrected_amount != null) {
+    return decision.corrected_amount;
+  }
+
+  if (decision?.decision_total_amount !== undefined) {
+    return decision.decision_total_amount;
+  }
+
+  return getTotalAmount(decision, entityRelationships, hasPreloadedEntityData, mainRecipient);
+};
+
+/**
+ * Relationship-grain amount for the viewed counterpart, when the list was
+ * scoped to a relationship or AFM entity.
+ */
+export const getCounterpartAmount = (decision) => {
+  if (decision?.counterpart_amount === undefined) return null;
+  return decision.counterpart_amount;
+};

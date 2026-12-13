@@ -189,17 +189,6 @@ def get_entity_info(entity_type, entity_id):
 
 def serialize_decision_with_content_info(decision):
     """Serialize a decision with content availability info"""
-    # Get KAE amounts
-    kae_amounts = []
-    kae_total = None
-
-    if hasattr(decision, "kae_amounts") and decision.kae_amounts.exists():
-        kae_amounts = [
-            {"kae": kae.kae, "amount": float(kae.amount)}
-            for kae in decision.kae_amounts.all()
-        ]
-        kae_total = sum(kae.amount for kae in decision.kae_amounts.all())
-
     # Prefer calculated_amount (sum of amount_fields) over the
     # denormalised Decision.amount which may be NULL.
     raw_amount = (
@@ -207,15 +196,6 @@ def serialize_decision_with_content_info(decision):
         if hasattr(decision, "calculated_amount") and decision.calculated_amount is not None
         else decision.amount
     )
-    primary_amount = float(raw_amount) if raw_amount else 0
-    has_discrepancy = False
-    discrepancy_percentage = 0
-
-    if kae_total and primary_amount and kae_total != primary_amount:
-        has_discrepancy = True
-        discrepancy_percentage = abs(
-            (float(kae_total) - primary_amount) / primary_amount * 100
-        )
 
     # List queries annotate ``has_document_content``; the detail path (no
     # annotation) falls back to the joined extraction row.
@@ -277,10 +257,6 @@ def serialize_decision_with_content_info(decision):
             else None
         ),
         "signers": signers_data,
-        "kae_amounts": kae_amounts,
-        "kae_total": float(kae_total) if kae_total else None,
-        "has_amount_discrepancy": has_discrepancy,
-        "discrepancy_percentage": round(discrepancy_percentage, 2),
         "has_document_content": has_document_content,
         "ai_analyses": ai_analyses_data,
     }
@@ -323,11 +299,18 @@ def serialize_decision_with_entities(decision, entity_relationships=None):
                         "role": rel.get("role"),
                     }
 
-        # Add entity data to response
+        # Add entity data to response.  ``entities`` is complete (including
+        # the org row); the card filters org rows itself so the payload never
+        # silently drops a counterpart.
+        data["entities"] = list(entity_relationships)
         data["entity_amount"] = total_entity_amount if total_entity_amount > 0 else None
         data["main_recipient"] = main_recipient
         data["entity_count"] = len(
-            [r for r in entity_relationships if r.get("role", "").lower() != "org"]
+            {
+                r.get("entity", {}).get("afm")
+                for r in entity_relationships
+                if r.get("role", "").lower() != "org"
+            }
         )
 
     return data

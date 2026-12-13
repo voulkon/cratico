@@ -15,23 +15,26 @@ Projections:
   - aggregate_decision_types → unique decision-type list with counts & amounts
   - compute_statistics     → summary stats (count, amount, orgs, etc.)
   - compute_date_range     → earliest/latest date + activity chart
+  - compute_relationship_date_range → the same, at counterpart grain
 """
 
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from django.core.paginator import Paginator
 from django.db import models
-from django.db.models import Exists, OuterRef, Prefetch, QuerySet
+from django.db.models import Count, Exists, OuterRef, Prefetch, QuerySet, Window
 from django.db.models.functions import Coalesce
 from django.utils.functional import cached_property
 
 from core.services.decision_facets import (
     amount_sum_excluding_kae,
+    calculated_amount_expression,
     daf_effective_sum_excluding_kae,
     effective_linked_amount_sum,
+    parse_sort_by,
 )
 from core.services.feature_flag_service import use_amount_summaries
 
@@ -142,7 +145,7 @@ def _summary_scope_activity(scope, period_column):
         summary_qs.annotate(period=models.F(period_column))
         .values("period")
         .annotate(
-            count=models.Count("decision_id"),
+            count=models.Count("*"),
             total_amount=_summary_total("total_amount"),
         )
         .order_by("period")
@@ -152,6 +155,7 @@ def _summary_scope_activity(scope, period_column):
 # ---------------------------------------------------------------------------
 # Shared decision totals — no to-many fan-out, no double aggregation
 # ---------------------------------------------------------------------------
+
 
 def _amount_fields_for(qs: QuerySet):
     """``DecisionAmountField`` rows belonging to the decisions in ``qs``.
@@ -170,9 +174,9 @@ def decision_totals(qs: QuerySet) -> Dict[str, Any]:
     """Return ``total_decisions`` and ``total_amount`` for a decision qs."""
     total_decisions = qs.aggregate(n=models.Count("id", distinct=True))["n"] or 0
     total_amount = (
-        _amount_fields_for(qs).aggregate(
-            total=daf_effective_sum_excluding_kae()
-        )["total"]
+        _amount_fields_for(qs).aggregate(total=daf_effective_sum_excluding_kae())[
+            "total"
+        ]
         or 0
     )
     return {
@@ -215,6 +219,7 @@ def decision_amount_summary(qs: QuerySet) -> Dict[str, Any]:
 # Batch helpers — entity relationships + calculated amounts
 # ---------------------------------------------------------------------------
 
+
 def build_entity_relationships_by_decision(decision_ids):
     """
     Bulk-fetch entity relationships for a list of decision IDs, grouped by
@@ -227,25 +232,49 @@ def build_entity_relationships_by_decision(decision_ids):
     if not decision_ids:
         return {}
 
+    if use_amount_summaries("counterparts"):
+        relationship_total = Coalesce(
+            models.F("amount_summary__total_amount"),
+            models.Value(Decimal("0")),
+            output_field=models.DecimalField(max_digits=15, decimal_places=2),
+        )
+    else:
+        relationship_total = effective_linked_amount_sum()
+
     relationships_qs = (
         DecisionEntityRelationship.objects.filter(decision_id__in=decision_ids)
         .select_related("entity")
-        .annotate(total_amount=effective_linked_amount_sum())
+        .annotate(total_amount=relationship_total)
     )
 
     relationships_by_decision: dict = {}
+    grouped: dict = {}
     for rel in relationships_qs:
-        relationships_by_decision.setdefault(rel.decision_id, []).append(
-            {
+        key = (rel.decision_id, rel.role, rel.entity.afm)
+        bucket = grouped.get(key)
+        amount = rel.total_amount or Decimal("0")
+        if bucket is None:
+            bucket = {
                 "role": rel.role,
                 "entity": {
                     "afm": rel.entity.afm,
                     "name": rel.entity.name,
                     "entity_type": rel.entity.entity_type,
                 },
-                "total_amount": float(rel.total_amount) if rel.total_amount else 0,
+                "total_amount": Decimal("0"),
+                "occurrences": 0,
+                "parent_key_paths": [],
             }
-        )
+            grouped[key] = bucket
+            relationships_by_decision.setdefault(rel.decision_id, []).append(bucket)
+        bucket["total_amount"] += amount
+        bucket["occurrences"] += 1
+        if rel.parent_key_path:
+            bucket["parent_key_paths"].append(rel.parent_key_path)
+
+    for rows in relationships_by_decision.values():
+        for row in rows:
+            row["total_amount"] = float(row["total_amount"])
     return relationships_by_decision
 
 
@@ -262,11 +291,13 @@ def build_calculated_amounts_by_decision(decision_ids):
 
     amounts_qs = (
         Decision.objects.filter(id__in=decision_ids)
-        .annotate(calculated_amount=amount_sum_excluding_kae())
+        .annotate(calculated_amount=calculated_amount_expression())
         .values("id", "calculated_amount")
     )
     return {
-        row["id"]: (float(row["calculated_amount"]) if row["calculated_amount"] else None)
+        row["id"]: (
+            float(row["calculated_amount"]) if row["calculated_amount"] else None
+        )
         for row in amounts_qs
     }
 
@@ -310,17 +341,15 @@ def build_one_liners_by_decision(decision_ids, prompt_kinds=None):
     if not decision_ids:
         return {}
 
-    rows = DecisionOneLiner.objects.filter(
+    rows = DecisionOneLiner.display_queryset().filter(
         decision_id__in=decision_ids,
         status=OneLinerStatus.COMPLETED,
         one_liner__isnull=False,
     )
     if prompt_kinds is not None:
         rows = rows.filter(config__prompt_kind__in=prompt_kinds)
-    rows = (
-        rows.exclude(one_liner__exact="")
-        .select_related("config", "extraction")
-        .order_by("decision_id", "-completed_at", "-attempt", "-id")
+    rows = rows.exclude(one_liner__exact="").order_by(
+        "decision_id", "-completed_at", "-attempt", "-id"
     )
 
     one_liners_by_decision: dict = {}
@@ -352,6 +381,7 @@ def build_shareable_one_liners_by_decision(decision_ids):
 # ---------------------------------------------------------------------------
 # paginate_decisions  (view=decisions)
 # ---------------------------------------------------------------------------
+
 
 def annotate_has_document_content(qs: QuerySet) -> QuerySet:
     """
@@ -413,10 +443,100 @@ def _prefetch_list_relations(qs: QuerySet) -> QuerySet:
         .order_by("-created_at", "-id")
     )
     return qs.prefetch_related(
-        "kae_amounts",
         "signers",
         Prefetch("ai_analyses", queryset=completed_analyses),
     )
+
+
+def temporal_amount_rank_params(request, start_dt, end_dt):
+    """Return ``(start_date, end_date, ascending)`` when a temporal amount
+    sort can be served by :func:`rank_decisions_by_amount_summary`.
+
+    Returns ``None`` when any facet narrows the decision set (search, types,
+    organizations, amount range, direct-only, status, viewed) or when the
+    ``decision_list`` summary phase is off.  Such a narrowing must be applied
+    to ``core_decision`` before ranking, so the generic page query is used.
+    """
+    if start_dt is None or end_dt is None:
+        return None
+    if not use_amount_summaries("decision_list"):
+        return None
+
+    sort_by = parse_sort_by(request)
+    if sort_by not in ("amount_desc", "amount_asc"):
+        return None
+
+    for name in (
+        "q",
+        "decision_types",
+        "organization_ids",
+        "min_amount",
+        "max_amount",
+        "status",
+    ):
+        if (request.GET.get(name) or "").strip():
+            return None
+    if (request.GET.get("direct_assignments_only") or "").lower() in {
+        "true",
+        "1",
+        "yes",
+    }:
+        return None
+    if (request.GET.get("viewed") or "").strip().lower() in {"true", "false"}:
+        return None
+
+    return start_dt.date(), end_dt.date(), sort_by == "amount_asc"
+
+
+def rank_decisions_by_amount_summary(
+    start_date,
+    end_date,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    ascending: bool = False,
+) -> tuple[list[int], int]:
+    """Rank decisions by their summary total for a date window.
+
+    Drives from the narrow ``DecisionAmountSummary`` table (one row per
+    decision) instead of joining every decision in the window to its summary
+    and sorting the wide ``core_decision`` rows.  The old shape read 175k
+    decision rows and probed the summary PK 175k times for an 8-day temporal
+    window; this scans only the summary columns and returns the page ids.
+
+    Returns ``(ordered_decision_ids, total_count)``.  Callers must only use
+    this when no other facet narrows the decision set, and only while the
+    ``decision_list`` summary phase is enabled (the summary total is the
+    displayed/sorted ``calculated_amount``).
+    """
+    from core.models.amount_summaries import DecisionAmountSummary
+
+    summary_qs = DecisionAmountSummary.objects.filter(
+        issue_date_day__gte=start_date,
+        issue_date_day__lte=end_date,
+    )
+
+    # Count rides along with the ranking scan (window function) instead of a
+    # second pass over the same date range.
+    amount_order = "total_amount" if ascending else "-total_amount"
+    offset = max(0, (page - 1) * page_size)
+    rows = list(
+        summary_qs.annotate(rank_total=Window(Count("decision_id")))
+        .order_by(
+            amount_order,
+            "-issue_date_day",
+            "-decision_id",
+        )
+        .values("decision_id", "rank_total")[offset : offset + page_size]
+    )
+    if rows:
+        total_count = rows[0]["rank_total"]
+    else:
+        # Empty window, or a page past the end: fall back to a plain count so
+        # the caller still gets the real total.
+        total_count = summary_qs.count()
+
+    return [row["decision_id"] for row in rows], total_count
 
 
 def paginate_decisions(
@@ -429,6 +549,9 @@ def paginate_decisions(
     filters: Optional[Dict[str, Any]] = None,
     count_qs: Optional[QuerySet] = None,
     search_log_id: Optional[int] = None,
+    counterpart_afm: Optional[str] = None,
+    page_ids: Optional[Sequence[int]] = None,
+    total_count: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
     Paginate a Decision queryset and return a standardised response dict.
@@ -454,6 +577,15 @@ def paginate_decisions(
                   ``apply_decision_facets(..., count_only=True)`` so the
                   COUNT does not join the amount table.  Defaults to ``qs``.
         search_log_id: Optional search-analytics log ID for click tracking.
+        counterpart_afm: When the caller is scoped to a counterpart
+                  (relationship/AFM entity list), expose its relationship-grain
+                  total as ``counterpart_amount`` alongside the decision total.
+        page_ids: Optional ordered decision ids for the exact page.  When set,
+                  the caller has already resolved the page (for example from
+                  ``rank_decisions_by_amount_summary``); the paginator is
+                  skipped and the ids are hydrated in the given order.
+                  Requires ``total_count``.
+        total_count: Total matching rows when ``page_ids`` is set.
 
     Returns a dict with ``results``, ``pagination``, ``filters``, and
     (when present) ``search_log_id`` keys.
@@ -468,8 +600,10 @@ def paginate_decisions(
     # Count before the list annotation: the paginator's COUNT(*) would
     # otherwise evaluate has_document_content for every row.  ``count_qs``
     # additionally keeps calculated_amount (and its amount-table join) out
-    # of the count.
-    total_count = (count_qs if count_qs is not None else qs).count()
+    # of the count.  A caller that already resolved the page (page_ids)
+    # passes the total so no count query runs at all.
+    if page_ids is None:
+        total_count = (count_qs if count_qs is not None else qs).count()
 
     # ``text_extraction`` is not joined: the page carries ``has_document_content``
     # instead, keeping the wide raw_text / search_vector columns off the SELECT.
@@ -479,17 +613,33 @@ def paginate_decisions(
     if only_fields:
         qs = qs.only(*only_fields)
 
-    # Ensure the queryset has deterministic ordering (Django Paginator warns
-    # on unordered querysets).  Callers should have already applied a sort
-    # via apply_sort / apply_decision_facets; this is a safety net.
-    if not qs.query.order_by:
-        qs = qs.order_by("-issue_date_day")
+    if page_ids is not None:
+        if total_count is None:
+            raise ValueError("total_count is required when page_ids is provided")
+        page = max(1, page)
+        page_size = max(1, page_size)
+        page_items = list(qs.filter(pk__in=page_ids))
+        order = {pk: position for position, pk in enumerate(page_ids)}
+        page_items.sort(key=lambda item: order.get(item.pk, len(page_ids)))
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        has_next = page * page_size < total_count
+        has_previous = page > 1
+    else:
+        # Ensure the queryset has deterministic ordering (Django Paginator warns
+        # on unordered querysets).  Callers should have already applied a sort
+        # via apply_sort / apply_decision_facets; this is a safety net.
+        if not qs.query.order_by:
+            qs = qs.order_by("-issue_date_day")
 
-    paginator = _PrecountedPaginator(qs, page_size, total_count)
-    page_obj = paginator.get_page(page)
+        paginator = _PrecountedPaginator(qs, page_size, total_count)
+        page_obj = paginator.get_page(page)
+        page_items = page_obj
+        total_pages = paginator.num_pages
+        has_next = page_obj.has_next()
+        has_previous = page_obj.has_previous()
 
     # ── Batch-fetch entity relationships (eliminates N+1) ──────────
-    decision_ids = [d.id for d in page_obj]
+    decision_ids = [d.id for d in page_items]
     relationships_by_decision = build_entity_relationships_by_decision(decision_ids)
 
     # ── Batch-fetch per-decision one-liners (eliminates N+1) ───────
@@ -505,17 +655,15 @@ def paginate_decisions(
     from core.models.entities import DecisionAmountField
 
     invalid_amount_decision_ids = set(
-        DecisionAmountField.objects
-        .filter(
+        DecisionAmountField.objects.filter(
             decision_id__in=decision_ids,
             invalid_amount_reason__isnull=False,
-        )
-        .values_list("decision_id", flat=True)
+        ).values_list("decision_id", flat=True)
     )
 
     # Serialize
     results = []
-    for decision in page_obj:
+    for decision in page_items:
         entity_rels = relationships_by_decision.get(decision.id, [])
         decision_data = serialize_fn(decision, entity_rels)
 
@@ -531,6 +679,19 @@ def paginate_decisions(
             decision_data["amount"] = None
             decision_data["has_invalid_amount"] = True
 
+        # Explicit dual grain.  ``amount`` stays for legacy consumers.
+        decision_data["decision_total_amount"] = decision_data.get("amount")
+        if counterpart_afm:
+            decision_data["counterpart_afm"] = counterpart_afm
+            decision_data["counterpart_amount"] = round(
+                sum(
+                    rel.get("total_amount", 0)
+                    for rel in entity_rels
+                    if rel.get("entity", {}).get("afm") == counterpart_afm
+                ),
+                2,
+            )
+
         if decision.organization:
             decision_data["organization"] = {
                 "uid": decision.organization.uid,
@@ -545,10 +706,10 @@ def paginate_decisions(
         "results": results,
         "pagination": {
             "current_page": page,
-            "total_pages": paginator.num_pages,
-            "total_count": paginator.count,
-            "has_next": page_obj.has_next(),
-            "has_previous": page_obj.has_previous(),
+            "total_pages": total_pages,
+            "total_count": total_count,
+            "has_next": has_next,
+            "has_previous": has_previous,
             "page_size": page_size,
         },
         "filters": filters or {},
@@ -561,6 +722,7 @@ def paginate_decisions(
 # ---------------------------------------------------------------------------
 # aggregate_decision_types  (view=decision_types)
 # ---------------------------------------------------------------------------
+
 
 def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     """
@@ -581,10 +743,9 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
     # out one row per amount field.  Keep that path on the live aggregate so
     # its count and sum stay correct; only the unannotated path is summary-only.
     summary_only = use_summary and not qs.query.annotations
+    simple_count = summary_only and not qs.query.distinct
     count_expr = (
-        models.Count("id")
-        if summary_only
-        else models.Count("id", distinct=True)
+        models.Count("*") if simple_count else models.Count("id", distinct=True)
     )
     total_expr = _summary_total() if summary_only else amount_sum_excluding_kae()
 
@@ -623,6 +784,7 @@ def aggregate_decision_types(qs: QuerySet) -> Dict[str, Any]:
 # compute_statistics  (view=statistics)
 # ---------------------------------------------------------------------------
 
+
 def compute_statistics(
     qs: QuerySet,
     start_date_str: str = "",
@@ -642,9 +804,12 @@ def compute_statistics(
     # ``distinct`` keeps the count correct even if a caller hands us a
     # queryset that still carries an aggregate annotation (which fans the
     # amount join out one row per amount field).
-    total_decisions = qs.aggregate(
-        total_decisions=models.Count("id", distinct=True)
-    )["total_decisions"] or 0
+    total_decisions = (
+        qs.aggregate(total_decisions=models.Count("id", distinct=True))[
+            "total_decisions"
+        ]
+        or 0
+    )
     if use_amount_summaries("date_range") and not qs.query.annotations:
         total_amount = float(
             qs.aggregate(total_amount=_summary_total())["total_amount"] or 0
@@ -666,7 +831,9 @@ def compute_statistics(
             "decisions": {
                 "total_count": total_decisions,
                 "total_amount": total_amount,
-                "avg_amount": round(total_amount / total_decisions, 2) if total_decisions else 0,
+                "avg_amount": (
+                    round(total_amount / total_decisions, 2) if total_decisions else 0
+                ),
             },
             "financial": {
                 "primary_amount": total_amount,
@@ -682,6 +849,71 @@ def compute_statistics(
 # ---------------------------------------------------------------------------
 # compute_date_range  (view=date_range)
 # ---------------------------------------------------------------------------
+
+
+def _build_date_range_response(earliest, latest, granularity, activity_data):
+    """Shape the shared date-range response from grouped activity rows."""
+    span_days = (latest - earliest).days
+    chart_data = []
+    total_amount_decimal = 0
+    total_decisions = 0
+    for item in activity_data:
+        period_val = item["period"]
+        period_str = (
+            str(period_val)
+            if granularity == "year"
+            else (period_val.isoformat() if period_val else None)
+        )
+        amount_val = item["total_amount"] or 0
+        total_amount_decimal += amount_val
+        total_decisions += item["count"] or 0
+        chart_data.append(
+            {
+                "period": period_str,
+                "count": item["count"],
+                "amount": float(amount_val),
+            }
+        )
+    total_amount = float(total_amount_decimal)
+
+    amounts = [item["amount"] for item in chart_data if item["amount"] > 0]
+    counts = [item["count"] for item in chart_data]
+    chart_stats = {
+        "max_amount": max(amounts) if amounts else 0,
+        "max_count": max(counts) if counts else 0,
+        "avg_amount": sum(amounts) / len(amounts) if amounts else 0,
+        "avg_count": sum(counts) / len(counts) if counts else 0,
+        "periods_with_activity": len([c for c in counts if c > 0]),
+        "total_periods": len(chart_data),
+    }
+
+    return {
+        "has_data": True,
+        "date_range": {
+            "earliest": (
+                earliest.isoformat()
+                if hasattr(earliest, "isoformat")
+                else str(earliest)
+            ),
+            "latest": (
+                latest.isoformat() if hasattr(latest, "isoformat") else str(latest)
+            ),
+            "span_days": span_days,
+            "recommended_granularity": granularity,
+        },
+        "summary": {
+            "total_decisions": total_decisions,
+            "total_amount": total_amount,
+            "avg_daily_decisions": round(total_decisions / max(span_days, 1), 2),
+            "avg_daily_amount": round(total_amount / max(span_days, 1), 2),
+        },
+        "activity_chart": {
+            "data": chart_data,
+            "granularity": granularity,
+            "stats": chart_stats,
+        },
+    }
+
 
 def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
     """
@@ -759,62 +991,134 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
             .order_by("period")
         )
 
-    chart_data = []
-    total_amount_decimal = 0
-    total_decisions = 0
-    for item in activity_data:
-        period_val = item["period"]
-        period_str = (
-            str(period_val)
-            if granularity == "year"
-            else (period_val.isoformat() if period_val else None)
+    return _build_date_range_response(earliest, latest, granularity, activity_data)
+
+
+# ---------------------------------------------------------------------------
+# relationship page — counterpart grain (Tasks 11 / 21)
+# ---------------------------------------------------------------------------
+
+
+def relationship_summary_qs(afm: str, org_uid: str) -> QuerySet:
+    """Summary rows for one AFM↔organization pair.
+
+    Resolves the entity id once, then ``core_ras_org_entity_day_idx`` drives
+    every pair aggregate without touching DER or ``core_decision``.
+    """
+    from core.models.amount_summaries import RelationshipAmountSummary
+    from core.models.entities import AFMEntity
+
+    entity_id = AFMEntity.objects.filter(afm=afm).values_list("id", flat=True).first()
+    if entity_id is None:
+        return RelationshipAmountSummary.objects.none()
+    return RelationshipAmountSummary.objects.filter(
+        organization_id=org_uid,
+        entity_id=entity_id,
+    )
+
+
+def compute_relationship_date_range(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Date-range/activity chart from relationship-summary rows only."""
+    date_bounds = summary_qs.aggregate(
+        earliest_date=models.Min("issue_date_day"),
+        latest_date=models.Max("issue_date_day"),
+    )
+    if not date_bounds["earliest_date"]:
+        return {
+            "has_data": False,
+            "message": "No decisions found.",
+            "date_range": None,
+            "activity_chart": [],
+        }
+
+    earliest = date_bounds["earliest_date"]
+    latest = date_bounds["latest_date"]
+    span_days = (latest - earliest).days
+
+    if span_days <= 31:
+        granularity = "day"
+        period_column = "issue_date_day"
+    elif span_days <= 1825:
+        granularity = "month"
+        period_column = "issue_date_month"
+    else:
+        granularity = "year"
+        period_column = "issue_date_year"
+
+    activity_data = (
+        summary_qs.annotate(period=models.F(period_column))
+        .values("period")
+        .annotate(
+            count=models.Count("decision_id", distinct=True),
+            total_amount=_summary_total("total_amount"),
         )
-        amount_val = item["total_amount"] or 0
-        total_amount_decimal += amount_val
-        total_decisions += item["count"] or 0
-        chart_data.append(
+        .order_by("period")
+    )
+    return _build_date_range_response(earliest, latest, granularity, activity_data)
+
+
+def aggregate_relationship_decision_types(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Decision-type breakdown from relationship-summary rows only."""
+    from core.models.types import ActType
+
+    rows = list(
+        summary_qs.filter(decision_type_id__isnull=False)
+        .values("decision_type_id")
+        .annotate(
+            count=models.Count("decision_id", distinct=True),
+            total_amount=_summary_total("total_amount"),
+        )
+        .order_by("-count")
+    )
+
+    labels = dict(
+        ActType.objects.filter(
+            uid__in=[row["decision_type_id"] for row in rows]
+        ).values_list("uid", "label")
+    )
+
+    formatted_types = []
+    for row in rows:
+        count_val = row["count"]
+        total = float(row["total_amount"] or 0)
+        formatted_types.append(
             {
-                "period": period_str,
-                "count": item["count"],
-                "amount": float(amount_val),
+                "uid": row["decision_type_id"],
+                "label": labels.get(row["decision_type_id"]),
+                "count": count_val,
+                "total_amount": total,
+                "avg_amount": round(total / count_val, 2) if count_val else 0,
             }
         )
-    total_amount = float(total_amount_decimal)
-
-    # Chart stats — computed once here so every caller gets the same shape
-    # without copy-pasting the enrichment logic.
-    amounts = [item["amount"] for item in chart_data if item["amount"] > 0]
-    counts = [item["count"] for item in chart_data]
-    chart_stats = {
-        "max_amount": max(amounts) if amounts else 0,
-        "max_count": max(counts) if counts else 0,
-        "avg_amount": sum(amounts) / len(amounts) if amounts else 0,
-        "avg_count": sum(counts) / len(counts) if counts else 0,
-        "periods_with_activity": len([c for c in counts if c > 0]),
-        "total_periods": len(chart_data),
-    }
 
     return {
-        "has_data": True,
-        "date_range": {
-            "earliest": earliest.isoformat() if hasattr(earliest, 'isoformat') else str(earliest),
-            "latest": latest.isoformat() if hasattr(latest, 'isoformat') else str(latest),
-            "span_days": span_days,
-            "recommended_granularity": granularity,
-        },
-        "summary": {
-            "total_decisions": total_decisions,
-            "total_amount": total_amount,
-            "avg_daily_decisions": round(
-                total_decisions / max(span_days, 1), 2
-            ),
-            "avg_daily_amount": round(
-                total_amount / max(span_days, 1), 2
-            ),
-        },
-        "activity_chart": {
-            "data": chart_data,
-            "granularity": granularity,
-            "stats": chart_stats,
-        },
+        "decision_types": formatted_types,
+        "total_types": len(formatted_types),
+    }
+
+
+def relationship_totals(summary_qs: QuerySet) -> Dict[str, Any]:
+    """Totals for a relationship-scoped summary queryset."""
+    from core.models.amount_summaries import DecisionAmountSummary
+
+    stats = summary_qs.aggregate(
+        total_decisions=models.Count("decision_id", distinct=True),
+        relationship_amount_total=_summary_total("total_amount"),
+        decisions_with_amounts=models.Count(
+            "decision_id",
+            distinct=True,
+            filter=models.Q(total_amount__gt=0),
+        ),
+    )
+    decision_total = (
+        DecisionAmountSummary.objects.filter(
+            decision_id__in=summary_qs.values("decision_id")
+        ).aggregate(total=models.Sum("total_amount"))["total"]
+        or 0
+    )
+    return {
+        "total_decisions": stats["total_decisions"] or 0,
+        "total_amount": float(stats["relationship_amount_total"] or 0),
+        "decision_total_amount": float(decision_total),
+        "decisions_with_amounts": stats["decisions_with_amounts"] or 0,
     }

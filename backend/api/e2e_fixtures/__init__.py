@@ -47,6 +47,14 @@ REGISTRY = {
         "setup": "bad_amounts.setup",
         "teardown": "bad_amounts.teardown",
     },
+    "all-counterparts": {
+        "setup": "counterpart_display.setup",
+        "teardown": "counterpart_display.teardown",
+    },
+    "dual-amounts": {
+        "setup": "counterpart_display.setup",
+        "teardown": "counterpart_display.teardown",
+    },
 }
 
 

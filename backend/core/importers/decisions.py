@@ -9,7 +9,7 @@ from core.importers.signer import SignerImporter
 from core.importers.types import ActTypeImporter, ExtraFieldImporter
 from core.importers.unit import UnitImporter
 from core.models import Organization, Signer, Unit
-from core.models.decisions import Attachment, Decision, DecisionAmountKAE
+from core.models.decisions import Attachment, Decision
 from core.models.entities import DecisionAmountField, DecisionEntityRelationship
 from core.models.types import ActType
 from core.services.entity_extraction_service import EntityExtractionService
@@ -754,75 +754,6 @@ class DecisionImporter(BaseImporter):
                 f"Deleted {len(ids_to_delete)} orphan attachments for ADA {decision_instance.ada}."
             )
 
-    def _sync_kae_amounts(self, decision_instance: Decision, dto: DecisionDTO):
-        """Creates or updates KAE amounts for a given decision."""
-        kae_list = (
-            dto.extraFieldValues.amountWithKae
-            if dto.extraFieldValues and dto.extraFieldValues.amountWithKae
-            else []
-        )
-
-        if not kae_list:
-            # Optional: Delete existing KAEs if DTO has none?
-            # decision_instance.kae_amounts.all().delete()
-            return
-
-        # [OK] HANDLE BOTH OLD (objects) AND NEW (dicts) FORMATS - FIRST OCCURRENCE
-        dto_kae_codes = set()
-        for kae in kae_list:
-            if isinstance(kae, dict):
-                # New nuclear format - it's a dictionary
-                kae_code = kae.get("kae")
-            else:
-                # Old format - it's an object with .kae attribute
-                kae_code = getattr(kae, "kae", None)
-
-            if kae_code:
-                dto_kae_codes.add(kae_code)
-
-        # dto_kae_codes = {kae.kae for kae in kae_list}  # ← DELETE THIS LINE!
-
-        current_db_kaes = {kae.kae: kae for kae in decision_instance.kae_amounts.all()}
-
-        for kae_dto in kae_list:
-            # [OK] HANDLE BOTH FORMATS HERE TOO
-            if isinstance(kae_dto, dict):
-                kae_code = kae_dto.get("kae")
-                amount_value = kae_dto.get("amountWithVAT")
-            else:
-                kae_code = getattr(kae_dto, "kae", None)
-                amount_value = getattr(kae_dto, "amountWithVAT", None)
-
-            try:
-                amount_decimal = (
-                    decimal.Decimal(str(amount_value))
-                    if amount_value is not None
-                    else decimal.Decimal("0.00")
-                )
-            except (TypeError, decimal.InvalidOperation):
-                logger.warning(
-                    f"Invalid KAE amount '{amount_value}' for KAE '{kae_code}' in ADA '{decision_instance.ada}'. Using 0.00."
-                )
-                amount_decimal = decimal.Decimal("0.00")
-
-            defaults = {
-                "amount": amount_decimal,
-            }
-            # Using KAE code as the unique key *per decision*
-            obj, created = DecisionAmountKAE.objects.update_or_create(
-                decision=decision_instance, kae=kae_code, defaults=defaults
-            )
-
-        # Optional: Remove KAE amounts present in DB but not in the latest DTO
-        kaes_to_delete = set(current_db_kaes.keys()) - dto_kae_codes
-        if kaes_to_delete:
-            DecisionAmountKAE.objects.filter(
-                decision=decision_instance, kae__in=kaes_to_delete
-            ).delete()
-            logger.debug(
-                f"Deleted {len(kaes_to_delete)} orphan KAE amounts for ADA {decision_instance.ada}."
-            )
-
     @transaction.atomic  # Ensure all operations for a batch succeed or fail together
     def import_many(
         self, dtos: Iterable[DecisionDTO], *, defaults: dict[str, Any] | None = None
@@ -905,9 +836,8 @@ class DecisionImporter(BaseImporter):
                 decision_instance.units.set(unit_uids)
                 # logger.debug(f"Set {len(signer_pks)} signers and {len(unit_pks)} units for {dto.ada}")
 
-                # 5. Handle One-to-Many relationships (Attachments, KAE Amounts)
+                # 5. Handle One-to-Many relationships (Attachments)
                 self._sync_attachments(decision_instance, dto)
-                self._sync_kae_amounts(decision_instance, dto)
 
                 # NOTE: Entity extraction, amounts, and company data fetching
                 # are now handled by DecisionPipelineOrchestrator for better control

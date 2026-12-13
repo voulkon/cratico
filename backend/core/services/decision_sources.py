@@ -86,6 +86,7 @@ def build_relationship_source(request) -> QuerySet:
     """
     from core.models.decisions import Decision
     from core.models.entities import DecisionEntityRelationship
+    from core.services.feature_flag_service import use_amount_summaries
 
     afm = (request.GET.get("afm") or "").strip()
     org_uid = (request.GET.get("org_uid") or "").strip()
@@ -93,6 +94,13 @@ def build_relationship_source(request) -> QuerySet:
     if not afm or not org_uid:
         raise ValueError(
             "afm and org_uid are required for source=relationship"
+        )
+
+    if use_amount_summaries("relationship_page"):
+        from core.services.decision_projections import relationship_summary_qs
+
+        return Decision.objects.filter(
+            id__in=relationship_summary_qs(afm, org_uid).values("decision_id")
         )
 
     return Decision.objects.filter(

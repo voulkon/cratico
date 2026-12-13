@@ -302,9 +302,15 @@ class ImportJobQueue:
             search_params["signer"] = next_job.signer_id
 
         # [WARN]️ CRITICAL: Update status to FETCHING BEFORE dispatching to prevent race conditions
-        # This ensures concurrent calls to dispatch_next_job() see this job as "active"
+        # This ensures concurrent calls to dispatch_next_job() see this job as "active".
+        # ``last_progress_at`` is stamped here too: a job can sit in PENDING for
+        # a long time, and stall detection (admin STUCK badge + fetch watchdog)
+        # measures from last_progress_at.  Without this stamp a backlog job
+        # looks hours stale the instant it starts, and the fetch watchdog may
+        # immediately re-dispatch or even abandon it.
         next_job.status = ImportJobStatus.FETCHING
-        next_job.save(update_fields=["status"])
+        next_job.last_progress_at = timezone.now()
+        next_job.save(update_fields=["status", "last_progress_at"])
 
         # HOURLY jobs recompute their window from the watermark at execution
         # time (T06), so they take no target_date_str/search_params.
