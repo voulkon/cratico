@@ -104,6 +104,41 @@ def _extract_pipeline_output(context, run) -> str | None:
     return last_step.output_text if last_step else None
 
 
+def _trigger_counterpart_recovery(decision) -> None:
+    """Enqueue a single-decision recovery after a later successful extraction.
+
+    Late OCR can turn a self-as-counterpart decision into a repairable one
+    long after the post-import tail ran.  Enqueue at most one recovery for the
+    decision, only when the master flag is on and the decision still has a
+    self-counterpart relationship, and only after the extraction commits so
+    the task never reads an uncommitted row.
+    """
+    from core.services.feature_flag_service import feature_flags
+
+    if not feature_flags.is_enabled("COUNTERPART_RECOVERY_ENABLED"):
+        return
+
+    from core.services.non_monetary_value_guard import (
+        collect_self_counterparts,
+    )
+
+    if not collect_self_counterparts(decision):
+        return
+
+    ada = decision.ada
+
+    def _enqueue():
+        # Imported here to avoid a tasks_decision_ai <-> tasks_post_import
+        # import cycle.
+        from core.tasks.tasks_post_import import recover_self_counterparts
+
+        recover_self_counterparts.delay(ada=ada)
+
+    from django.db import transaction
+
+    transaction.on_commit(_enqueue)
+
+
 # ---------------------------------------------------------------------------
 # Tasks
 # ---------------------------------------------------------------------------
@@ -122,6 +157,7 @@ def extract_decision_text(
     provider: str = None,
     force: bool = False,
     allow_ocr: bool = True,
+    trigger_recovery: bool = False,
 ):
     """
     Extract text from a decision's PDF document.
@@ -135,6 +171,10 @@ def extract_decision_text(
                   Defaults to the system-wide default (PyMuPDF).
         force: Re-extract even when a COMPLETED extraction already exists.
         allow_ocr: Allow the Tesseract fallback for image-only documents.
+        trigger_recovery: After a successful extraction, enqueue counterpart
+                  recovery for a decision that still has a self-counterpart
+                  relationship.  The recovery service's own forced OCR passes
+                  the default ``False`` so it cannot recurse.
 
     Returns:
         dict with keys: decision_id, status, extraction_id, character_count
@@ -169,6 +209,8 @@ def extract_decision_text(
         )
     ):
         logger.info(f"Decision {decision_id}: text already extracted ({existing.character_count} chars, provider={existing.extraction_provider})")
+        if trigger_recovery:
+            _trigger_counterpart_recovery(decision)
         return {
             "decision_id": decision_id,
             "status": "already_extracted",
@@ -221,6 +263,8 @@ def extract_decision_text(
         f"Decision {decision_id}: text extracted "
         f"({extraction.character_count} chars, provider={extraction.extraction_provider})"
     )
+    if trigger_recovery:
+        _trigger_counterpart_recovery(decision)
     return {
         "decision_id": decision_id,
         "status": "extracted",
@@ -306,7 +350,9 @@ def process_decision_ai(self, decision_id: int, user_id: int, provider: str = No
     # --- Ensure text is extracted ---
     if _needs_text_extraction(decision):
         logger.info(f"Decision {decision_id}: text not extracted, triggering extraction first")
-        extract_result = extract_decision_text(decision_id, provider=provider)
+        extract_result = extract_decision_text(
+            decision_id, provider=provider, trigger_recovery=True
+        )
         if extract_result.get("status") not in ("extracted", "already_extracted"):
             error_msg = extract_result.get("error", "Could not extract text")
             _finish("failed", error_msg)
@@ -431,7 +477,9 @@ def generate_decision_one_liner(self, decision_id: int, user_id: int, force: boo
         logger.info(
             f"Decision {decision_id}: text not extracted, triggering extraction first"
         )
-        extract_result = extract_decision_text(decision_id)
+        extract_result = extract_decision_text(
+            decision_id, trigger_recovery=True
+        )
         if extract_result.get("status") not in ("extracted", "already_extracted"):
             error_msg = extract_result.get("error", "Could not extract text")
             return {

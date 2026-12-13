@@ -140,8 +140,15 @@ class Command(BaseCommand):
             "errors": 0,
         }
 
+        affected_entity_ids: set[int] = set()
+
         for decision in decisions:
             try:
+                before_ids = set(
+                    decision.entity_relationships.values_list(
+                        "entity_id", flat=True
+                    )
+                )
                 result = service.recover_decision(
                     decision,
                     apply=True if options["apply"] else None,
@@ -154,6 +161,16 @@ class Command(BaseCommand):
                 totals["errors"] += 1
                 self.stderr.write(f"{decision.ada}: ERROR {exc}")
                 continue
+
+            after_ids = set(
+                decision.entity_relationships.values_list("entity_id", flat=True)
+            )
+            affected_entity_ids |= before_ids | after_ids
+            result_ids = result.get("entity_ids") or {}
+            for key in ("original", "chosen"):
+                entity_id = result_ids.get(key)
+                if entity_id is not None:
+                    affected_entity_ids.add(entity_id)
 
             status = result.get("status", "unknown")
             totals[status] = totals.get(status, 0) + 1
@@ -171,5 +188,14 @@ class Command(BaseCommand):
                     else ""
                 )
             )
+
+        if affected_entity_ids and not options["dry_run"]:
+            # Import lazily: a management command -> task import cycle is easy
+            # to introduce later, and the command only needs this once.
+            from core.tasks.tasks_post_import import (
+                run_counterpart_recovery_maintenance,
+            )
+
+            run_counterpart_recovery_maintenance(affected_entity_ids)
 
         self.stdout.write(self.style.SUCCESS(f"Done: {totals}"))
