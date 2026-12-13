@@ -28,6 +28,7 @@ class AFMEntityAdmin(admin.ModelAdmin):
         "afm",
         "name",
         "entity_type",
+        "discovery_source_display",
         "total_appearances",
         "gemi_status_badge",
         "first_seen",
@@ -35,6 +36,7 @@ class AFMEntityAdmin(admin.ModelAdmin):
     ]
     list_filter = [
         "entity_type",
+        "discovery_source",
         "gemi_lookup_success",
     ]
     search_fields = ["afm", "name"]
@@ -42,6 +44,8 @@ class AFMEntityAdmin(admin.ModelAdmin):
         "afm",
         "entity_type",
         "name",
+        "discovery_source",
+        "first_discovered_decision",
         "first_seen",
         "last_seen",
         "total_appearances",
@@ -53,7 +57,18 @@ class AFMEntityAdmin(admin.ModelAdmin):
     ]
 
     fieldsets = (
-        ("Basic Information", {"fields": ("afm", "name", "entity_type")}),
+        (
+            "Basic Information",
+            {
+                "fields": (
+                    "afm",
+                    "name",
+                    "entity_type",
+                    "discovery_source",
+                    "first_discovered_decision",
+                )
+            },
+        ),
         (
             "Activity Metadata",
             {"fields": ("total_appearances", "first_seen", "last_seen")},
@@ -86,6 +101,20 @@ class AFMEntityAdmin(admin.ModelAdmin):
         return format_html('<span style="color: gray;">Not attempted</span>')
 
     gemi_status_badge.short_description = "GEMI Status"
+
+    def discovery_source_display(self, obj):
+        if not obj.discovery_source:
+            return format_html('<span style="color: gray;">Unknown</span>')
+        labels = {
+            "DIAVGEIA": "Diavgeia import",
+            "RELATIONSHIP": "Relationship creation",
+            "COUNTERPART_RECOVERY": "Counterpart recovery",
+            "MANUAL": "Manual",
+        }
+        return labels.get(obj.discovery_source, obj.discovery_source)
+
+    discovery_source_display.short_description = "Discovery source"
+    discovery_source_display.admin_order_field = "discovery_source"
 
     def has_add_permission(self, request):
         return False

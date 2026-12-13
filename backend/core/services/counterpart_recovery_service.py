@@ -38,11 +38,17 @@ from core.models.counterpart_recovery import (
     RecoveryStatus,
 )
 from core.models.decisions import Decision
-from core.models.document_analysis import DocumentExtraction, ProcessingStatus
+from core.models.document_analysis import (
+    DocumentExtraction,
+    ProcessingStatus,
+    TextProcessRun,
+    TextProcessStatus,
+)
 from core.models.entities import (
     AFMEntity,
     DecisionAmountField,
     DecisionEntityRelationship,
+    EntityDiscoverySource,
     EntityType,
     MetadataSource,
 )
@@ -51,6 +57,7 @@ from core.services.non_monetary_value_guard import (
     collect_org_afm,
     collect_recovered_original_afms,
     collect_self_counterparts,
+    is_self_counterpart,
 )
 from core.services.text_process_service import TextProcessService
 from core.services.text_processes.afm import (
@@ -75,7 +82,7 @@ DEFAULT_CANDIDATE_LIMIT = 200
 # Bump when the recovery decision logic changes materially; a new version makes
 # previously skipped inputs eligible for a retry even though the text is the
 # same.
-RECOVERY_SIGNATURE_VERSION = 2
+RECOVERY_SIGNATURE_VERSION = 3
 
 
 class CounterpartRecoveryService:
@@ -92,39 +99,96 @@ class CounterpartRecoveryService:
         imported_until: datetime | None = None,
         limit: int = DEFAULT_CANDIDATE_LIMIT,
         ada: str | None = None,
+        since_decision_id: int | None = None,
+        org_uid: str | None = None,
+        max_scan_rows: int = 50000,
     ) -> list[Decision]:
         """
         Return decisions that still have a self-as-counterpart relationship.
 
-        The limit is applied **before** the queryset is materialised — never
-        ``.count()`` an unsliced annotated queryset (the 16h runaway query).
-
-        ``collect_self_counterparts`` is evaluated per decision because it is
-        org-VAT-dependent; applied recovery attempts are already subtracted
-        there, so recovered decisions do not come back.
+        Iterates relationship rows (never an unsliced decision queryset) so a
+        busy time window cannot consume the limit before a self-counterpart
+        decision is ever evaluated.  The scan is bounded by ``max_scan_rows``;
+        ``limit=0`` keeps the old "no limit" semantics but is still bounded by
+        that cap.
         """
-        qs = (
-            Decision.objects.select_related("organization")
-            .prefetch_related("entity_relationships__entity")
-            .filter(
-                organization__isnull=False,
-                entity_relationships__isnull=False,
-            )
-        )
-
         if ada:
-            qs = qs.filter(ada__iexact=ada)
-        else:
-            if imported_since is not None:
-                qs = qs.filter(created_at__gte=imported_since)
-            if imported_until is not None:
-                qs = qs.filter(created_at__lt=imported_until)
+            decision = (
+                Decision.objects.select_related("organization")
+                .filter(ada__iexact=ada, organization__isnull=False)
+                .first()
+            )
+            if decision is None:
+                return []
+            return [decision] if collect_self_counterparts(decision) else []
 
-        qs = qs.distinct().order_by("id")
-        if limit:
-            qs = qs[:limit]
+        rels = (
+            DecisionEntityRelationship.objects.filter(
+                decision__organization__isnull=False
+            )
+            .select_related("entity", "decision__organization")
+            .order_by("decision_id")
+        )
+        if imported_since is not None:
+            rels = rels.filter(decision__created_at__gte=imported_since)
+        if imported_until is not None:
+            rels = rels.filter(decision__created_at__lt=imported_until)
+        if since_decision_id is not None:
+            rels = rels.filter(decision_id__gt=since_decision_id)
+        if org_uid is not None:
+            rels = rels.filter(decision__organization__uid=org_uid)
 
-        return [d for d in qs if collect_self_counterparts(d)]
+        loaded: dict[int, Decision] = {}
+        is_candidate: dict[int, bool] = {}
+        candidates: list[Decision] = []
+        candidate_ids: set[int] = set()
+        scanned = 0
+
+        for rel in rels.iterator(chunk_size=2000):
+            scanned += 1
+            if scanned > max_scan_rows:
+                logger.warning(
+                    "Counterpart recovery candidate scan hit max_scan_rows="
+                    f"{max_scan_rows} (imported_since={imported_since}, "
+                    f"imported_until={imported_until}, "
+                    f"since_decision_id={since_decision_id}, "
+                    f"org_uid={org_uid}); stopping scan."
+                )
+                break
+
+            org_afm = collect_org_afm(rel.decision)
+            counterpart_afm = normalize_afm(rel.entity.afm)
+            if not org_afm or not counterpart_afm:
+                continue
+            if not is_self_counterpart(org_afm, counterpart_afm):
+                continue
+
+            decision_id = rel.decision_id
+            decision = loaded.get(decision_id)
+            if decision is None:
+                decision = (
+                    Decision.objects.select_related("organization")
+                    .prefetch_related("entity_relationships__entity")
+                    .get(pk=decision_id)
+                )
+                loaded[decision_id] = decision
+                # This also subtracts APPLIED-recovery original AFMs and
+                # handles raw-JSON self references.
+                is_candidate[decision_id] = bool(
+                    collect_self_counterparts(decision)
+                )
+
+            if not is_candidate[decision_id]:
+                continue
+            if decision_id in candidate_ids:
+                continue
+
+            candidate_ids.add(decision_id)
+            candidates.append(decision)
+            if limit and len(candidates) >= limit:
+                break
+
+        return candidates
 
     # ------------------------------------------------------------------
     # Single decision
@@ -203,8 +267,19 @@ class CounterpartRecoveryService:
 
         # ── Ensure text ────────────────────────────────────────────────
         extraction, text = self._ensure_text(
-            decision, org_afm, allow_ocr=allow_ocr
+            decision, org_afm, allow_ocr=allow_ocr, dry_run=dry_run
         )
+
+        # ── OCR admission ──────────────────────────────────────────────
+        # If the application's OCR admission control skipped this document
+        # because the OCR lane was busy, do not create a review attempt: the
+        # text is not "unreadable", it was simply not read yet.
+        if (
+            allow_ocr
+            and (not text or not self._has_usable_text(text, org_afm))
+            and self._ocr_was_busy(extraction)
+        ):
+            return {"status": "ocr_busy", "reason": "ocr_admission_busy"}
 
         source_signature = self._source_signature(
             decision,
@@ -228,7 +303,11 @@ class CounterpartRecoveryService:
 
         if not text or not self._has_usable_text(text, org_afm):
             if dry_run:
-                return {"status": "no_usable_text", "dry_run": True}
+                return {
+                    "status": "no_usable_text",
+                    "dry_run": True,
+                    "reason": "dry_run_no_text",
+                }
             attempt = self._create_attempt(
                 decision,
                 extraction,
@@ -248,7 +327,7 @@ class CounterpartRecoveryService:
             )
 
             AmountCorrectionService().correct_decision(
-                decision, read_if_missing=False
+                decision, read_if_missing=False, dry_run=dry_run
             )
         except Exception as exc:
             logger.warning(
@@ -257,7 +336,9 @@ class CounterpartRecoveryService:
             )
 
         # ── Detect + score AFM candidates ─────────────────────────────
-        spans = self._run_afm_process(decision, extraction, org_afm)
+        spans = self._collect_afm_spans(
+            extraction, org_afm, persist=not dry_run
+        )
         entities = {
             e.afm: e
             for e in AFMEntity.objects.filter(
@@ -360,7 +441,11 @@ class CounterpartRecoveryService:
                 chosen_afm=chosen["afm"],
                 confidence=chosen["score"],
                 candidate_afms=candidates,
-                evidence={"report_only": True, "ai": ai_result},
+                evidence={
+                    "report_only": True,
+                    "ambiguous": ambiguous,
+                    "ai": ai_result,
+                },
                 run_signature=source_signature,
                 **(self._ai_attempt_fields(ai_result)),
             )
@@ -384,6 +469,7 @@ class CounterpartRecoveryService:
                 ai_result=ai_result,
                 text=text,
                 source_signature=source_signature,
+                ambiguous=ambiguous,
             )
         except Exception as exc:
             logger.exception(
@@ -414,6 +500,10 @@ class CounterpartRecoveryService:
             "chosen_afm": chosen["afm"],
             "confidence": chosen["score"],
             "method": method.value,
+            "entity_ids": {
+                "original": attempt.original_entity_id,
+                "chosen": attempt.new_relationship.entity_id,
+            },
         }
 
     # ------------------------------------------------------------------
@@ -421,14 +511,21 @@ class CounterpartRecoveryService:
     # ------------------------------------------------------------------
 
     def _ensure_text(
-        self, decision: Decision, org_afm: str, *, allow_ocr: bool
+        self,
+        decision: Decision,
+        org_afm: str,
+        *,
+        allow_ocr: bool,
+        dry_run: bool = False,
     ) -> tuple[DocumentExtraction | None, str]:
         extraction = getattr(decision, "text_extraction", None)
         text = self._usable_extraction_text(extraction)
         if self._has_usable_text(text, org_afm):
             return extraction, text
 
-        if not allow_ocr:
+        # Dry-run must never trigger OCR: return whatever text already exists
+        # (even if unusable) so the caller reports ``dry_run_no_text``.
+        if dry_run or not allow_ocr:
             return extraction, text
 
         # Deliberately force OCR for self-counterpart decisions whose native
@@ -447,6 +544,12 @@ class CounterpartRecoveryService:
         return extraction, text
 
     @staticmethod
+    def _ocr_was_busy(extraction: DocumentExtraction | None) -> bool:
+        if extraction is None:
+            return False
+        return (extraction.preprocessing_metadata or {}).get("ocr_skipped") == "busy"
+
+    @staticmethod
     def _usable_extraction_text(extraction: DocumentExtraction | None) -> str:
         if extraction is None:
             return ""
@@ -461,10 +564,56 @@ class CounterpartRecoveryService:
         result = AfmProcess().detect(text, org_afm=org_afm)
         return any(s.value.get("afm") != org_afm for s in result.spans)
 
-    def _run_afm_process(
-        self, decision: Decision, extraction: DocumentExtraction, org_afm: str
+    def _collect_afm_spans(
+        self,
+        extraction: DocumentExtraction | None,
+        org_afm: str,
+        *,
+        persist: bool,
     ):
-        """Run ``afm`` twice: once to discover AFMs, once enriched."""
+        """Return the AFM spans for *extraction*.
+
+        Reuses a fresh, completed persisted ``afm`` run when one exists; in
+        dry-run mode falls back to the side-effect-free scanner; otherwise
+        runs the persisted process twice (discover, then enrich from
+        ``AFMEntity`` history) and returns the final run's spans.
+        """
+        if extraction is None:
+            return []
+
+        run = (
+            TextProcessRun.objects.filter(
+                extraction=extraction,
+                process="afm",
+                method="regex",
+                status=TextProcessStatus.COMPLETED,
+            )
+            .order_by("-created_at", "-id")
+            .first()
+        )
+        if run is not None:
+            # The latest moment the extraction's text could have changed.
+            # ``updated_at`` is bumped on every save (including in place text
+            # overwrites in tests), so taking the later of the two catches a
+            # re-extraction that did not set ``extraction_date``.
+            reference = max(
+                (
+                    ts
+                    for ts in (extraction.extraction_date, extraction.updated_at)
+                    if ts is not None
+                ),
+                default=None,
+            )
+            if reference is None or run.created_at >= reference:
+                reuse = list(run.spans.all())
+                if reuse:
+                    return reuse
+
+        if not persist:
+            from core.services.afm_readonly_scan import collect_afm_spans
+
+            return collect_afm_spans(extraction, org_afm)
+
         service = TextProcessService()
         first = service.run_process(
             extraction, "afm", force=True, params={"org_afm": org_afm}
@@ -480,8 +629,10 @@ class CounterpartRecoveryService:
             "known_afms": {e.afm for e in entities},
             "seen_counts": {e.afm: e.total_appearances for e in entities},
         }
-        run = service.run_process(extraction, "afm", force=True, params=params)
-        return list(run.spans.all())
+        final = service.run_process(
+            extraction, "afm", force=True, params=params
+        )
+        return list(final.spans.all())
 
     # ------------------------------------------------------------------
     # Scoring
@@ -653,6 +804,7 @@ class CounterpartRecoveryService:
         ai_result: dict | None,
         text: str,
         source_signature: str,
+        ambiguous: bool = False,
     ) -> CounterpartRecoveryAttempt:
         afm = chosen["afm"]
         source_span = next(
@@ -675,6 +827,7 @@ class CounterpartRecoveryService:
                 span_text=source_span.text_snippet if source_span else None,
                 evidence={
                     "signals": chosen.get("signals") or [],
+                    "ambiguous": ambiguous,
                     "ai": ai_result,
                     "near_amount": self._near_amount(text, source_span.start)
                     if source_span
@@ -695,12 +848,19 @@ class CounterpartRecoveryService:
                     "entity_type": EntityType.UNKNOWN,
                     "name": None,
                     "total_appearances": 1,
+                    "discovery_source": EntityDiscoverySource.COUNTERPART_RECOVERY,
+                    "first_discovered_decision": decision,
                 },
             )
             if not created:
                 target.last_seen = timezone.now()
                 target.total_appearances = (target.total_appearances or 0) + 1
                 target.save(update_fields=["last_seen", "total_appearances"])
+
+            evidence = dict(attempt.evidence or {})
+            evidence["target_entity_created"] = created
+            attempt.evidence = self._json_safe(evidence)
+            attempt.save(update_fields=["evidence"])
 
             provenance = {
                 "is_inferred": True,
@@ -784,18 +944,47 @@ class CounterpartRecoveryService:
                 f"({method.value}, confidence={chosen['score']})"
             )
 
-            try:
-                from core.tasks.tasks_entities import (
-                    fetch_company_data_for_single_afm,
-                )
-
-                transaction.on_commit(
-                    lambda: fetch_company_data_for_single_afm.delay(afm)
-                )
-            except Exception:
-                pass
+            self._enqueue_entity_enrichment(target)
 
             return attempt
+
+    def _enqueue_entity_enrichment(self, entity: AFMEntity) -> None:
+        """Queue *entity* for GEMI enrichment without ever failing recovery.
+
+        The ``HAVE_AFM_FETCH_JOB`` flag only controls whether a fetch task is
+        fired; the AFM is always added to the Redis pending set so the repair
+        records it for later enrichment when fetching is re-enabled.
+        """
+        try:
+            if entity.gemi_lookup_success:
+                return
+
+            from core.services.afm_fetch_queue_service import (
+                AFMFetchQueueService,
+            )
+
+            auto_trigger = feature_flags.is_enabled("HAVE_AFM_FETCH_JOB")
+            afm = entity.afm
+
+            def _enqueue() -> None:
+                try:
+                    AFMFetchQueueService().add_single_afm(
+                        afm,
+                        jump_queue=False,
+                        auto_trigger=auto_trigger,
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        f"Counterpart recovery: enrichment enqueue failed for "
+                        f"{afm}: {exc}"
+                    )
+
+            transaction.on_commit(_enqueue)
+        except Exception as exc:
+            logger.warning(
+                f"Counterpart recovery: enrichment enqueue failed for "
+                f"{getattr(entity, 'afm', None)}: {exc}"
+            )
 
     @staticmethod
     def _detect_text_amount(text: str, span) -> Decimal | None:
