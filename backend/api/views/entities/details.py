@@ -3,19 +3,20 @@ from datetime import date
 
 from api.utils.common import get_client_ip
 from core.models.entities import AFMEntity, DecisionEntityRelationship
-from core.services.decision_facets import effective_linked_amount_sum
-from core.services.feature_flag_service import feature_flags
+from core.services.decision_facets import (
+    effective_linked_amount_sum,
+    relationship_summary_total,
+)
+from core.services.feature_flag_service import feature_flags, use_amount_summaries
 from core.services.search_service import SearchService
 from core.utils.performance_monitoring import monitor_query_performance
-from django.conf import settings
-from django.db.models import Count, F
 from django.utils.dateparse import parse_date
 from django_redis import get_redis_connection
 from loguru import logger
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.permissions import AllowAny
 
 
 @api_view(["GET"])
@@ -149,7 +150,11 @@ def afm_entity_decisions(request, afm):
         # For amount sorting, annotate with total linked amount first
         if sort_by in ("amount_desc", "amount_asc"):
             relationships = relationships.annotate(
-                total_linked_amount=effective_linked_amount_sum()
+                total_linked_amount=(
+                    relationship_summary_total()
+                    if use_amount_summaries("remaining")
+                    else effective_linked_amount_sum()
+                )
             )
             relationships = apply_aggregated_amount_sorting(
                 relationships,
@@ -180,7 +185,13 @@ def afm_entity_decisions(request, afm):
             DecisionEntityRelationship.objects
             .filter(decision_id__in=decision_ids)
             .select_related("entity")
-            .annotate(total_amount=effective_linked_amount_sum())
+            .annotate(
+                total_amount=(
+                    relationship_summary_total()
+                    if use_amount_summaries("remaining")
+                    else effective_linked_amount_sum()
+                )
+            )
         )
 
         # Group by decision_id: {decision_id: [rel_dict, ...]}
@@ -202,7 +213,6 @@ def afm_entity_decisions(request, afm):
                 "total_amount": float(rel.total_amount) if rel.total_amount else 0.0,
                 "currency": "EUR",
             }
-            key = (rel.role, rel.entity_id)
             existing = next(
                 (r for r in entity_rels_by_decision.setdefault(rel.decision_id, [])
                  if r["role"] == rel.role and r["entity"]["afm"] == rel.entity.afm),

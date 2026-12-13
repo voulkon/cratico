@@ -12,7 +12,7 @@ python manage.py import_single_ada_reverse "9ΜΤΝ7ΛΛ-ΠΩΓ"
 python manage.py import_single_ada_reverse "9ΜΤΝ7ΛΛ-ΠΩΓ" --force
 """
 
-from core.models.decisions import Attachment, Decision, DecisionAmountKAE
+from core.models.decisions import Attachment, Decision
 from core.models.entities import (
     AFMEntity,
     DecisionAmountField,
@@ -115,15 +115,7 @@ class Command(BaseCommand):
                     f'   - ID: {att.id}, Filename: {getattr(att, "filename", "N/A")}'
                 )
 
-            # 4. KAE Amounts
-            kae_amounts = DecisionAmountKAE.objects.filter(decision=decision)
-            self.stdout.write(f"[BIZ] DecisionAmountKAE records: {kae_amounts.count()}")
-            for kae in kae_amounts:
-                self.stdout.write(
-                    f"   - ID: {kae.id}, KAE: {kae.kae}, Amount: {kae.amount}"
-                )
-
-            # 5. AFM Entities analysis
+            # 4. AFM Entities analysis
             related_afm_entities = AFMEntity.objects.filter(
                 decision_relationships__decision=decision
             ).distinct()

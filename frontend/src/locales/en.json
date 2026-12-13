@@ -45,6 +45,7 @@
     "totalDecisions": "Total Decisions",
     "totalAmount": "Total Amount",
     "averageAmount": "Average Amount",
+    "decisionTotal": "Decision total",
     "period": "Period",
     "days": "{count} days",
     "amountDiscrepancy": "Amount discrepancy detected ({percentage}%)",
@@ -130,7 +131,6 @@
     "downloadOriginalDocument": "Download original document",
     "downloadDocument": "Download",
     "decisionType": "Decision Type",
-    "viewKaeBreakdown": "View KAE Breakdown ({count} items)",
     "viewDecisionDetails": "View full decision details",
     "viewEntityDetails": "View entity details",
     "documentContent": "Document Content",
@@ -148,7 +148,10 @@
     "expand": "Expand",
     "collapse": "Collapse",
     "oneLiner": "AI Summary",
-    "counterpartEntities": "Related entities"
+    "counterpartEntities": "Related entities",
+    "decisionTotal": "Decision total",
+    "showAllCounterparts": "Show all {count} counterparts",
+    "showFewerCounterparts": "Show fewer counterparts"
   },
   "personPage": {
     "errorTitle": "Error Loading Person",

@@ -385,18 +385,35 @@ class Command(BaseCommand):
     def _relationship_zero_rows_sql(where):
         return f"""
             INSERT INTO {RELATIONSHIP_SUMMARY_TABLE}
-                (relationship_id, total_amount, organization_id, entity_id)
-            SELECT r.id, 0, d.organization_id, r.entity_id
+                (relationship_id, total_amount, organization_id, entity_id,
+                 decision_id, decision_type_id,
+                 issue_date_day, issue_date_month, issue_date_year)
+            SELECT r.id, 0, d.organization_id, r.entity_id,
+                   r.decision_id, d.decision_type_id,
+                   d.issue_date_day, d.issue_date_month, d.issue_date_year
             FROM {RELATIONSHIP_PARENT_TABLE} AS r
             JOIN {DECISION_PARENT_TABLE} AS d ON d.id = r.decision_id
             WHERE r.{where}
             ON CONFLICT (relationship_id) DO UPDATE SET
                 organization_id = EXCLUDED.organization_id,
-                entity_id = EXCLUDED.entity_id
+                entity_id = EXCLUDED.entity_id,
+                decision_id = EXCLUDED.decision_id,
+                decision_type_id = EXCLUDED.decision_type_id,
+                issue_date_day = EXCLUDED.issue_date_day,
+                issue_date_month = EXCLUDED.issue_date_month,
+                issue_date_year = EXCLUDED.issue_date_year
             WHERE ({RELATIONSHIP_SUMMARY_TABLE}.organization_id,
-                   {RELATIONSHIP_SUMMARY_TABLE}.entity_id)
+                   {RELATIONSHIP_SUMMARY_TABLE}.entity_id,
+                   {RELATIONSHIP_SUMMARY_TABLE}.decision_id,
+                   {RELATIONSHIP_SUMMARY_TABLE}.decision_type_id,
+                   {RELATIONSHIP_SUMMARY_TABLE}.issue_date_day,
+                   {RELATIONSHIP_SUMMARY_TABLE}.issue_date_month,
+                   {RELATIONSHIP_SUMMARY_TABLE}.issue_date_year)
                 IS DISTINCT FROM
-                  (EXCLUDED.organization_id, EXCLUDED.entity_id)
+                  (EXCLUDED.organization_id, EXCLUDED.entity_id,
+                   EXCLUDED.decision_id, EXCLUDED.decision_type_id,
+                   EXCLUDED.issue_date_day, EXCLUDED.issue_date_month,
+                   EXCLUDED.issue_date_year)
         """
 
     @staticmethod

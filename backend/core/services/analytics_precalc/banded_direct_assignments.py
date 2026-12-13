@@ -43,11 +43,11 @@ from core.models.decisions import Decision
 from core.models.entities import DecisionEntityRelationship
 from core.services.decision_facets import (
     effective_amount_sum,
-    effective_linked_amount_avg,
-    effective_linked_amount_max,
-    effective_linked_amount_min,
     effective_linked_amount_sum,
+    linked_relationship_summary_total,
+    relationship_summary_total,
 )
+from core.services.feature_flag_service import use_amount_summaries
 from core.services.financial_calculation_service import financial_service
 
 from ._helpers import _make_aware_end, _make_aware_start, _validate_dates, parse_date
@@ -125,7 +125,15 @@ def _banded_decisions(start_dt: datetime, end_dt: datetime):
             issue_date_day__lte=end_dt,
             classification__is_direct_assignment=True,
         )
-        .annotate(band_total=effective_amount_sum(filter=band_filter))
+        .annotate(
+            band_total=(
+                linked_relationship_summary_total(
+                    filter=models.Q(entity_relationships__role__in=roles)
+                )
+                if use_amount_summaries("remaining")
+                else effective_amount_sum(filter=band_filter)
+            )
+        )
         .filter(band_total__gte=BAND_MIN, band_total__lte=BAND_MAX)
         .values("pk")
     )
@@ -172,10 +180,11 @@ def compute_top_banded_da_receivers(
         .annotate(
             decision_count=Count("decision", distinct=True),
             organization_count=Count("decision__organization", distinct=True),
-            banded_amount_sum=effective_linked_amount_sum(),
-            avg_amount=effective_linked_amount_avg(),
-            max_amount=effective_linked_amount_max(),
-            min_amount=effective_linked_amount_min(),
+            banded_amount_sum=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            ),
         )
         .filter(banded_amount_sum__gt=0)
         .order_by("-decision_count", "-banded_amount_sum", "entity__afm")[offset : offset + limit]
@@ -185,7 +194,11 @@ def compute_top_banded_da_receivers(
         unique_entities=Count("entity", distinct=True),
         unique_organizations=Count("decision__organization", distinct=True),
         total_decisions=Count("decision", distinct=True),
-        total_amount=effective_linked_amount_sum(),
+        total_amount=(
+            relationship_summary_total()
+            if use_amount_summaries("remaining")
+            else effective_linked_amount_sum()
+        ),
     )
     total_count = combined_stats["unique_entities"] or 0
 
@@ -198,9 +211,6 @@ def compute_top_banded_da_receivers(
             "decision_count": r["decision_count"],
             "organization_count": r["organization_count"],
             "banded_amount_sum": str(r["banded_amount_sum"]) if r["banded_amount_sum"] else "0",
-            "avg_amount": str(r["avg_amount"]) if r["avg_amount"] else "0",
-            "max_amount": str(r["max_amount"]) if r["max_amount"] else "0",
-            "min_amount": str(r["min_amount"]) if r["min_amount"] else "0",
         }
         for i, r in enumerate(results)
     ]
@@ -259,10 +269,11 @@ def compute_top_banded_da_givers(
         .annotate(
             decision_count=Count("decision", distinct=True),
             entity_count=Count("entity", distinct=True),
-            banded_amount_sum=effective_linked_amount_sum(),
-            avg_amount=effective_linked_amount_avg(),
-            max_amount=effective_linked_amount_max(),
-            min_amount=effective_linked_amount_min(),
+            banded_amount_sum=(
+                relationship_summary_total()
+                if use_amount_summaries("remaining")
+                else effective_linked_amount_sum()
+            ),
         )
         .filter(banded_amount_sum__gt=0)
         .order_by(
@@ -276,7 +287,11 @@ def compute_top_banded_da_givers(
         unique_organizations=Count("decision__organization", distinct=True),
         unique_entities=Count("entity", distinct=True),
         total_decisions=Count("decision", distinct=True),
-        total_amount=effective_linked_amount_sum(),
+        total_amount=(
+            relationship_summary_total()
+            if use_amount_summaries("remaining")
+            else effective_linked_amount_sum()
+        ),
     )
     total_count = combined_stats["unique_organizations"] or 0
 
@@ -288,9 +303,6 @@ def compute_top_banded_da_givers(
             "decision_count": r["decision_count"],
             "entity_count": r["entity_count"],
             "banded_amount_sum": str(r["banded_amount_sum"]) if r["banded_amount_sum"] else "0",
-            "avg_amount": str(r["avg_amount"]) if r["avg_amount"] else "0",
-            "max_amount": str(r["max_amount"]) if r["max_amount"] else "0",
-            "min_amount": str(r["min_amount"]) if r["min_amount"] else "0",
         }
         for i, r in enumerate(results)
     ]

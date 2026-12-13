@@ -6,14 +6,67 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework import status
 
 pytestmark = [pytest.mark.django_db, pytest.mark.integration]
 
 
+def _raw_text_selects(ctx):
+    # Direct fetches select the column under the table's own alias; the
+    # Exists annotation only references it through an aliased subquery (U0).
+    return [
+        q["sql"]
+        for q in ctx.captured_queries
+        if '"core_documentextraction"."raw_text"' in q["sql"]
+    ]
+
+
 class TestSubscriptionHistoryAPI:
     """Test the all-decisions endpoint for subscriptions."""
+
+    def test_all_decisions_does_not_select_extraction_raw_text(
+        self, authenticated_client, user, notification_subscription
+    ):
+        """The card needs has_document_content, not the extraction's raw_text."""
+        from conftest import (
+            DecisionFactory,
+            DocumentExtractionFactory,
+            NotificationBatchDecisionFactory,
+            NotificationBatchFactory,
+        )
+
+        batch = NotificationBatchFactory(
+            user=user,
+            subscription=notification_subscription,
+            check_window_start=timezone.now() - timedelta(days=1),
+            check_window_end=timezone.now(),
+            match_count=1,
+        )
+        decision = DecisionFactory(
+            ada="NO-RAW-TEXT",
+            organization=notification_subscription.organization,
+        )
+        DocumentExtractionFactory(
+            decision=decision,
+            extraction_status="COMPLETED",
+            raw_text="Extracted body.",
+        )
+        NotificationBatchDecisionFactory(
+            batch=batch, subscription=notification_subscription, decision=decision
+        )
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = authenticated_client.get(
+                f"/api/notifications/subscriptions/"
+                f"{notification_subscription.id}/all-decisions/"
+            )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["results"][0]["decision"]["has_document_content"] is True
+        assert _raw_text_selects(ctx) == []
 
     def test_get_subscription_all_decisions_basic(
         self, authenticated_client, user, notification_subscription

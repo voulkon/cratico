@@ -115,11 +115,10 @@ class DecisionHealthCheck(models.Model):
 
     # Quick problem indicators for filtering
     has_errors = models.BooleanField(
-        default=False, db_index=True, help_text="True if any component has ERROR status"
+        default=False, help_text="True if any component has ERROR status"
     )
     has_warnings = models.BooleanField(
         default=False,
-        db_index=True,
         help_text="True if any component has WARNING status",
     )
 
@@ -130,9 +129,12 @@ class DecisionHealthCheck(models.Model):
         verbose_name = _("Decision Health Check")
         verbose_name_plural = _("Decision Health Checks")
         indexes = [
-            models.Index(fields=["overall_status"]),
             models.Index(fields=["last_checked_at"]),
-            models.Index(fields=["has_errors", "has_warnings"]),
+            models.Index(
+                fields=["last_checked_at"],
+                name="dch_problems_idx",
+                condition=models.Q(has_errors=True) | models.Q(has_warnings=True),
+            ),
             GinIndex(fields=["findings"]),  # For searching in JSON findings
         ]
 

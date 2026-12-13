@@ -41,7 +41,13 @@ _WRITE_RE = re.compile(
     r"(?is)\b(?:INSERT|UPDATE|DELETE|MERGE|ALTER|DROP|CREATE|TRUNCATE)\b"
 )
 
-_ORG_PAGE_RE = re.compile(r"^/entity/organization/([^/]+)/?$")
+_ENTITY_PAGE_RE = re.compile(
+    r"^/entity/(?P<entity_type>organization|unit|signer)/(?P<entity_id>[^/]+)/?$"
+)
+_AFM_PAGE_RE = re.compile(r"^/entity/afm/(?P<afm>[^/]+)/?$")
+_RELATIONSHIP_PAGE_RE = re.compile(
+    r"^/relationship/entity/(?P<afm>[^/]+)/org/(?P<org_uid>[^/]+)/?$"
+)
 _TEMPORAL_RANGE_RE = re.compile(r"^/explore/temporal/([^/]+)/([^/]+)/?$")
 _TEMPORAL_DAY_RE = re.compile(r"^/explore/temporal/([^/]+)/?$")
 _MONTH_PAGE_RE = re.compile(r"^/explore/month/(\d{4})/(\d{1,2})/?$")
@@ -192,18 +198,39 @@ def _filter_params(query: Dict[str, str]) -> Dict[str, str]:
     return params
 
 
-def _temporal_targets(start: str, end: str, query: Dict[str, str]) -> List[str]:
-    common = {"source": "temporal"}
-    list_params = {
-        **common,
+def _resolve_window(query: Dict[str, str]) -> Tuple[str, str]:
+    """Return the page's start/end, falling back to the default year window."""
+    start = query.get("start_date")
+    end = query.get("end_date")
+    if not start or not end:
+        start, end = _default_window()
+    if start > end:
+        start, end = end, start
+    return start, end
+
+
+def _decision_list_params(
+    base: Dict[str, str],
+    query: Dict[str, str],
+    start: str,
+    end: str,
+    default_sort: str = "amount_desc",
+) -> Dict[str, str]:
+    """Build the ``view=decisions`` query the frontend sends for a page."""
+    return {
+        **base,
         "view": "decisions",
-        "sort_by": query.get("sort") or "amount_desc",
+        "sort_by": query.get("sort") or default_sort,
         "start_date": start,
         "end_date": end,
         "page": "1",
         "page_size": "20",
         **_filter_params(query),
     }
+
+
+def _temporal_targets(start: str, end: str, query: Dict[str, str]) -> List[str]:
+    common = {"source": "temporal"}
     return [
         _with_query(
             _UNIFIED_VIEW_PATH,
@@ -214,7 +241,10 @@ def _temporal_targets(start: str, end: str, query: Dict[str, str]) -> List[str]:
                 "end_date": end,
             },
         ),
-        _with_query(_UNIFIED_VIEW_PATH, list_params),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            _decision_list_params(common, query, start, end),
+        ),
         _with_query(
             _TOP_PAIRS_PATH,
             {
@@ -227,14 +257,117 @@ def _temporal_targets(start: str, end: str, query: Dict[str, str]) -> List[str]:
     ]
 
 
+def _entity_targets(
+    entity_type: str, entity_id: str, query: Dict[str, str]
+) -> List[str]:
+    """Requests for an organization, unit or signer page.
+
+    All three share the ``source=entity`` unified view; only the organization
+    page also loads the top-counterparts card.
+    """
+    start, end = _resolve_window(query)
+    common = {
+        "source": "entity",
+        "entity_type": entity_type,
+        "entity_id": entity_id,
+    }
+    targets = [
+        _with_query(_UNIFIED_VIEW_PATH, {**common, "view": "date_range"}),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            {
+                **common,
+                "view": "decision_types",
+                "start_date": start,
+                "end_date": end,
+            },
+        ),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            _decision_list_params(common, query, start, end),
+        ),
+    ]
+    if entity_type == "organization":
+        targets.append(
+            _with_query(
+                f"/api/organizations/{entity_id}{_TOP_COUNTERPARTS_SUFFIX}",
+                {
+                    "start_date": start,
+                    "end_date": end,
+                    "limit": "5",
+                    "offset": "0",
+                },
+            )
+        )
+    return targets
+
+
+def _afm_targets(afm: str, query: Dict[str, str]) -> List[str]:
+    """Requests for the AFM entity page (``/entity/afm/<afm>``)."""
+    start, end = _resolve_window(query)
+    common = {"source": "afm", "afm": afm}
+    return [
+        f"/api/entity/afm/{afm}/",
+        _with_query(_UNIFIED_VIEW_PATH, {**common, "view": "date_range"}),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            {
+                **common,
+                "view": "decision_types",
+                "start_date": start,
+                "end_date": end,
+            },
+        ),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            _decision_list_params(common, query, start, end),
+        ),
+        f"/api/companies/afm/{afm}/",
+    ]
+
+
+def _relationship_targets(
+    afm: str, org_uid: str, query: Dict[str, str]
+) -> List[str]:
+    """Requests for the AFM↔organization page (``/relationship/entity/...``)."""
+    start, end = _resolve_window(query)
+    base = f"/api/relationship/entity/{afm}/org/{org_uid}"
+    return [
+        f"{base}/date-range/",
+        _with_query(
+            f"{base}/decision-types/",
+            {"start_date": start, "end_date": end},
+        ),
+        _with_query(
+            _UNIFIED_VIEW_PATH,
+            _decision_list_params(
+                {"source": "relationship", "afm": afm, "org_uid": org_uid},
+                query,
+                start,
+                end,
+                default_sort="entity_amount_desc",
+            ),
+        ),
+    ]
+
+
 def expand_profile_targets(raw: str) -> List[str]:
     """
     Turn one pasted value into the API paths to profile.
 
-    Accepts an API path (``/api/...``), a full URL, or an organization page URL
-    (``/entity/organization/<uid>?...``).  The page URL expands to the same four
-    requests the frontend makes: date range, decision types, the decision list
-    and top counterparts.
+    Accepts an API path (``/api/...``), a full URL, or a page URL. Page URLs
+    expand to the same requests the frontend makes:
+
+    - ``/entity/organization/<uid>`` → date range, decision types, decisions,
+      top counterparts
+    - ``/entity/unit/<uid>`` and ``/entity/signer/<uid>`` → date range,
+      decision types, decisions
+    - ``/entity/afm/<afm>`` → metadata, date range, decision types, decisions,
+      company info
+    - ``/relationship/entity/<afm>/org/<org_uid>`` → relationship date range,
+      decision types, decisions
+    - ``/explore/temporal/...``, ``/explore/month/...``, ``/explore/week/...``
+      → decision types, decisions, top relationship pairs
     """
     raw = (raw or "").strip()
     if not raw:
@@ -255,78 +388,35 @@ def expand_profile_targets(raw: str) -> List[str]:
     if temporal is not None:
         return _temporal_targets(temporal[0], temporal[1], _flatten_query(query))
 
-    match = _ORG_PAGE_RE.match(path)
-    if not match:
-        raise ValueError(
-            "Paste an API path (/api/...), an organization page URL "
-            "(/entity/organization/<uid>), or a temporal page URL "
-            "(/explore/temporal/..., /explore/month/..., /explore/week/...). "
-            "For other page routes, export a HAR or copy the browser requests "
-            "as cURL."
+    match = _AFM_PAGE_RE.match(path)
+    if match:
+        return _afm_targets(match.group("afm"), _flatten_query(query))
+
+    match = _ENTITY_PAGE_RE.match(path)
+    if match:
+        return _entity_targets(
+            match.group("entity_type"),
+            match.group("entity_id"),
+            _flatten_query(query),
         )
 
-    uid = match.group(1)
-    params = _flatten_query(query)
-    start = params.get("start_date")
-    end = params.get("end_date")
-    if not start or not end:
-        start, end = _default_window()
-    if start > end:
-        start, end = end, start
-
-    common = {
-        "source": "entity",
-        "entity_type": "organization",
-        "entity_id": uid,
-    }
-    targets = [
-        _with_query(_UNIFIED_VIEW_PATH, {**common, "view": "date_range"}),
-        _with_query(
-            _UNIFIED_VIEW_PATH,
-            {
-                **common,
-                "view": "decision_types",
-                "start_date": start,
-                "end_date": end,
-            },
-        ),
-    ]
-
-    list_params = {
-        **common,
-        "view": "decisions",
-        "sort_by": params.get("sort") or "amount_desc",
-        "start_date": start,
-        "end_date": end,
-        "page": "1",
-        "page_size": "20",
-    }
-    if params.get("search"):
-        list_params["q"] = params["search"]
-    if params.get("types"):
-        list_params["decision_types"] = params["types"]
-    if params.get("orgs"):
-        list_params["organization_ids"] = params["orgs"]
-    if params.get("minAmount"):
-        list_params["min_amount"] = params["minAmount"]
-    if params.get("maxAmount"):
-        list_params["max_amount"] = params["maxAmount"]
-    if str(params.get("direct_assignments_only", "")).lower() == "true":
-        list_params["direct_assignments_only"] = "true"
-    targets.append(_with_query(_UNIFIED_VIEW_PATH, list_params))
-
-    targets.append(
-        _with_query(
-            f"/api/organizations/{uid}{_TOP_COUNTERPARTS_SUFFIX}",
-            {
-                "start_date": start,
-                "end_date": end,
-                "limit": "5",
-                "offset": "0",
-            },
+    match = _RELATIONSHIP_PAGE_RE.match(path)
+    if match:
+        return _relationship_targets(
+            match.group("afm"),
+            match.group("org_uid"),
+            _flatten_query(query),
         )
+
+    raise ValueError(
+        "Paste an API path (/api/...), an entity page URL "
+        "(/entity/organization/<uid>, /entity/unit/<uid>, "
+        "/entity/signer/<uid>, /entity/afm/<afm>), a relationship page URL "
+        "(/relationship/entity/<afm>/org/<org_uid>), or a temporal page URL "
+        "(/explore/temporal/..., /explore/month/..., /explore/week/...). "
+        "For other page routes, export a HAR or copy the browser requests "
+        "as cURL."
     )
-    return targets
 
 
 def _api_path_from_url(url: str) -> str | None:

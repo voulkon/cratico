@@ -11,7 +11,11 @@ from typing import Optional
 
 from core.models.decisions import Decision
 from core.models.entities import DecisionAmountField
-from core.services.decision_facets import daf_effective_sum
+from core.services.decision_facets import (
+    daf_effective_sum,
+    linked_relationship_summary_total,
+)
+from core.services.feature_flag_service import use_amount_summaries
 
 from ._helpers import _make_aware_start, _make_aware_end, _validate_dates, parse_date
 
@@ -44,19 +48,32 @@ def compute_explore_statistics(
     decisions_qs = Decision.objects.all()
     filtered_qs = decisions_qs.filter_by_date_range(start_dt, end_dt)
 
-    # Accurate total via DecisionAmountField scoped to filtered decisions.
-    # Uses COALESCE(verified_amount, amount) so corrected amounts take
-    # precedence over the (possibly wrong) raw extracted amounts, and excludes
-    # rows flagged as non-monetary values (AFM/KAE mis-recorded as the amount).
-    accurate_total = (
-        DecisionAmountField.objects.filter(
-            decision__in=filtered_qs,
-            associated_relationship__isnull=False,
-        ).aggregate(
-            total=daf_effective_sum()
-        )["total"]
-        or 0
-    )
+    # Accurate total for the filtered decisions.  With the summary flag on,
+    # the linked-relationship summaries already hold the canonical
+    # COALESCE(verified_amount, amount) total, excluding amountWithKae and
+    # non-monetary (AFM) rows — the same contract as
+    # ``effective_amount_sum_excluding_kae`` without the amount-table join.
+    if use_amount_summaries("remaining"):
+        accurate_total = (
+            filtered_qs.aggregate(total=linked_relationship_summary_total())[
+                "total"
+            ]
+            or 0
+        )
+    else:
+        # Uses COALESCE(verified_amount, amount) so corrected amounts take
+        # precedence over the (possibly wrong) raw extracted amounts, and
+        # excludes rows flagged as non-monetary values (AFM/KAE mis-recorded
+        # as the amount).
+        accurate_total = (
+            DecisionAmountField.objects.filter(
+                decision__in=filtered_qs,
+                associated_relationship__isnull=False,
+            ).aggregate(
+                total=daf_effective_sum()
+            )["total"]
+            or 0
+        )
 
     total_decisions = filtered_qs.count()
 

@@ -26,7 +26,6 @@ class AmountConsistency(BaseModel):
     linked_amounts_total: Decimal
     unlinked_amounts_total: Decimal
     decision_amount_field: Decimal
-    kae_total: Decimal
     discrepancy: Optional[Decimal] = None
     discrepancy_percentage: Optional[float] = None
     is_consistent: bool
