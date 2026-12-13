@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
@@ -337,14 +337,15 @@ const DecisionDetailPage = () => {
   const heroAmount = getHeroAmount(decision);
   const invalidAmountOnly = showInvalidAmountHero(decision);
   const invalidReason = decision.invalid_amount_reason;
-  const selfCounterpartNote = decision.has_self_counterpart ? (
-    <p className="amount-invalid-explanation self-counterpart-note">
-      {t('decisionDetail.selfCounterpartNote', {
-        value: decision.self_counterpart_afm || 'N/A',
-      })}
-    </p>
-  ) : null;
   const recovery = decision.counterpart_recovery;
+  const selfCounterpartNote =
+    decision.has_self_counterpart && recovery?.status !== 'NEEDS_REVIEW' ? (
+      <p className="amount-invalid-explanation self-counterpart-note">
+        {t('decisionDetail.selfCounterpartNote', {
+          value: decision.self_counterpart_afm || 'N/A',
+        })}
+      </p>
+    ) : null;
   const counterpartRecoveryNote = recovery ? (
     recovery.status === 'APPLIED' ? (
       <p className="amount-invalid-explanation counterpart-recovery-note">
@@ -374,9 +375,35 @@ const DecisionDetailPage = () => {
         )}
       </p>
     ) : recovery.status === 'NEEDS_REVIEW' ? (
-      <p className="amount-invalid-explanation counterpart-recovery-note">
-        {t('decisionDetail.counterpartRecoveryReviewNote')}
-      </p>
+      <>
+        <p className="amount-invalid-explanation counterpart-recovery-note">
+          {t('decisionDetail.counterpartRecoveryReviewNote')}
+        </p>
+        {recovery.candidates && recovery.candidates.length > 0 && (
+          <>
+            <p className="counterpart-recovery-candidates-title">
+              {t('decisionDetail.counterpartRecoveryCandidatesTitle')}
+            </p>
+            <ul className="counterpart-recovery-candidates">
+              {recovery.candidates.map((candidate) => (
+                <li key={candidate.afm}>
+                  {candidate.exists_in_db && candidate.name ? (
+                    <Link to={`/entity/afm/${candidate.afm}`}>
+                      {`${candidate.afm} - ${candidate.name}`}
+                    </Link>
+                  ) : (
+                    <span>
+                      {candidate.name
+                        ? `${candidate.afm} - ${candidate.name}`
+                        : candidate.afm}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </>
     ) : null
   ) : null;
   const formattedRecordedAmount = formatAmount(
