@@ -463,3 +463,49 @@ def test_zero_delta_updates_are_skipped():
     assert stored_decision_total(decision) == decision_before
     assert stored_relationship_total(relationship) == relationship_before
     assert_in_sync(decision, relationship)
+
+
+def test_relationship_summary_entity_trigger_is_installed():
+    assert "core_decisionentityrelationship_sync_entity" in user_triggers(
+        "core_decisionentityrelationship"
+    )
+
+
+def test_repoint_relationship_entity_updates_summary_and_aggregates():
+    from conftest import (
+        AFMEntityFactory,
+        DecisionEntityRelationshipFactory,
+        DecisionFactory,
+    )
+
+    decision = DecisionFactory()
+    old_entity = AFMEntityFactory()
+    new_entity = AFMEntityFactory()
+    relationship = DecisionEntityRelationshipFactory(
+        decision=decision, entity=old_entity
+    )
+    create_amount(decision, 215500, relationship=relationship)
+
+    summary = RelationshipAmountSummary.objects.get(
+        relationship_id=relationship.id
+    )
+    assert summary.entity_id == old_entity.id
+
+    from core.models.entities import DecisionEntityRelationship
+
+    DecisionEntityRelationship.objects.filter(pk=relationship.pk).update(
+        entity=new_entity
+    )
+
+    summary.refresh_from_db()
+    assert summary.entity_id == new_entity.id
+    assert summary.total_amount == Decimal("215500")
+    assert_relationship_in_sync(relationship)
+
+    org_id = decision.organization_id
+    assert RelationshipAmountSummary.objects.filter(
+        organization_id=org_id, entity_id=new_entity.id
+    ).exists()
+    assert not RelationshipAmountSummary.objects.filter(
+        organization_id=org_id, entity_id=old_entity.id
+    ).exists()

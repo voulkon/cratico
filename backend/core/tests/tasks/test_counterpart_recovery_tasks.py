@@ -42,13 +42,15 @@ def test_counts_isolates_errors_and_refreshes(monkeypatch):
     broken = DecisionFactory(ada="BROKEN")
 
     # A real relationship makes the task collect an affected entity id.
-    DecisionEntityRelationshipFactory(decision=recovered)
+    relationship = DecisionEntityRelationshipFactory(decision=recovered)
+    original_entity_id = relationship.entity_id
+    chosen_entity_id = original_entity_id + 1
 
     class FakeService:
         def get_candidates(self, **kwargs):
             return [recovered, review, broken]
 
-        def recover_decision(self, decision):
+        def recover_decision(self, decision, **kwargs):
             if decision.id == broken.id:
                 raise RuntimeError("boom")
             if decision.id == recovered.id:
@@ -56,6 +58,10 @@ def test_counts_isolates_errors_and_refreshes(monkeypatch):
                     "status": "recovered",
                     "method": "AI_TEXT",
                     "chosen_afm": "899972873",
+                    "entity_ids": {
+                        "original": original_entity_id,
+                        "chosen": chosen_entity_id,
+                    },
                 }
             return {"status": "needs_review"}
 
@@ -92,6 +98,8 @@ def test_counts_isolates_errors_and_refreshes(monkeypatch):
     assert result["ai_calls"] == 1
 
     assert recomputed  # affected entity ids were refreshed
+    assert original_entity_id in recomputed
+    assert chosen_entity_id in recomputed
     assert "top_" in invalidated
     assert "browse" in invalidated
 
@@ -108,7 +116,7 @@ def test_hourly_only_invalidates_browse(monkeypatch):
         def get_candidates(self, **kwargs):
             return [decision]
 
-        def recover_decision(self, decision):
+        def recover_decision(self, decision, **kwargs):
             return {"status": "recovered", "method": "REGEX_OCR"}
 
     monkeypatch.setattr(
@@ -138,3 +146,245 @@ def test_hourly_only_invalidates_browse(monkeypatch):
     # Hourly re-warms only today; dropping weekly/monthly/yearly analytics
     # keys would leave them cold until the nightly run.
     assert invalidated == ["browse"]
+
+
+def test_tail_defaults_to_no_ocr_and_uses_import_window(monkeypatch):
+    from core.tasks import tasks_post_import
+
+    monkeypatch.setattr("django.db.close_old_connections", lambda: None)
+    monkeypatch.delenv("COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", raising=False)
+
+    decision = DecisionFactory(ada="TAIL-DEFAULT")
+    captured = {}
+
+    class FakeService:
+        def get_candidates(self, **kwargs):
+            captured["get_candidates"] = kwargs
+            return [decision]
+
+        def recover_decision(self, decision, **kwargs):
+            captured["recover_decision"] = kwargs
+            return {"status": "needs_review"}
+
+    monkeypatch.setattr(
+        "core.services.counterpart_recovery_service.CounterpartRecoveryService",
+        FakeService,
+    )
+
+    with patch(
+        "core.tasks.tasks_post_import.feature_flags.is_enabled",
+        side_effect=_enable_recovery,
+    ):
+        tasks_post_import.recover_self_counterparts(
+            reference_date_str="2026-11-08"
+        )
+
+    assert "ada" not in captured["get_candidates"]
+    assert "imported_since" in captured["get_candidates"]
+    assert "imported_until" in captured["get_candidates"]
+    assert captured["recover_decision"] == {"allow_ocr": False}
+
+
+def test_tail_env_gate_enables_ocr(monkeypatch):
+    from core.tasks import tasks_post_import
+
+    monkeypatch.setattr("django.db.close_old_connections", lambda: None)
+    monkeypatch.setenv("COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", "true")
+
+    decision = DecisionFactory(ada="TAIL-OCR")
+    captured = {}
+
+    class FakeService:
+        def get_candidates(self, **kwargs):
+            return [decision]
+
+        def recover_decision(self, decision, **kwargs):
+            captured["recover_decision"] = kwargs
+            return {"status": "no_usable_text"}
+
+    monkeypatch.setattr(
+        "core.services.counterpart_recovery_service.CounterpartRecoveryService",
+        FakeService,
+    )
+
+    with patch(
+        "core.tasks.tasks_post_import.feature_flags.is_enabled",
+        side_effect=_enable_recovery,
+    ):
+        tasks_post_import.recover_self_counterparts(
+            reference_date_str="2026-11-08"
+        )
+
+    assert captured["recover_decision"] == {"allow_ocr": True}
+
+
+def test_ada_restricts_candidates_to_one_decision(monkeypatch):
+    from core.tasks import tasks_post_import
+
+    monkeypatch.setattr("django.db.close_old_connections", lambda: None)
+
+    decision = DecisionFactory(ada="TAIL-ADA")
+    captured = {}
+
+    class FakeService:
+        def get_candidates(self, **kwargs):
+            captured["get_candidates"] = kwargs
+            return [decision]
+
+        def recover_decision(self, decision, **kwargs):
+            return {"status": "needs_review"}
+
+    monkeypatch.setattr(
+        "core.services.counterpart_recovery_service.CounterpartRecoveryService",
+        FakeService,
+    )
+
+    with patch(
+        "core.tasks.tasks_post_import.feature_flags.is_enabled",
+        side_effect=_enable_recovery,
+    ):
+        tasks_post_import.recover_self_counterparts(
+            reference_date_str="2026-11-08",
+            imported_since_str="2026-11-08T00:00:00",
+            imported_until_str="2026-11-09T00:00:00",
+            ada=decision.ada,
+        )
+
+    assert captured["get_candidates"] == {"ada": decision.ada, "limit": 1}
+
+
+# ---------------------------------------------------------------------------
+# Late-OCR re-trigger
+# ---------------------------------------------------------------------------
+
+
+def _self_counterpart_decision(ada="LATE-OCR"):
+    from conftest import (
+        AFMEntityFactory,
+        DecisionEntityRelationshipFactory,
+        DecisionFactory,
+        OrganizationFactory,
+    )
+
+    organization = OrganizationFactory(vat_number="090064864")
+    decision = DecisionFactory(ada=ada, organization=organization)
+    DecisionEntityRelationshipFactory(
+        decision=decision,
+        entity=AFMEntityFactory(afm="090064864"),
+    )
+    return decision
+
+
+def _capture_recovery_delay(monkeypatch):
+    from core.tasks import tasks_post_import
+
+    captured = []
+
+    class FakeTask:
+        def delay(self, **kwargs):
+            captured.append(kwargs)
+
+    monkeypatch.setattr(
+        tasks_post_import, "recover_self_counterparts", FakeTask()
+    )
+    return captured
+
+
+def test_trigger_recovery_enqueues_once_for_self_counterpart(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from core.tasks import tasks_decision_ai
+
+    decision = _self_counterpart_decision()
+    captured = _capture_recovery_delay(monkeypatch)
+
+    with patch(
+        "core.services.feature_flag_service.feature_flags.is_enabled",
+        return_value=True,
+    ), django_capture_on_commit_callbacks(execute=True):
+        tasks_decision_ai._trigger_counterpart_recovery(decision)
+
+    assert captured == [{"ada": decision.ada}]
+
+
+def test_trigger_recovery_skips_non_self_counterpart(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from conftest import (
+        AFMEntityFactory,
+        DecisionEntityRelationshipFactory,
+        DecisionFactory,
+        OrganizationFactory,
+    )
+    from core.tasks import tasks_decision_ai
+
+    organization = OrganizationFactory(vat_number="090064864")
+    decision = DecisionFactory(ada="LATE-NONSELF", organization=organization)
+    DecisionEntityRelationshipFactory(
+        decision=decision,
+        entity=AFMEntityFactory(afm="998701519"),
+    )
+    captured = _capture_recovery_delay(monkeypatch)
+
+    with patch(
+        "core.services.feature_flag_service.feature_flags.is_enabled",
+        return_value=True,
+    ), django_capture_on_commit_callbacks(execute=True):
+        tasks_decision_ai._trigger_counterpart_recovery(decision)
+
+    assert captured == []
+
+
+def test_trigger_recovery_skips_when_flag_off(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from core.tasks import tasks_decision_ai
+
+    decision = _self_counterpart_decision(ada="LATE-FLAG-OFF")
+    captured = _capture_recovery_delay(monkeypatch)
+
+    with patch(
+        "core.services.feature_flag_service.feature_flags.is_enabled",
+        return_value=False,
+    ), django_capture_on_commit_callbacks(execute=True):
+        tasks_decision_ai._trigger_counterpart_recovery(decision)
+
+    assert captured == []
+
+
+def test_extract_decision_text_triggers_only_when_requested(
+    monkeypatch, django_capture_on_commit_callbacks
+):
+    from conftest import DocumentExtractionFactory
+    from core.tasks import tasks_decision_ai
+
+    decision = _self_counterpart_decision(ada="LATE-EXTRACT")
+    DocumentExtractionFactory(
+        decision=decision,
+        extraction_status="COMPLETED",
+        raw_text="x" * 200,
+        character_count=200,
+        page_count=1,
+    )
+
+    captured = _capture_recovery_delay(monkeypatch)
+    with patch(
+        "core.services.feature_flag_service.feature_flags.is_enabled",
+        return_value=True,
+    ), django_capture_on_commit_callbacks(execute=True):
+        # The recovery service's own OCR passes the default False.
+        default_result = tasks_decision_ai.extract_decision_text(decision.id)
+
+    assert default_result["status"] == "already_extracted"
+    assert captured == []
+
+    with patch(
+        "core.services.feature_flag_service.feature_flags.is_enabled",
+        return_value=True,
+    ), django_capture_on_commit_callbacks(execute=True):
+        triggered_result = tasks_decision_ai.extract_decision_text(
+            decision.id, trigger_recovery=True
+        )
+
+    assert triggered_result["status"] == "already_extracted"
+    assert captured == [{"ada": decision.ada}]
