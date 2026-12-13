@@ -370,10 +370,11 @@ class FeatureFlagService:
         },
         "COUNTERPART_RECOVERY_APPLY_ENABLED": {
             "name": "Counterpart Recovery — Apply",
-            "description": "Allow high-confidence recovered counterparts to "
-            "rewrite the live relationship row (with a full pre-change snapshot "
-            "in CounterpartRecoveryAttempt). Off = write NEEDS_REVIEW attempts "
-            "only and change nothing.",
+            "description": "Apply high-confidence single-candidate repairs by "
+            "rewriting the live relationship row (with a full pre-change "
+            "snapshot in CounterpartRecoveryAttempt). Ambiguous cases stay "
+            "NEEDS_REVIEW. Off = write NEEDS_REVIEW attempts only and change "
+            "nothing.",
             "default": False,
             "env_var": "COUNTERPART_RECOVERY_APPLY_ENABLED",
             "category": "data_quality",
