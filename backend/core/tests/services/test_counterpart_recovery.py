@@ -138,10 +138,7 @@ class TestCounterpartRecovery:
         assert amount.amount == Decimal("30000.00")
 
         # No duplicate relationship row.
-        assert (
-            DecisionEntityRelationship.objects.filter(decision=decision).count()
-            == 1
-        )
+        assert DecisionEntityRelationship.objects.filter(decision=decision).count() == 1
 
         attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
         assert attempt.status == RecoveryStatus.APPLIED
@@ -177,10 +174,7 @@ class TestCounterpartRecovery:
             decision, force=True, apply=True, allow_ai=False
         )
         assert second["status"] == "already_recovered"
-        assert (
-            DecisionEntityRelationship.objects.filter(decision=decision).count()
-            == 1
-        )
+        assert DecisionEntityRelationship.objects.filter(decision=decision).count() == 1
 
     def test_reimport_does_not_recreate_self_relationship(self):
         decision, _, _, _ = _seed_decision()
@@ -231,9 +225,7 @@ class TestCounterpartRecovery:
         assert result["status"] == "recovered"
         amount.refresh_from_db()
         assert amount.associated_relationship_id == existing.id
-        assert not DecisionEntityRelationship.objects.filter(
-            pk=self_rel.pk
-        ).exists()
+        assert not DecisionEntityRelationship.objects.filter(pk=self_rel.pk).exists()
         existing.refresh_from_db()
         assert existing.is_inferred is True
 
@@ -247,9 +239,7 @@ class TestCounterpartRecovery:
         No DB history, no AI key — the uniqueness signal must be enough to
         clear the auto-apply threshold.
         """
-        decision, relationship, _, extraction = _seed_decision(
-            with_target_entity=False
-        )
+        decision, relationship, _, extraction = _seed_decision(with_target_entity=False)
         extraction.raw_text = (
             "Η υπηρεσία ανατέθηκε στην εταιρεία με την επωνυμία "
             "«EKVASIS Μ.Ι.Κ.Ε.», με ΑΦΜ: 899972873 και έδρα την Αττική. "
@@ -292,9 +282,7 @@ class TestCounterpartRecovery:
         assert second["status"] == "skipped"
         assert second["reason"] == "same_inputs"
         assert (
-            CounterpartRecoveryAttempt.objects.filter(
-                decision=decision
-            ).count()
+            CounterpartRecoveryAttempt.objects.filter(decision=decision).count()
             == attempts_after_first
         )
 
@@ -305,9 +293,7 @@ class TestCounterpartRecovery:
         assert third["status"] == "needs_review"
 
     def test_changed_text_or_provider_retries(self):
-        decision, relationship, _, extraction = _seed_decision(
-            with_target_entity=False
-        )
+        decision, relationship, _, extraction = _seed_decision(with_target_entity=False)
         extraction.raw_text = (
             "ΑΦΜ 899972873 και ΑΦΜ 167375970 εμφανίζονται στο έγγραφο. "
             "Η αξία της ανάθεσης είναι 30.000,00 ευρώ."
@@ -339,9 +325,7 @@ class TestCounterpartRecovery:
             "Η αξία της ανάθεσης είναι 30.000,00 ευρώ."
         )
         extraction.save(update_fields=["raw_text"])
-        AFMEntityFactory(
-            afm=REAL_AFM, name="ΠΡΑΓΜΑΤΙΚΟΣ ΑΝΑΔΟΧΟΣ", total_appearances=3
-        )
+        AFMEntityFactory(afm=REAL_AFM, name="ΠΡΑΓΜΑΤΙΚΟΣ ΑΝΑΔΟΧΟΣ", total_appearances=3)
         third = service.recover_decision(
             decision, force=False, apply=True, allow_ai=False
         )
@@ -444,14 +428,16 @@ class TestCounterpartRecovery:
         relationship.refresh_from_db()
         assert relationship.entity.afm == SELF_AFM
         assert relationship.is_inferred is False
-        assert CounterpartRecoveryAttempt.objects.get(
-            decision=decision
-        ).status == RecoveryStatus.NEEDS_REVIEW
+        assert (
+            CounterpartRecoveryAttempt.objects.get(decision=decision).status
+            == RecoveryStatus.NEEDS_REVIEW
+        )
 
 
 # ----------------------------------------------------------------------
 # Candidate-selection scan
 # ----------------------------------------------------------------------
+
 
 def _seed_relationship(decision, afm, *, role="person", parent="person[0]"):
     entity = AFMEntityFactory(afm=afm)
@@ -515,17 +501,15 @@ class TestCandidateSelection:
             lambda *args, **kwargs: None,
         )
 
-        assert CounterpartRecoveryService().get_candidates(
-            limit=0, max_scan_rows=1
-        ) == []
+        assert (
+            CounterpartRecoveryService().get_candidates(limit=0, max_scan_rows=1) == []
+        )
 
     def test_since_decision_id_resumes_strictly_after_cursor(self):
         first = _seed_self_decision()
         second = _seed_self_decision()
 
-        result = CounterpartRecoveryService().get_candidates(
-            since_decision_id=first.id
-        )
+        result = CounterpartRecoveryService().get_candidates(since_decision_id=first.id)
 
         assert [d.id for d in result] == [second.id]
 
@@ -533,9 +517,7 @@ class TestCandidateSelection:
         wanted = _seed_self_decision(org_uid="ORG-WANTED")
         _seed_self_decision(org_uid="ORG-OTHER")
 
-        result = CounterpartRecoveryService().get_candidates(
-            org_uid="ORG-WANTED"
-        )
+        result = CounterpartRecoveryService().get_candidates(org_uid="ORG-WANTED")
 
         assert [d.id for d in result] == [wanted.id]
 
@@ -547,10 +529,28 @@ class TestCandidateSelection:
         assert service.get_candidates(ada=self_decision.ada)[0].id == self_decision.id
         assert service.get_candidates(ada=decoy.ada) == []
 
+    def test_ada_path_is_case_tolerant_and_avoids_iexact(self):
+        self_decision = _seed_self_decision()
+        service = CounterpartRecoveryService()
+
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as queries:
+            result = service.get_candidates(ada=self_decision.ada.lower())
+
+        assert [d.id for d in result] == [self_decision.id]
+        assert all(
+            "UPPER(" not in query["sql"].upper()
+            for query in queries.captured_queries
+            if '"core_decision"' in query["sql"]
+        )
+
 
 # ----------------------------------------------------------------------
 # Entity provenance
 # ----------------------------------------------------------------------
+
 
 class TestEntityProvenance:
     def test_created_entity_records_recovery_provenance(self):
@@ -591,6 +591,7 @@ class TestEntityProvenance:
 # ----------------------------------------------------------------------
 # Enrichment through the Redis queue
 # ----------------------------------------------------------------------
+
 
 def _set_fetch_flag(monkeypatch, enabled):
     original = feature_flags.is_enabled
@@ -660,9 +661,7 @@ class TestEnrichmentQueue:
             "core.services.afm_fetch_queue_service.AFMFetchQueueService",
             return_value=fake_queue,
         ):
-            self._recover_with_capture(
-                decision, django_capture_on_commit_callbacks
-            )
+            self._recover_with_capture(decision, django_capture_on_commit_callbacks)
 
         fake_queue.add_single_afm.assert_not_called()
 
@@ -715,6 +714,7 @@ class TestEnrichmentQueue:
 # ----------------------------------------------------------------------
 # Dry-run and span reuse
 # ----------------------------------------------------------------------
+
 
 def _add_afm_run(extraction, afm=REAL_AFM):
     run = TextProcessRun.objects.create(
@@ -822,9 +822,7 @@ class TestDryRunAndSpanReuse:
             decision, force=True, apply=True, allow_ai=False
         )
         assert (
-            TextProcessRun.objects.filter(
-                extraction=extraction, process="afm"
-            ).count()
+            TextProcessRun.objects.filter(extraction=extraction, process="afm").count()
             == 1
         )
 
@@ -833,14 +831,13 @@ class TestDryRunAndSpanReuse:
 # OCR admission
 # ----------------------------------------------------------------------
 
+
 class TestOcrAdmission:
     def test_ocr_busy_returns_before_attempt(self, monkeypatch):
         decision, _relationship, _amount, extraction = _seed_decision()
         extraction.raw_text = ""
         extraction.preprocessing_metadata = {"ocr_skipped": "busy"}
-        extraction.save(
-            update_fields=["raw_text", "preprocessing_metadata"]
-        )
+        extraction.save(update_fields=["raw_text", "preprocessing_metadata"])
         monkeypatch.setattr(
             "core.tasks.tasks_decision_ai.extract_decision_text",
             lambda *args, **kwargs: None,
@@ -852,15 +849,13 @@ class TestOcrAdmission:
 
         assert result["status"] == "ocr_busy"
         assert result["reason"] == "ocr_admission_busy"
-        assert (
-            CounterpartRecoveryAttempt.objects.filter(decision=decision).count()
-            == 0
-        )
+        assert CounterpartRecoveryAttempt.objects.filter(decision=decision).count() == 0
 
 
 # ----------------------------------------------------------------------
 # Production shape: org 090064864, amount 215.500,00, role person
 # ----------------------------------------------------------------------
+
 
 class TestProductionShape:
     def test_production_shape(self):
