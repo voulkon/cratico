@@ -462,7 +462,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
               <div
                 className="bookmark-title editable"
                 onClick={(e) => startTitleEdit(bookmark, e)}
-                title={t('library.clickToRename')}
+                title={`${bookmark.title} — ${t('library.clickToRename')}`}
               >
                 {bookmark.title}
               </div>

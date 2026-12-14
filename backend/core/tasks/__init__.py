@@ -25,7 +25,11 @@ from .tasks_data_migration import (
     recompute_publish_date_fields_task,
 )
 from .tasks_db_vacuum import vacuum_multiple_tables_task, vacuum_table_task
-from .tasks_decision_ai import extract_decision_text, process_decision_ai, consume_decision_queue
+from .tasks_decision_ai import (
+    extract_decision_text,
+    process_decision_ai,
+    consume_decision_queue,
+)
 from .tasks_decisions import (
     collect_results,
     daily_decisions_sync_task,
@@ -98,7 +102,7 @@ from .tasks_post_import import (
     trigger_check_all_subscriptions,
     verify_high_value_amounts,
     recover_self_counterparts,
-    )
+)
 from .tasks_request_profiler import profile_request_task
 from .tasks_periodic_validation import periodic_validation_task
 from .tasks_browse import (
@@ -110,4 +114,11 @@ from .tasks_search_management import (
     backfill_search_vectors_task,
     cleanup_search_vectors_task,
     manage_postgres_search_task,
+)
+from .tasks_counterpart_recovery import (
+    dispatch_counterpart_recovery_job,
+    recover_counterpart_decision,
+    recover_counterpart_decision_no_ocr,
+    run_counterpart_recovery_job,
+    sweep_counterpart_recovery_jobs,
 )
