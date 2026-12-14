@@ -12,6 +12,8 @@ import pytest
 from conftest import DecisionEntityRelationshipFactory, DecisionFactory
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 pytestmark = pytest.mark.django_db
 
@@ -73,9 +75,36 @@ def test_unknown_ada_raises(monkeypatch):
     )
 
     with pytest.raises(CommandError):
+        call_command("recover_counterparts", "--ada", "DOES-NOT-EXIST", "--dry-run")
+
+
+def test_ada_lookup_is_case_tolerant_and_uses_index(monkeypatch):
+    decision = DecisionFactory(ada="6ΧΩΜ469ΗΣΥ-ΒΗ4")
+    _FakeService.calls = []
+    monkeypatch.setattr(
+        "core.management.commands.recover_counterparts.CounterpartRecoveryService",
+        _FakeService,
+    )
+
+    with CaptureQueriesContext(connection) as queries:
         call_command(
-            "recover_counterparts", "--ada", "DOES-NOT-EXIST", "--dry-run"
+            "recover_counterparts",
+            "--ada",
+            decision.ada.lower(),
+            "--dry-run",
+            "--no-ocr",
+            "--no-ai",
+            stdout=StringIO(),
         )
+
+    decision_sql = [
+        query["sql"]
+        for query in queries.captured_queries
+        if '"core_decision"' in query["sql"] and '"core_organization"' in query["sql"]
+    ]
+    assert decision_sql
+    assert all("UPPER(" not in sql.upper() for sql in decision_sql)
+    assert _FakeService.calls[0][0] == decision.ada
 
 
 def test_calls_maintenance_helper_with_affected_entities(monkeypatch):
@@ -90,9 +119,7 @@ def test_calls_maintenance_helper_with_affected_entities(monkeypatch):
     captured = []
     monkeypatch.setattr(
         "core.tasks.tasks_post_import.run_counterpart_recovery_maintenance",
-        lambda entity_ids, **kwargs: captured.append(
-            (set(entity_ids), kwargs)
-        ),
+        lambda entity_ids, **kwargs: captured.append((set(entity_ids), kwargs)),
     )
 
     out = StringIO()

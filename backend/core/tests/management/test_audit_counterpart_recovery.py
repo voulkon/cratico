@@ -429,7 +429,7 @@ def test_score_sample_runs_real_dry_run_only_n_times(tmp_path, monkeypatch):
     monkeypatch.setattr(CounterpartRecoveryService, "recover_decision", spy)
 
     before = _writes_snapshot()
-    _run(tmp_path / "score.json", "--limit", "0", "--score-sample", "2")
+    payload = _run(tmp_path / "score.json", "--limit", "0", "--score-sample", "2")
     after = _writes_snapshot()
 
     assert len(calls) == 2
@@ -438,6 +438,13 @@ def test_score_sample_runs_real_dry_run_only_n_times(tmp_path, monkeypatch):
         assert kwargs["allow_ocr"] is False
         assert kwargs["force"] is True
     assert before == after
+
+    sample = payload["score_sample"]
+    assert sample["evaluated"] == 2
+    assert sum(sample["statuses"].values()) == 2
+    assert sample["wall_seconds"] is not None
+    scored_rows = [row for row in payload["decisions"] if row["status"] is not None]
+    assert len(scored_rows) == 2
 
 
 def test_extract_decision_text_is_never_called(tmp_path, monkeypatch):
