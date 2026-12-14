@@ -671,6 +671,136 @@ def test_counters_match_results_and_finalizer_runs_maintenance_once(
     maintenance.assert_called_once()
 
 
+def test_sweeper_requeues_pending_job_without_results(enqueued):
+    org = _org("ORG-SWEEP-PENDING")
+    job = _job(org, status=RecoveryJobStatus.PENDING)
+
+    result = tasks.sweep_counterpart_recovery_jobs()
+
+    assert result == {"status": "ok", "jobs": 1}
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.PENDING
+    assert len(enqueued) == 1
+    assert enqueued[0].task.endswith(".run_counterpart_recovery_job")
+    assert enqueued[0].args == (str(job.job_id),)
+
+
+def test_chained_window_job_creates_next_window_and_skips_global_cache_invalidation(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    org = _org("ORG-CHAIN-WINDOW")
+    top = timezone.now().replace(microsecond=0)
+    window_start = top - timedelta(days=1)
+    floor = top - timedelta(days=3)
+    decision, _ = _decision(org, "CHAIN-WINDOW")
+    job = _job(
+        org,
+        imported_since=window_start,
+        imported_until=top,
+        chain_floor=floor,
+        chain_window_days=1,
+        total_candidates=1,
+    )
+    _result(
+        job,
+        decision,
+        status=RecoveryJobResultStatus.RECOVERED,
+        original_entity_id=11,
+        chosen_entity_id=22,
+    )
+    maintenance = MagicMock()
+    monkeypatch.setattr(
+        "core.tasks.tasks_post_import.run_counterpart_recovery_maintenance",
+        maintenance,
+    )
+    cache.set(JOB_LOCK_KEY, str(job.job_id), 86400)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["status"] == "completed"
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.COMPLETED
+    nxt = CounterpartRecoveryJob.objects.exclude(pk=job.pk).get()
+    assert nxt.status == RecoveryJobStatus.PENDING
+    assert nxt.parent_job_id is None
+    assert nxt.imported_since == window_start - timedelta(days=1)
+    assert nxt.imported_until == window_start
+    assert nxt.chain_floor == floor
+    assert nxt.chain_window_days == 1
+    assert nxt.chain_ocr is False
+    assert cache.get(JOB_LOCK_KEY) == str(nxt.job_id)
+    assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
+    assert enqueued[-1].args == (str(nxt.job_id),)
+    maintenance.assert_called_once()
+    assert maintenance.call_args.kwargs.get("tail_kind") == "hourly"
+
+
+def test_chained_no_ocr_job_creates_ocr_followup_then_advances_window(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    org = _org("ORG-CHAIN-OCR")
+    top = timezone.now().replace(microsecond=0)
+    window_start = top - timedelta(days=1)
+    floor = top - timedelta(days=3)
+    decision, _ = _decision(org, "CHAIN-OCR")
+    job = _job(
+        org,
+        allow_ocr=False,
+        imported_since=window_start,
+        imported_until=top,
+        chain_floor=floor,
+        chain_window_days=1,
+        chain_ocr=True,
+        total_candidates=1,
+        needs_ocr=1,
+    )
+    _result(
+        job,
+        decision,
+        status=RecoveryJobResultStatus.NEEDS_OCR,
+        needs_ocr=True,
+    )
+    monkeypatch.setattr(
+        "core.tasks.tasks_post_import.run_counterpart_recovery_maintenance",
+        MagicMock(),
+    )
+    cache.set(JOB_LOCK_KEY, str(job.job_id), 86400)
+
+    _dispatch(job, django_capture_on_commit_callbacks)
+
+    child = CounterpartRecoveryJob.objects.exclude(pk=job.pk).get()
+    assert child.parent_job_id == job.id
+    assert child.allow_ocr is True
+    assert child.mode == RecoveryJobMode.APPLY
+    assert child.cooldown_seconds == 30
+    assert child.max_inflight == 1
+    assert child.imported_since == window_start
+    assert child.imported_until == top
+    assert child.chain_window_days == 1
+    assert child.chain_floor == floor
+    assert child.chain_ocr is True
+    assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
+    assert enqueued[-1].args == (str(child.job_id),)
+
+    enqueued.clear()
+    _dispatch(child, django_capture_on_commit_callbacks)
+    child.refresh_from_db()
+    assert child.status == RecoveryJobStatus.COMPLETED
+    nxt = (
+        CounterpartRecoveryJob.objects.exclude(pk__in=[job.pk, child.pk])
+        .order_by("-id")
+        .first()
+    )
+    assert nxt is not None
+    assert nxt.parent_job_id is None
+    assert nxt.allow_ocr is False
+    assert nxt.imported_until == window_start
+    assert nxt.imported_since == window_start - timedelta(days=1)
+    assert nxt.chain_ocr is True
+    assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
+    assert enqueued[-1].args == (str(nxt.job_id),)
+
+
 # ----------------------------------------------------------------------
 # Priority ordering + multi-org + from-job
 # ----------------------------------------------------------------------
@@ -931,6 +1061,40 @@ def test_command_scope_guard_and_apply_flag(monkeypatch):
             "--ocr",
             stdout=StringIO(),
         )
+
+
+def test_command_window_chain_sets_window_and_chain_fields(monkeypatch):
+    org = _org("ORG-CMD-CHAIN", vat="090064864")
+    calls = []
+    monkeypatch.setattr(
+        "core.management.commands.run_counterpart_recovery_job.run_counterpart_recovery_job",
+        SimpleNamespace(delay=_fake_delay(calls)),
+    )
+    out = StringIO()
+    call_command(
+        "run_counterpart_recovery_job",
+        "--mode",
+        "apply",
+        "--no-ocr",
+        "--org-uid",
+        org.uid,
+        "--imported-since",
+        "2026-12-01T00:00:00Z",
+        "--imported-until",
+        "2026-12-14T00:00:00Z",
+        "--window-days",
+        "1",
+        "--chain-ocr",
+        "--force",
+        stdout=out,
+    )
+    job = CounterpartRecoveryJob.objects.get()
+    assert job.imported_since.isoformat() == "2026-12-13T00:00:00+00:00"
+    assert job.imported_until.isoformat() == "2026-12-14T00:00:00+00:00"
+    assert job.chain_floor.isoformat() == "2026-12-01T00:00:00+00:00"
+    assert job.chain_window_days == 1
+    assert job.chain_ocr is True
+    assert calls == [str(job.job_id)]
 
 
 def test_command_from_job_requires_ocr(monkeypatch):
