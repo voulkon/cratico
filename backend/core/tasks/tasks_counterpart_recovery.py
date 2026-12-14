@@ -49,6 +49,8 @@ from core.models.counterpart_recovery_job import (
 JOB_LOCK_KEY = "counterpart_recovery_job_lock"
 IMPORT_PAUSE_RETRY_SECONDS_FALLBACK = 300
 INFLIGHT_TIMEOUT_FALLBACK_SECONDS = 1800
+OCR_FOLLOWUP_COOLDOWN_SECONDS = 30
+SNAPSHOT_LOCK_TIMEOUT_SECONDS = 3600
 
 OCR_RETRY_BACKOFF = (900, 3600, 21600)
 EXTRACTION_RETRY_BACKOFF = (300, 1800, 7200)
@@ -139,6 +141,10 @@ def _enqueue_dispatch(job_id, countdown: int = 0) -> None:
     _enqueue_task(dispatch_counterpart_recovery_job, str(job_id), countdown=countdown)
 
 
+def _snapshot_lock_key(job_id) -> str:
+    return f"{JOB_LOCK_KEY}:snapshot:{job_id}"
+
+
 # ----------------------------------------------------------------------
 # Job start / candidate resolution
 # ----------------------------------------------------------------------
@@ -199,52 +205,70 @@ def _run_job(job_id, task_id=None):
         _enqueue_dispatch(job.job_id)
         return {"status": "ok", "job_id": str(job.job_id), "resolved": "existing"}
 
-    try:
-        if job.parent_job_id:
-            rows = _candidates_from_parent(job)
-        else:
-            org_uids = job.effective_org_uids()
-            candidates = resolve_priority_candidates(
-                imported_since=job.imported_since,
-                imported_until=job.imported_until,
-                org_uids=org_uids or None,
-                since_id=job.last_decision_id,
-                order_by=job.order_by,
-                limit=job.limit,
-            )
-            rows = [
-                (item.decision_id, item.priority_value, item.priority_date)
-                for item in candidates
-            ]
+    snapshot_lock_key = _snapshot_lock_key(job_id)
+    snapshot_token = task_id or str(job.job_id)
+    if not cache.add(
+        snapshot_lock_key,
+        snapshot_token,
+        SNAPSHOT_LOCK_TIMEOUT_SECONDS,
+    ):
+        return {"status": "skipped", "reason": "snapshot_in_progress"}
 
-        total = _bulk_create_results(job, rows)
-        with transaction.atomic():
-            locked = CounterpartRecoveryJob.objects.select_for_update().get(pk=job.pk)
-            locked.total_candidates = total
-            locked.status = RecoveryJobStatus.RUNNING
-            locked.started_at = locked.started_at or timezone.now()
-            if task_id:
-                locked.celery_task_id = task_id
-            locked.save(
-                update_fields=[
-                    "total_candidates",
-                    "status",
-                    "started_at",
-                    "celery_task_id",
-                    "updated_at",
+    try:
+        try:
+            if job.parent_job_id:
+                rows = _candidates_from_parent(job)
+            else:
+                org_uids = job.effective_org_uids()
+                candidates = resolve_priority_candidates(
+                    imported_since=job.imported_since,
+                    imported_until=job.imported_until,
+                    org_uids=org_uids or None,
+                    since_id=job.last_decision_id,
+                    order_by=job.order_by,
+                    limit=job.limit,
+                )
+                rows = [
+                    (item.decision_id, item.priority_value, item.priority_date)
+                    for item in candidates
                 ]
-            )
-        _enqueue_dispatch(job.job_id)
-        return {
-            "status": "ok",
-            "job_id": str(job.job_id),
-            "total_candidates": total,
-        }
-    except Exception as exc:  # noqa: BLE001 - surface on the job row
-        logger.exception(f"CounterpartRecoveryJob {job_id} failed to start")
-        job.mark_failed(str(exc))
-        release_job_lock(job.job_id)
-        raise
+
+            total = _bulk_create_results(job, rows)
+            with transaction.atomic():
+                locked = CounterpartRecoveryJob.objects.select_for_update().get(
+                    pk=job.pk
+                )
+                locked.total_candidates = total
+                locked.status = RecoveryJobStatus.RUNNING
+                locked.started_at = locked.started_at or timezone.now()
+                if task_id:
+                    locked.celery_task_id = task_id
+                locked.save(
+                    update_fields=[
+                        "total_candidates",
+                        "status",
+                        "started_at",
+                        "celery_task_id",
+                        "updated_at",
+                    ]
+                )
+            _enqueue_dispatch(job.job_id)
+            return {
+                "status": "ok",
+                "job_id": str(job.job_id),
+                "total_candidates": total,
+            }
+        except Exception as exc:  # noqa: BLE001 - surface on the job row
+            logger.exception(f"CounterpartRecoveryJob {job_id} failed to start")
+            job.mark_failed(str(exc))
+            release_job_lock(job.job_id)
+            raise
+    finally:
+        try:
+            if cache.get(snapshot_lock_key) == snapshot_token:
+                cache.delete(snapshot_lock_key)
+        except Exception:
+            logger.warning("Counterpart recovery: failed to release snapshot lock")
 
 
 @shared_task(
@@ -292,6 +316,92 @@ def _record_stale_inflight(job) -> int:
     return len(stale)
 
 
+def _create_chained_job_locked(job):
+    """Create the follow-up job row (if any) in the same transaction.
+
+    Two independent chain steps:
+
+    1. A no-OCR apply job with ``chain_ocr`` whose results include
+       ``needs_ocr`` gets a child OCR follow-up targeting those results.
+    2. A window job (``chain_window_days``) gets the next older import window
+       once it completes.  An OCR follow-up job advances the window using its
+       parent's window/config; the next window job is never a ``parent_job``
+       (that field select's the parent's needs_ocr results).
+    """
+    base = job
+    if job.parent_job_id:
+        base = CounterpartRecoveryJob.objects.get(pk=job.parent_job_id)
+
+    if (
+        not job.parent_job_id
+        and job.chain_ocr
+        and job.mode == RecoveryJobMode.APPLY
+        and not job.allow_ocr
+        and job.results.filter(status=RecoveryJobResultStatus.NEEDS_OCR).exists()
+    ):
+        return CounterpartRecoveryJob.objects.create(
+            created_by=job.created_by,
+            mode=RecoveryJobMode.APPLY,
+            allow_ocr=True,
+            parent_job=job,
+            org_uid=job.org_uid,
+            org_uids=list(job.org_uids or []),
+            order_by=job.order_by,
+            cooldown_seconds=OCR_FOLLOWUP_COOLDOWN_SECONDS,
+            max_inflight=1,
+            imported_since=job.imported_since,
+            imported_until=job.imported_until,
+            chain_window_days=job.chain_window_days,
+            chain_floor=job.chain_floor,
+            chain_ocr=job.chain_ocr,
+        )
+
+    if (
+        not base.chain_window_days
+        or base.imported_since is None
+        or base.chain_floor is None
+    ):
+        return None
+    next_until = base.imported_since
+    floor = base.chain_floor
+    if next_until <= floor:
+        return None
+    next_since = max(floor, next_until - timedelta(days=base.chain_window_days))
+    if next_since >= next_until:
+        return None
+    return CounterpartRecoveryJob.objects.create(
+        created_by=base.created_by,
+        mode=base.mode,
+        allow_ocr=base.allow_ocr,
+        limit=base.limit,
+        imported_since=next_since,
+        imported_until=next_until,
+        org_uid=base.org_uid,
+        org_uids=list(base.org_uids or []),
+        order_by=base.order_by,
+        cooldown_seconds=base.cooldown_seconds,
+        max_inflight=base.max_inflight,
+        last_decision_id=base.last_decision_id,
+        chain_window_days=base.chain_window_days,
+        chain_floor=base.chain_floor,
+        chain_ocr=base.chain_ocr,
+    )
+
+
+def _start_chained_job(previous_job_id, next_job_id) -> None:
+    release_job_lock(previous_job_id)
+    try:
+        cache.set(JOB_LOCK_KEY, str(next_job_id), 86400)
+    except Exception:
+        logger.warning("Counterpart recovery: failed to move job lock to child")
+    try:
+        _enqueue_task(run_counterpart_recovery_job, str(next_job_id))
+    except Exception:
+        logger.exception(
+            f"Counterpart recovery: failed to enqueue chained job {next_job_id}"
+        )
+
+
 def _maybe_finalize_locked(job) -> bool:
     if job.results.exclude(status__in=TERMINAL_RESULT_STATUSES).exists():
         return False
@@ -303,23 +413,32 @@ def _maybe_finalize_locked(job) -> bool:
             entity_ids.add(original_id)
         if chosen_id:
             entity_ids.add(chosen_id)
+    next_job = _create_chained_job_locked(job)
+    next_job_id = next_job.job_id if next_job is not None else None
     job.status = RecoveryJobStatus.COMPLETED
     job.completed_at = timezone.now()
     job.paused_reason = None
     job.save(update_fields=["status", "completed_at", "paused_reason", "updated_at"])
     job_id = str(job.job_id)
-    transaction.on_commit(lambda: release_job_lock(job_id))
-    transaction.on_commit(lambda: _run_maintenance(entity_ids))
+    if next_job_id is not None:
+        transaction.on_commit(lambda: _start_chained_job(job_id, next_job_id))
+    else:
+        transaction.on_commit(lambda: release_job_lock(job_id))
+    # Intermediate chain jobs only invalidate the cheap browse cache; global
+    # analytics keys are invalidated once when the final job in the chain
+    # completes (avoids re-warming heavy windows after every window/OCR job).
+    tail_kind = "hourly" if next_job_id is not None else "daily"
+    transaction.on_commit(lambda: _run_maintenance(entity_ids, tail_kind=tail_kind))
     return True
 
 
-def _run_maintenance(entity_ids: set[int]) -> None:
+def _run_maintenance(entity_ids: set[int], *, tail_kind: str = "daily") -> None:
     if not entity_ids:
         return
     try:
         from core.tasks.tasks_post_import import run_counterpart_recovery_maintenance
 
-        run_counterpart_recovery_maintenance(entity_ids, tail_kind="daily")
+        run_counterpart_recovery_maintenance(entity_ids, tail_kind=tail_kind)
     except Exception:
         logger.exception("Counterpart recovery job: maintenance failed")
 
@@ -489,7 +608,18 @@ def sweep_counterpart_recovery_jobs():
         )
     swept = 0
     for job_id in job_ids:
-        _dispatch_job(str(job_id))
+        job = CounterpartRecoveryJob.objects.filter(job_id=job_id).first()
+        if job is None:
+            continue
+        if job.status == RecoveryJobStatus.PENDING and not job.results.exists():
+            # The snapshot task was never run (e.g. a chained job committed
+            # but the broker enqueue failed).  Re-enqueue the snapshot instead
+            # of letting ``_dispatch_job`` finalize an empty job.
+            if not cache.get(_snapshot_lock_key(job.job_id)):
+                _enqueue_task(run_counterpart_recovery_job, str(job.job_id))
+            swept += 1
+            continue
+        _dispatch_job(str(job.job_id))
         swept += 1
     return {"status": "ok", "jobs": swept}
 

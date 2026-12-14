@@ -451,7 +451,7 @@ export default function LibraryPage() {
                   )}
 
                   <div className="library-bookmark-info">
-                    <div className="library-bookmark-title">
+                    <div className="library-bookmark-title" title={bookmark.title}>
                       {bookmark.title}
                     </div>
 

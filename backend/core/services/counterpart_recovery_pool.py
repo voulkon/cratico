@@ -225,61 +225,64 @@ def resolve_priority_candidates(
     if not all_entity_ids:
         return []
 
-    queryset = (
-        DecisionEntityRelationship.objects.filter(
-            entity_id__in=all_entity_ids,
-            decision__organization_id__in=all_org_uids,
-        )
-        .exclude(role=EntityRole.ORGANIZATION)
-        .filter(decision__organization__isnull=False)
-    )
-    if imported_since is not None:
-        queryset = queryset.filter(decision__created_at__gte=imported_since)
-    if imported_until is not None:
-        queryset = queryset.filter(decision__created_at__lt=imported_until)
-    if since_id is not None:
-        queryset = queryset.filter(decision_id__gt=since_id)
-
-    rows = queryset.values_list(
-        "id",
-        "decision_id",
-        "entity_id",
-        "decision__organization_id",
-        "decision__amount",
-        "decision__publish_timestamp",
-        "decision__issue_date",
-        "decision__created_at",
-        "entity__afm",
-    ).iterator(chunk_size=5000)
-
+    # Resolve one issuing organization at a time.  A single all-org
+    # ``entity_id IN (...) AND organization_id IN (...)`` query scans enough
+    # of the relationship table to exceed the 30s role statement_timeout in
+    # production; the per-org queries stay on the (entity, role) index and are
+    # individually cheap.
     candidates: dict[int, dict] = {}
-    for (
-        rel_id,
-        decision_id,
-        entity_id,
-        org_uid_value,
-        decision_amount,
-        publish_timestamp,
-        issue_date,
-        created_at,
-        entity_afm,
-    ) in rows:
-        org_entity_ids = entity_ids_by_org.get(org_uid_value)
-        if not org_entity_ids or entity_id not in org_entity_ids:
-            # Cross-organization false positive.
+    for org_uid_value in sorted(entity_ids_by_org):
+        org_entity_ids = sorted(entity_ids_by_org[org_uid_value])
+        if not org_entity_ids:
             continue
-        normalized_entity_afm = normalize_afm(entity_afm)
-        if not normalized_entity_afm:
-            continue
-        info = candidates.get(decision_id)
-        if info is None:
-            info = {
-                "rels": [],
-                "amount": decision_amount,
-                "date": publish_timestamp or issue_date or created_at,
-            }
-            candidates[decision_id] = info
-        info["rels"].append((rel_id, normalized_entity_afm))
+        queryset = DecisionEntityRelationship.objects.filter(
+            entity_id__in=org_entity_ids,
+            decision__organization_id=org_uid_value,
+        ).exclude(role=EntityRole.ORGANIZATION)
+        if imported_since is not None:
+            queryset = queryset.filter(decision__created_at__gte=imported_since)
+        if imported_until is not None:
+            queryset = queryset.filter(decision__created_at__lt=imported_until)
+        if since_id is not None:
+            queryset = queryset.filter(decision_id__gt=since_id)
+
+        rows = queryset.values_list(
+            "id",
+            "decision_id",
+            "entity_id",
+            "decision__organization_id",
+            "decision__amount",
+            "decision__publish_timestamp",
+            "decision__issue_date",
+            "decision__created_at",
+            "entity__afm",
+        ).iterator(chunk_size=5000)
+
+        for (
+            rel_id,
+            decision_id,
+            entity_id,
+            row_org_uid,
+            decision_amount,
+            publish_timestamp,
+            issue_date,
+            created_at,
+            entity_afm,
+        ) in rows:
+            if row_org_uid != org_uid_value or entity_id not in org_entity_ids:
+                continue
+            normalized_entity_afm = normalize_afm(entity_afm)
+            if not normalized_entity_afm:
+                continue
+            info = candidates.get(decision_id)
+            if info is None:
+                info = {
+                    "rels": [],
+                    "amount": decision_amount,
+                    "date": publish_timestamp or issue_date or created_at,
+                }
+                candidates[decision_id] = info
+            info["rels"].append((rel_id, normalized_entity_afm))
 
     if not candidates:
         return []

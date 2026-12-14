@@ -108,6 +108,14 @@ class CounterpartRecoveryJob(models.Model):
     max_inflight = models.PositiveIntegerField(default=1)
     #: Lower-bound candidate filter (``decision_id > last_decision_id``).
     last_decision_id = models.BigIntegerField(null=True, blank=True)
+    #: Automatic import-window chaining (walking backwards from
+    #: ``imported_until`` down to ``chain_floor`` in ``chain_window_days``
+    #: steps).  The next window job is created when this one completes.
+    chain_window_days = models.PositiveIntegerField(null=True, blank=True)
+    chain_floor = models.DateTimeField(null=True, blank=True)
+    #: When set, a no-OCR apply job auto-enqueues an OCR follow-up job for its
+    #: needs_ocr results before advancing to the next window.
+    chain_ocr = models.BooleanField(default=False)
     parent_job = models.ForeignKey(
         "self",
         on_delete=models.SET_NULL,
