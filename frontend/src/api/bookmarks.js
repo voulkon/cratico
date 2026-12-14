@@ -61,8 +61,9 @@ export function getCurrentPageBookmarkData() {
 
   // Use the page title set by useDocumentTitle, stripping the " | CratiCo" suffix.
   // Fall back to "Bookmarked Page" if no page-specific title has been set yet.
-  const currentTitle = document.title.replace(/ \| CratiCo$/, '');
-  const defaultTitle = currentTitle !== 'CratiCo' ? currentTitle : 'Bookmarked Page';
+  const currentTitle = document.title.replace(/ \| CratiCo$/, '').replace(/\s+/g, ' ').trim();
+  const rawTitle = currentTitle && currentTitle !== 'CratiCo' ? currentTitle : 'Bookmarked Page';
+  const defaultTitle = rawTitle.length > 100 ? `${rawTitle.slice(0, 99).trimEnd()}…` : rawTitle;
 
   // Determine view type
   let viewType = 'page';
