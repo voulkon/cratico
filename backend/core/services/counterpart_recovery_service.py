@@ -113,9 +113,14 @@ class CounterpartRecoveryService:
         that cap.
         """
         if ada:
+            # Use the unique btree index on ``ada``.  ``ada__iexact`` compiles
+            # to ``UPPER(ada) = UPPER(...)`` and cannot use that index, which
+            # sequentially scans the whole table on prod-sized databases.
+            raw_ada = ada.strip()
+            ada_variants = {raw_ada, raw_ada.upper(), raw_ada.lower()}
             decision = (
                 Decision.objects.select_related("organization")
-                .filter(ada__iexact=ada, organization__isnull=False)
+                .filter(ada__in=ada_variants, organization__isnull=False)
                 .first()
             )
             if decision is None:
@@ -174,9 +179,7 @@ class CounterpartRecoveryService:
                 loaded[decision_id] = decision
                 # This also subtracts APPLIED-recovery original AFMs and
                 # handles raw-JSON self references.
-                is_candidate[decision_id] = bool(
-                    collect_self_counterparts(decision)
-                )
+                is_candidate[decision_id] = bool(collect_self_counterparts(decision))
 
             if not is_candidate[decision_id]:
                 continue
@@ -291,9 +294,7 @@ class CounterpartRecoveryService:
             apply=apply,
         )
         if not force and source_signature != pre_signature:
-            prior = self._prior_same_input_attempt(
-                decision, source_signature
-            )
+            prior = self._prior_same_input_attempt(decision, source_signature)
             if prior is not None:
                 return {
                     "status": "skipped",
@@ -318,7 +319,11 @@ class CounterpartRecoveryService:
                 evidence={"reason": "no_usable_text"},
                 run_signature=source_signature,
             )
-            return {"status": "needs_review", "reason": "no_usable_text", "attempt_id": attempt.id}
+            return {
+                "status": "needs_review",
+                "reason": "no_usable_text",
+                "attempt_id": attempt.id,
+            }
 
         # ── Correct amounts on the same text (best effort) ────────────
         try:
@@ -336,18 +341,14 @@ class CounterpartRecoveryService:
             )
 
         # ── Detect + score AFM candidates ─────────────────────────────
-        spans = self._collect_afm_spans(
-            extraction, org_afm, persist=not dry_run
-        )
+        spans = self._collect_afm_spans(extraction, org_afm, persist=not dry_run)
         entities = {
             e.afm: e
             for e in AFMEntity.objects.filter(
                 afm__in={s.value.get("afm") for s in spans if s.value.get("afm")}
             )
         }
-        candidates = self._score_candidates(
-            spans, text, org_afm, self_afms, entities
-        )
+        candidates = self._score_candidates(spans, text, org_afm, self_afms, entities)
 
         chosen: dict | None = None
         method = RecoveryMethod.REGEX_OCR
@@ -418,9 +419,11 @@ class CounterpartRecoveryService:
                     "ambiguous": ambiguous,
                     "ai": ai_result,
                 },
-                ocr_provider=(extraction.ocr_metadata or {}).get("provider")
-                if extraction
-                else None,
+                ocr_provider=(
+                    (extraction.ocr_metadata or {}).get("provider")
+                    if extraction
+                    else None
+                ),
                 ocr_confidence=extraction.ocr_confidence if extraction else None,
                 run_signature=source_signature,
                 **(self._ai_attempt_fields(ai_result)),
@@ -618,20 +621,14 @@ class CounterpartRecoveryService:
         first = service.run_process(
             extraction, "afm", force=True, params={"org_afm": org_afm}
         )
-        afms = {
-            s.value.get("afm")
-            for s in first.spans.all()
-            if s.value.get("afm")
-        }
+        afms = {s.value.get("afm") for s in first.spans.all() if s.value.get("afm")}
         entities = AFMEntity.objects.filter(afm__in=afms)
         params = {
             "org_afm": org_afm,
             "known_afms": {e.afm for e in entities},
             "seen_counts": {e.afm: e.total_appearances for e in entities},
         }
-        final = service.run_process(
-            extraction, "afm", force=True, params=params
-        )
+        final = service.run_process(extraction, "afm", force=True, params=params)
         return list(final.spans.all())
 
     # ------------------------------------------------------------------
@@ -667,9 +664,7 @@ class CounterpartRecoveryService:
         for afm, occurrences in by_afm.items():
             score = 0.35
             signals: list[str] = []
-            near_keyword = any(
-                s.value.get("near_keyword") for s in occurrences
-            )
+            near_keyword = any(s.value.get("near_keyword") for s in occurrences)
 
             if near_keyword:
                 score += 0.25
@@ -680,11 +675,7 @@ class CounterpartRecoveryService:
                 signals.append("only_candidate")
 
             role_keywords = sorted(
-                {
-                    kw
-                    for s in occurrences
-                    for kw in (s.value.get("role_keywords") or [])
-                }
+                {kw for s in occurrences for kw in (s.value.get("role_keywords") or [])}
             )
             if role_keywords:
                 score += min(0.20, 0.05 * len(role_keywords))
@@ -732,8 +723,7 @@ class CounterpartRecoveryService:
         )
 
         return any(
-            abs(a.position - position) <= window
-            for a in extract_grouped_amounts(text)
+            abs(a.position - position) <= window for a in extract_grouped_amounts(text)
         )
 
     # ------------------------------------------------------------------
@@ -807,9 +797,7 @@ class CounterpartRecoveryService:
         ambiguous: bool = False,
     ) -> CounterpartRecoveryAttempt:
         afm = chosen["afm"]
-        source_span = next(
-            (s for s in spans if s.value.get("afm") == afm), None
-        )
+        source_span = next((s for s in spans if s.value.get("afm") == afm), None)
 
         with transaction.atomic():
             # Snapshot the row we are about to change BEFORE touching it.
@@ -829,13 +817,17 @@ class CounterpartRecoveryService:
                     "signals": chosen.get("signals") or [],
                     "ambiguous": ambiguous,
                     "ai": ai_result,
-                    "near_amount": self._near_amount(text, source_span.start)
-                    if source_span
-                    else False,
+                    "near_amount": (
+                        self._near_amount(text, source_span.start)
+                        if source_span
+                        else False
+                    ),
                 },
-                ocr_provider=(extraction.ocr_metadata or {}).get("provider")
-                if extraction
-                else None,
+                ocr_provider=(
+                    (extraction.ocr_metadata or {}).get("provider")
+                    if extraction
+                    else None
+                ),
                 ocr_confidence=extraction.ocr_confidence if extraction else None,
                 run_signature=source_signature,
                 completed_at=timezone.now(),
@@ -905,17 +897,18 @@ class CounterpartRecoveryService:
                 self_rel.entity = target
                 for field, value in provenance.items():
                     setattr(self_rel, field, value)
-                self_rel.save(
-                    update_fields=["entity", *provenance.keys()]
-                )
+                self_rel.save(update_fields=["entity", *provenance.keys()])
                 live_rel = self_rel
 
             # Only create an amount row when the decision has none at all and
             # the text actually reveals a cents-bearing amount.  The existing
             # awardAmount row (final-boss case) stays linked and untouched.
-            if not DecisionAmountField.objects.filter(
-                associated_relationship=live_rel
-            ).exists() and not decision.amount_fields.exists():
+            if (
+                not DecisionAmountField.objects.filter(
+                    associated_relationship=live_rel
+                ).exists()
+                and not decision.amount_fields.exists()
+            ):
                 amount = self._detect_text_amount(text, source_span)
                 if amount is not None:
                     DecisionAmountField.objects.create(
@@ -1042,9 +1035,7 @@ class CounterpartRecoveryService:
         reuse the prior non-applied attempt instead of paying OCR/AI again.
         """
         text = (extraction.raw_text or "") if extraction else ""
-        text_hash = (
-            hashlib.sha256(text.encode("utf-8")).hexdigest() if text else ""
-        )
+        text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest() if text else ""
         ocr_metadata = (extraction.ocr_metadata or {}) if extraction else {}
         payload = {
             "version": RECOVERY_SIGNATURE_VERSION,
@@ -1055,9 +1046,7 @@ class CounterpartRecoveryService:
             "extraction_provider": (
                 extraction.extraction_provider if extraction else None
             ),
-            "extraction_status": (
-                extraction.extraction_status if extraction else None
-            ),
+            "extraction_status": (extraction.extraction_status if extraction else None),
             "text_hash": text_hash,
             "ocr_provider": ocr_metadata.get("provider"),
             "ocr_lang": ocr_metadata.get("lang"),
@@ -1072,9 +1061,7 @@ class CounterpartRecoveryService:
             "allow_ai": allow_ai,
             "apply": apply,
             "ocr_feature": feature_flags.is_enabled("DOCUMENT_OCR_ENABLED"),
-            "ai_model": os.environ.get(
-                "COUNTERPART_RECOVERY_AI_MODEL", ""
-            ),
+            "ai_model": os.environ.get("COUNTERPART_RECOVERY_AI_MODEL", ""),
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, default=str).encode("utf-8")
@@ -1169,18 +1156,12 @@ class CounterpartRecoveryService:
             original_entity_id=(entity.id if entity else None),
             original_entity_name=(getattr(entity, "name", None) if entity else None),
             original_role=(self_rel.role if self_rel else None),
-            original_parent_key_path=(
-                self_rel.parent_key_path if self_rel else None
-            ),
+            original_parent_key_path=(self_rel.parent_key_path if self_rel else None),
             original_source_field_name=(
                 self_rel.source_field_name if self_rel else None
             ),
-            original_raw_context=(
-                self_rel.raw_context if self_rel else None
-            ),
-            previous_confidence=(
-                self_rel.confidence_score if self_rel else None
-            ),
+            original_raw_context=(self_rel.raw_context if self_rel else None),
+            previous_confidence=(self_rel.confidence_score if self_rel else None),
             span_start=span_start,
             span_end=span_end,
             span_text=span_text,

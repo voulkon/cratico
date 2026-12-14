@@ -97,6 +97,7 @@ def init_celery_tracing(*args, **kwargs):
         # On Docker-for-Mac (flaky gRPC/FUSE), failing to drain can cause "transport
         # closed by client" errors and worker crash loops.
         import time
+
         time.sleep(0.5)
         logger.info("[Worker Child] Re-initializing OpenTelemetry for fork safety")
         initialize_otel("diavgeia-celery")
@@ -179,6 +180,9 @@ app.conf.update(
     accept_content=["json"],
     result_serializer="json",
     worker_prefetch_multiplier=1,  # Fetch 1 task per worker process (concurrency * 1)
+    task_routes={
+        "core.tasks.tasks_counterpart_recovery.*": {"queue": "counterpart_recovery"},
+    },
 )
 
 
@@ -234,7 +238,9 @@ auto_hourly_import_minute = get_auto_hourly_import_minute()
 app.conf.beat_schedule = {
     "persist-analytics-daily": {
         "task": "api.tasks.analytics.persist_analytics_task",
-        "schedule": crontab(minute=5, hour="*/4"),  # Run at 5 minutes past every 4th hour
+        "schedule": crontab(
+            minute=5, hour="*/4"
+        ),  # Run at 5 minutes past every 4th hour
     },
     # NOTE: persist_endpoint_access_log is NOT a periodic task. It is a per-request
     # task fired from api/middleware/security_monitoring.py with the fields of a
@@ -356,5 +362,11 @@ app.conf.beat_schedule = {
     "amount-correction-finalize-sweeper": {
         "task": "amount_correction.sweep_jobs",
         "schedule": crontab(minute="*/10"),
+    },
+    # Counterpart-recovery backfill sweeper — every 5 minutes, recovers stuck
+    # dispatches / due retries for active jobs.  No beat entry starts a job.
+    "counterpart-recovery-sweeper": {
+        "task": "core.tasks.tasks_counterpart_recovery.sweep_counterpart_recovery_jobs",
+        "schedule": crontab(minute="*/5"),
     },
 }
