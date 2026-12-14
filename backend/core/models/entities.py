@@ -32,6 +32,15 @@ class MetadataSource(models.TextChoices):
     MANUAL = "MANUAL", "Manual"
 
 
+class EntityDiscoverySource(models.TextChoices):
+    """How an ``AFMEntity`` first entered the database."""
+
+    DIAVGEIA = "DIAVGEIA", "Diavgeia import"
+    RELATIONSHIP = "RELATIONSHIP", "Relationship creation"
+    COUNTERPART_RECOVERY = "COUNTERPART_RECOVERY", "Counterpart recovery"
+    MANUAL = "MANUAL", "Manual"
+
+
 class AFMEntity(models.Model):
     """Stores unique AFM entities found in decisions."""
 
@@ -59,6 +68,17 @@ class AFMEntity(models.Model):
     )
     total_appearances = models.PositiveIntegerField(
         default=0, help_text="Total number of times this AFM has appeared"
+    )
+
+    # Provenance: how this AFM entity first entered the database.  Null means
+    # unknown/pre-existing (rows created before provenance was recorded).
+    discovery_source = models.CharField(max_length=32, null=True, blank=True)
+    first_discovered_decision = models.ForeignKey(
+        "core.Decision",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="discovered_afm_entities",
     )
 
     # GEMI data status
@@ -90,6 +110,16 @@ class AFMEntity(models.Model):
             models.Index(fields=["afm"]),
             models.Index(fields=["entity_type"]),
             models.Index(fields=["gemi_lookup_attempted", "gemi_lookup_success"]),
+            models.Index(
+                fields=["discovery_source"],
+                name="core_afment_disc_src_partial",
+                condition=models.Q(discovery_source__isnull=False),
+            ),
+            models.Index(
+                fields=["first_discovered_decision"],
+                name="core_afment_first_disc_partial",
+                condition=models.Q(first_discovered_decision__isnull=False),
+            ),
         ]
 
     def __str__(self):

@@ -52,7 +52,9 @@ class TestGenerateDecisionOneLiner:
                 decision_id=decision.id, user_id=user.id, force=force
             )
 
-        mock_extract.assert_called_once_with(decision.id)
+        mock_extract.assert_called_once_with(
+            decision.id, trigger_recovery=True
+        )
         mock_pipeline.assert_called_once()
         return result, captured
 

@@ -60,6 +60,18 @@ class AIAnalysisInfo(BaseModel):
     error_message: Optional[str] = None
 
 
+class CounterpartCandidate(BaseModel):
+    """One scored AFM candidate from a counterpart-recovery attempt."""
+
+    afm: str
+    score: Optional[float] = None
+    signals: list[str] = []
+    name: Optional[str] = None
+    entity_type: Optional[str] = None
+    total_appearances: Optional[int] = None
+    exists_in_db: bool = False
+
+
 class CounterpartRecoveryInfo(BaseModel):
     """Latest counterpart-recovery attempt for the decision."""
 
@@ -73,6 +85,8 @@ class CounterpartRecoveryInfo(BaseModel):
     evidence: Optional[str] = None
     extraction_provider: Optional[str] = None
     recovered_at: Optional[datetime] = None
+    candidates: list[CounterpartCandidate] = []
+    ambiguous: bool = False
 
 
 class OneLinerAttemptInfo(BaseModel):

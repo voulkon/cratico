@@ -37,6 +37,7 @@ from core.services.non_monetary_value_guard import (
     DISCREPANCY_REASON_KAE,
     KIND_AFM,
     KIND_KAE,
+    _is_self_counterpart,
     collect_counterpart_afms,
     collect_kae_codes,
     collect_non_monetary_values,
@@ -44,6 +45,7 @@ from core.services.non_monetary_value_guard import (
     collect_self_counterparts,
     extract_afm_amount_spans,
     is_afm_amount,
+    is_self_counterpart,
     match_afm_amount,
     match_kae_amount,
 )
@@ -330,6 +332,38 @@ class TestSelfCounterpart:
         # org.afm is the issuer, so it must not be harvested as a counterpart.
         assert collect_counterpart_afms(decision) == set()
         assert collect_self_counterparts(decision) == set()
+
+
+class TestIsSelfCounterpartPublicApi:
+    """
+    ``is_self_counterpart`` is the public form of the guard primitive; the
+    private ``_is_self_counterpart`` name stays as an identical alias so old
+    callers keep working.
+    """
+
+    def test_alias_is_the_same_function(self):
+        assert _is_self_counterpart is is_self_counterpart
+
+    @pytest.mark.parametrize(
+        "org_afm, counterpart_afm, expected",
+        [
+            ("090064864", "090064864", True),  # exact
+            ("09000980", "090009802", True),  # truncated org VAT prefix
+            ("090064864", "099370337", False),  # different AFM
+            ("090064864", "090064865", False),  # same prefix, different check digit
+            ("", "090000000", False),  # empty org
+            ("090064864", "", False),  # empty counterpart
+            ("", "", False),  # both empty
+            # Repeated-digit VATs only match by the raw primitive; placeholder
+            # filtering happens upstream in collect_org_afm.
+            ("00000000", "00000000", True),
+            ("00000000", "000000001", True),
+            ("999999999", "999999998", False),
+        ],
+    )
+    def test_public_and_alias_agree(self, org_afm, counterpart_afm, expected):
+        assert is_self_counterpart(org_afm, counterpart_afm) is expected
+        assert _is_self_counterpart(org_afm, counterpart_afm) is expected
 
 
 # ── Verification service (regex path) ────────────────────────────────────────

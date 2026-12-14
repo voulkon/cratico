@@ -5,15 +5,19 @@ from rest_framework.response import Response
 from api.permissions import PublicReadOnly
 from api.utils.decision_refs import resolve_decision
 from api.utils.response import pydantic_response
+from core.models.amount_summaries import DecisionAmountSummary
 from core.models.companies import Company
 from core.models.counterpart_recovery import (
     CounterpartRecoveryAttempt,
     RecoveryStatus,
 )
 from core.models.decision_ai_analysis import DecisionAIAnalysis
-from core.models.amount_summaries import DecisionAmountSummary
 from core.models.decisions import Decision
-from core.models.entities import DecisionAmountField, DecisionEntityRelationship
+from core.models.entities import (
+    AFMEntity,
+    DecisionAmountField,
+    DecisionEntityRelationship,
+)
 from core.schemas.decision_detail import DecisionDetailResponse
 from core.services.decision_facets import (
     effective_linked_amount_sum,
@@ -302,6 +306,7 @@ def decision_detail(request, decision_ref):
                 "chosen_afm",
                 "original_afm",
                 "confidence",
+                "candidate_afms",
                 "span_text",
                 "evidence",
                 "completed_at",
@@ -332,6 +337,40 @@ def decision_detail(request, decision_ref):
             )
             if evidence_snippet is not None and not isinstance(evidence_snippet, str):
                 evidence_snippet = str(evidence_snippet)
+
+            # Scored candidates (stored by the scoring pass) enriched with
+            # whatever the entity table already knows.  Unknown AFMs are kept
+            # as candidates; the detail view never creates entity rows.
+            raw_candidates = [
+                c
+                for c in (recovery_attempt.candidate_afms or [])
+                if isinstance(c, dict) and c.get("afm")
+            ]
+            entities_by_afm = {}
+            if raw_candidates:
+                entities_by_afm = {
+                    row["afm"]: row
+                    for row in AFMEntity.objects.filter(
+                        afm__in=[c["afm"] for c in raw_candidates]
+                    ).values("afm", "name", "entity_type", "total_appearances")
+                }
+            candidates_payload = []
+            for candidate in raw_candidates:
+                entity = entities_by_afm.get(candidate["afm"])
+                candidates_payload.append(
+                    {
+                        "afm": candidate["afm"],
+                        "score": candidate.get("score"),
+                        "signals": candidate.get("signals") or [],
+                        "name": entity["name"] if entity else None,
+                        "entity_type": entity["entity_type"] if entity else None,
+                        "total_appearances": (
+                            entity["total_appearances"] if entity else None
+                        ),
+                        "exists_in_db": entity is not None,
+                    }
+                )
+
             decision_data["counterpart_recovery"] = {
                 "id": recovery_attempt.id,
                 "status": recovery_attempt.status,
@@ -349,6 +388,8 @@ def decision_detail(request, decision_ref):
                 "recovered_at": (
                     recovery_attempt.completed_at or recovery_attempt.created_at
                 ),
+                "candidates": candidates_payload,
+                "ambiguous": bool(evidence.get("ambiguous")),
             }
         else:
             decision_data["counterpart_recovery"] = None
