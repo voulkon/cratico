@@ -19,6 +19,12 @@ Examples
     # OCR pass over the decisions a no-OCR job marked needs_ocr
     python manage.py run_counterpart_recovery_job \\
         --mode apply --from-job <job_id> --ocr --wait --csv /tmp/ocr_results.csv
+
+    # Unattended backfill from newest to oldest in 1-day windows, with an
+    # automatic OCR follow-up for each window's needs_ocr results
+    python manage.py run_counterpart_recovery_job \\
+        --mode apply --no-ocr --imported-since 2025-01-01 \\
+        --window-days 1 --chain-ocr --concurrency 2 --force
 """
 
 from __future__ import annotations
@@ -27,7 +33,7 @@ import csv
 import os
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -185,6 +191,26 @@ class Command(BaseCommand):
             ),
         )
         parser.add_argument(
+            "--window-days",
+            type=int,
+            default=None,
+            metavar="N",
+            help=(
+                "Auto-chain import windows of N days, walking backwards from "
+                "--imported-until (default now) down to --imported-since. "
+                "Each completed job creates and enqueues the next window job."
+            ),
+        )
+        parser.add_argument(
+            "--chain-ocr",
+            action="store_true",
+            help=(
+                "With --window-days and --mode apply --no-ocr, auto-enqueue "
+                "an OCR follow-up job for each window's needs_ocr results "
+                "before advancing to the next window."
+            ),
+        )
+        parser.add_argument(
             "--force",
             action="store_true",
             help="Allow apply mode without COUNTERPART_RECOVERY_APPLY_ENABLED.",
@@ -225,11 +251,39 @@ class Command(BaseCommand):
         imported_since = _aware(options["imported_since"])
         imported_until = _aware(options["imported_until"])
         org_uids = merge_org_uids(org_uids=options["org_uid"]) or []
+        window_days = options["window_days"]
+        chain_ocr = bool(options["chain_ocr"])
 
         if mode == RecoveryJobMode.AUDIT:
             if allow_ocr:
                 raise CommandError("audit mode is read-only; use --no-ocr")
             allow_ocr = False
+
+        if window_days is not None:
+            if window_days < 1:
+                raise CommandError("--window-days must be >= 1")
+            if options["from_job"]:
+                raise CommandError("--window-days cannot be combined with --from-job")
+            if imported_since is None:
+                raise CommandError("--window-days requires --imported-since")
+            if imported_until is None:
+                imported_until = timezone.now()
+            if imported_since >= imported_until:
+                raise CommandError("--imported-since must be before --imported-until")
+        if chain_ocr:
+            if mode != RecoveryJobMode.APPLY or allow_ocr:
+                raise CommandError("--chain-ocr requires --mode apply --no-ocr")
+            if window_days is None:
+                raise CommandError("--chain-ocr requires --window-days")
+
+        chain_floor = imported_since if window_days is not None else None
+        window_until = imported_until
+        window_since = imported_since
+        if window_days is not None:
+            window_since = max(
+                imported_since,
+                imported_until - timedelta(days=window_days),
+            )
         if (
             concurrency is not None
             and concurrency > 1
@@ -318,8 +372,8 @@ class Command(BaseCommand):
                 mode=mode,
                 allow_ocr=allow_ocr,
                 limit=limit,
-                imported_since=imported_since,
-                imported_until=imported_until,
+                imported_since=window_since,
+                imported_until=window_until,
                 org_uid=org_uids[0] if len(org_uids) == 1 else None,
                 org_uids=org_uids,
                 order_by=order_by,
@@ -327,6 +381,9 @@ class Command(BaseCommand):
                 max_inflight=max_inflight,
                 last_decision_id=options["since_id"],
                 parent_job=parent_job,
+                chain_window_days=window_days,
+                chain_floor=chain_floor,
+                chain_ocr=chain_ocr,
             )
         except Exception:
             self._release_lock(job_uuid)

@@ -176,9 +176,7 @@ class Bookmark(models.Model):
     user = models.ForeignKey(
         CustomUser, on_delete=models.CASCADE, related_name="bookmarks"
     )
-    title = models.CharField(
-        max_length=255, help_text="User-defined title for the bookmark"
-    )
+    title = models.TextField(help_text="User-defined title for the bookmark")
     url = models.TextField(help_text="Full URL path including query parameters")
     notes = models.TextField(blank=True)
     folder = models.ForeignKey(
