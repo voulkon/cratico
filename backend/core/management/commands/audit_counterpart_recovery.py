@@ -288,10 +288,14 @@ class Command(BaseCommand):
         )
 
         sample_wall_seconds = None
+        sample_evaluated = 0
+        sample_statuses: dict[str, int] = {}
         if options["score_sample"] and scorable:
-            sample_wall_seconds = self._score_sample(
-                rows, scorable, options["score_sample"]
-            )
+            (
+                sample_wall_seconds,
+                sample_evaluated,
+                sample_statuses,
+            ) = self._score_sample(rows, scorable, options["score_sample"])
 
         raw_json_stats = None
         if options["include_raw_json_only"]:
@@ -308,7 +312,7 @@ class Command(BaseCommand):
 
         summary = self._summarize(rows)
         cost_model = self._cost_model(
-            summary, rows, options["score_sample"], sample_wall_seconds
+            summary, rows, sample_evaluated, sample_wall_seconds
         )
 
         payload = {
@@ -326,6 +330,16 @@ class Command(BaseCommand):
             },
             "self_decisions": len(rows),
             "summary": summary,
+            "score_sample": {
+                "requested": options["score_sample"],
+                "evaluated": sample_evaluated,
+                "statuses": sample_statuses,
+                "wall_seconds": (
+                    round(sample_wall_seconds, 3)
+                    if sample_wall_seconds is not None
+                    else None
+                ),
+            },
             "raw_json_only": raw_json_stats,
             "cost_model": cost_model,
             "decisions": rows,
@@ -856,9 +870,10 @@ class Command(BaseCommand):
 
     def _score_sample(
         self, rows: list[dict], scorable: list[Decision], sample_size: int
-    ) -> float:
+    ) -> tuple[float, int, dict[str, int]]:
         row_by_id = {row["decision_id"]: row for row in rows}
         sample = scorable[:sample_size]
+        statuses: Counter[str] = Counter()
         started = timezone.now()
         for decision in sample:
             result = self.service.recover_decision(
@@ -868,12 +883,15 @@ class Command(BaseCommand):
                 allow_ai=False,
                 force=True,
             )
+            status = result.get("status") or "unknown"
+            statuses[status] += 1
             row = row_by_id.get(decision.id)
             if row is None:
                 continue
             row["best_score"] = result.get("confidence")
-            row["status"] = result.get("status")
-        return (timezone.now() - started).total_seconds()
+            row["status"] = status
+        elapsed = (timezone.now() - started).total_seconds()
+        return elapsed, len(sample), dict(statuses)
 
     # ------------------------------------------------------------------
     # Raw-JSON-only pass
@@ -1045,7 +1063,7 @@ class Command(BaseCommand):
         self,
         summary: dict,
         rows: list[dict],
-        sample_size: int,
+        sample_evaluated: int,
         sample_wall_seconds: float | None,
     ) -> dict:
         stages = summary["stages"]
@@ -1094,8 +1112,8 @@ class Command(BaseCommand):
             f"{scorable} scorable decisions x (2 AFM detections + 1 entity query)"
         )
         scoring_wall_seconds = None
-        if sample_wall_seconds is not None and sample_size:
-            per_decision = sample_wall_seconds / sample_size
+        if sample_wall_seconds is not None and sample_evaluated:
+            per_decision = sample_wall_seconds / sample_evaluated
             scoring_wall_seconds = per_decision * scorable
 
         return {
@@ -1141,6 +1159,19 @@ class Command(BaseCommand):
                 f"Counterpart recovery audit — {total} repairable self decision(s)"
             )
         )
+        filters = payload.get("filters") or {}
+        every = filters.get("every") or 1
+        if every > 1:
+            self.stdout.write(
+                f"Deterministic sample: every {every} decision id "
+                "(counts/costs below are for the audited sample, not the full pool)."
+            )
+        limit = filters.get("limit") or 0
+        if limit and total >= limit:
+            self.stdout.write(
+                f"Note: --limit {limit} reached; the sample is truncated and the "
+                "full pool is larger (use --limit 0 for the whole sample)."
+            )
         self.stdout.write("Stage funnel (mutually exclusive):")
         for stage in STAGES:
             count = summary["stages"][stage]
@@ -1181,6 +1212,18 @@ class Command(BaseCommand):
             f"stale_summary={repair['stale_summary']}"
         )
         self.stdout.write(f"  latest_attempt={repair['latest_attempt'] or '{}'}")
+
+        score_sample = payload.get("score_sample") or {}
+        if score_sample.get("evaluated"):
+            statuses = score_sample["statuses"] or {}
+            self.stdout.write(
+                f"Score sample ({score_sample['evaluated']} scorable decision(s)):"
+            )
+            self.stdout.write(
+                f"  would_apply={statuses.get('would_apply', 0)} "
+                f"needs_review={statuses.get('needs_review', 0)} "
+                f"statuses={statuses}"
+            )
 
         if payload.get("raw_json_only") is not None:
             raw = payload["raw_json_only"]
