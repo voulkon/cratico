@@ -278,6 +278,7 @@
     "counterpartRecoveredNote": "Ο αντισυμβαλλόμενος ανακτήθηκε από το έγγραφο: {recovered}. Η Διαύγεια κατέγραψε {original}, που ταυτίζεται με το ΑΦΜ του φορέα που εξέδωσε την απόφαση.",
     "counterpartRecoveredConfidence": "Ανακτήθηκε μέσω {method} · βεβαιότητα {percentage}%",
     "counterpartRecoveryReviewNote": "Η ταυτοποίηση του αντισυμβαλλόμενου εκκρεμεί. Το καταγεγραμμένο ΑΦΜ εξακολουθεί να ταυτίζεται με το ΑΦΜ του φορέα.",
+    "counterpartRecoveryCandidatesTitle": "Υποψήφιοι αντισυμβαλλόμενοι που εντοπίστηκαν στο έγγραφο:",
     "verifyAmount": "Επαλήθευση ποσού",
     "verifying": "Επαλήθευση…",
     "verifyNoDiscrepancy": "Δεν βρέθηκε ασυμφωνία: τα ποσά συμφωνούν με το έγγραφο.",

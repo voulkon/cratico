@@ -70,11 +70,15 @@ class DecisionAmountSummary(models.Model):
 class RelationshipAmountSummary(models.Model):
     """Denormalized effective total for one decision/entity relationship.
 
-    The immutable ``organization_id`` / ``entity_id`` copies are denormalized
-    so counterpart reads filter the summary directly instead of joining
+    The ``organization_id`` / ``entity_id`` copies are denormalized so
+    counterpart reads filter the summary directly instead of joining
     ``core_decision``/``core_decisionentityrelationship``. The
     ``(organization_id, entity_id)`` index serves the dominant
     "top counterparts for an organization" shape (filter org, group by entity).
+
+    ``entity_id`` is written once at insert and kept in sync by a trigger when
+    the live relationship is re-pointed (counterpart recovery); it is immutable
+    only for normal inserts. ``organization_id`` stays immutable.
 
     The AFM↔organization page additionally needs the decision's date and type
     plus a distinct decision count for a single pair. Those are copied here too
@@ -92,7 +96,8 @@ class RelationshipAmountSummary(models.Model):
         related_name="amount_summary",
     )
     total_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0)
-    # Immutable denormalized predicate columns, populated at insert.
+    # Denormalized predicate columns. ``organization_id`` is immutable;
+    # ``entity_id`` is kept in sync by the relationship re-point trigger.
     organization_id = models.CharField(max_length=255, null=True, blank=True)
     entity_id = models.BigIntegerField()
     # Immutable copies of the parent decision (no FK / cascade). Populated by

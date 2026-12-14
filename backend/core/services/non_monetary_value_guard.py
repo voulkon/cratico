@@ -189,7 +189,7 @@ def collect_org_afm(decision) -> str | None:
 MIN_PREFIX_ORG_VAT_DIGITS = 8
 
 
-def _is_self_counterpart(org_afm: str, counterpart_afm: str) -> bool:
+def is_self_counterpart(org_afm: str, counterpart_afm: str) -> bool:
     """
     Whether *counterpart_afm* is the issuing org's own AFM.
 
@@ -213,6 +213,10 @@ def _is_self_counterpart(org_afm: str, counterpart_afm: str) -> bool:
         and len(counterpart_afm) > len(org_afm)
         and counterpart_afm.startswith(org_afm)
     )
+
+
+# Backwards-compatible alias for callers that still use the private name.
+_is_self_counterpart = is_self_counterpart
 
 
 def collect_recovered_original_afms(decision) -> set[str]:

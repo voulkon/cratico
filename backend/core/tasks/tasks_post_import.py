@@ -1621,6 +1621,63 @@ COUNTERPART_RECOVERY_CANDIDATE_LIMIT = int(
 )
 
 
+def run_counterpart_recovery_maintenance(
+    entity_ids: set[int], *, tail_kind: str = "daily"
+) -> None:
+    """Refresh stats and caches after counterpart relationships changed.
+
+    Shared by the post-import tail, the manual ``recover_counterparts``
+    command, and the backfill job finalizer.  ``entity_ids`` should cover both
+    the old (self) and new (recovered) entities.  Errors are logged and
+    swallowed: maintenance must never fail the caller that already applied a
+    repair.
+    """
+    entity_ids = {eid for eid in (entity_ids or set()) if eid is not None}
+    if not entity_ids:
+        return
+
+    try:
+        from core.services.afm_entity_stats_service import (
+            AFMEntityStatsService,
+        )
+
+        AFMEntityStatsService().compute_entities(entity_ids)
+    except Exception:
+        logger.exception(
+            "Counterpart recovery: AFMEntityStats recomputation failed"
+        )
+
+    try:
+        from core.services.response_cache_service import response_cache
+
+        # Same contract as finalize_amount_verification: the hourly tail
+        # re-warms ONLY the (today, today) window, so dropping the
+        # weekly/monthly/yearly analytics keys would leave them cold until
+        # the nightly run.  Today's keys are overwritten by
+        # warm_today_window right after this task; the larger windows
+        # cannot contain a decision imported today unless its issue date is
+        # historical, which is the daily tail's job.
+        prefixes = ["browse"]
+        if tail_kind != "hourly":
+            prefixes = [
+                "top_",
+                "da_top_pairs",
+                "explore_orgs",
+                "browse",
+            ]
+        invalidated = sum(
+            response_cache.invalidate_prefix(prefix) for prefix in prefixes
+        )
+        logger.info(
+            f"Counterpart recovery changed entities — invalidated "
+            f"{invalidated} cache key(s) for {prefixes}"
+        )
+    except Exception:
+        logger.exception(
+            "Counterpart recovery: cache invalidation failed"
+        )
+
+
 @shared_task(
     task_soft_time_limit=1200,
     task_time_limit=1500,
@@ -1634,6 +1691,8 @@ def recover_self_counterparts(
     imported_until_str: str | None = None,
     limit: int | None = None,
     tail_kind: str = "daily",
+    ada: str | None = None,
+    allow_ocr: bool = False,
 ):
     """
     Recover the real counterpart for decisions whose counterpart AFM equals
@@ -1646,6 +1705,12 @@ def recover_self_counterparts(
 
     ``tail_kind`` is accepted for chain-signature compatibility; hourly runs
     are window-scoped by the caller and intentionally behave the same here.
+
+    ``ada`` restricts the run to a single decision (used by the late-OCR hook)
+    and ignores the import window.  ``allow_ocr`` defaults to ``False``: the
+    tail must not turn every self-counterpart decision into an OCR burst right
+    after an import.  Operators can opt in with
+    ``COUNTERPART_RECOVERY_TAIL_OCR_ENABLED=true``.
 
     Returns counts: candidates, recovered, needs_review, no_candidate,
     already_recovered, ai_calls, errors.
@@ -1666,17 +1731,24 @@ def recover_self_counterparts(
     # Children/batch tasks must not reuse stale CONN_MAX_AGE connections.
     close_old_connections()
 
+    allow_ocr = allow_ocr or os.environ.get(
+        "COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", "false"
+    ).lower() == "true"
+
     ref, imported_since, imported_until = _parse_import_window(
         reference_date_str, imported_since_str, imported_until_str
     )
 
     service = CounterpartRecoveryService()
     try:
-        candidates = service.get_candidates(
-            imported_since=imported_since,
-            imported_until=imported_until,
-            limit=limit or COUNTERPART_RECOVERY_CANDIDATE_LIMIT,
-        )
+        if ada:
+            candidates = service.get_candidates(ada=ada, limit=1)
+        else:
+            candidates = service.get_candidates(
+                imported_since=imported_since,
+                imported_until=imported_until,
+                limit=limit or COUNTERPART_RECOVERY_CANDIDATE_LIMIT,
+            )
     except Exception as exc:
         logger.exception("Counterpart recovery candidate query failed")
         return {"status": "error", "error": str(exc)}
@@ -1701,7 +1773,7 @@ def recover_self_counterparts(
             before_ids = set(
                 decision.entity_relationships.values_list("entity_id", flat=True)
             )
-            result = service.recover_decision(decision)
+            result = service.recover_decision(decision, allow_ocr=allow_ocr)
             status = result.get("status")
 
             if status == "recovered":
@@ -1722,6 +1794,11 @@ def recover_self_counterparts(
                 decision.entity_relationships.values_list("entity_id", flat=True)
             )
             affected_entity_ids |= before_ids | after_ids
+            result_ids = result.get("entity_ids") or {}
+            for key in ("original", "chosen"):
+                entity_id = result_ids.get(key)
+                if entity_id is not None:
+                    affected_entity_ids.add(entity_id)
         except Exception as exc:
             logger.error(
                 f"Counterpart recovery failed for decision {decision.id} "
@@ -1730,48 +1807,9 @@ def recover_self_counterparts(
             )
             summary["errors"] += 1
 
-    if affected_entity_ids:
-        try:
-            from core.services.afm_entity_stats_service import (
-                AFMEntityStatsService,
-            )
-
-            AFMEntityStatsService().compute_entities(affected_entity_ids)
-        except Exception:
-            logger.exception(
-                "Counterpart recovery: AFMEntityStats recomputation failed"
-            )
-
-        try:
-            from core.services.response_cache_service import response_cache
-
-            # Same contract as finalize_amount_verification: the hourly tail
-            # re-warms ONLY the (today, today) window, so dropping the
-            # weekly/monthly/yearly analytics keys would leave them cold until
-            # the nightly run.  Today's keys are overwritten by
-            # warm_today_window right after this task; the larger windows
-            # cannot contain a decision imported today unless its issue date is
-            # historical, which is the daily tail's job.
-            prefixes = ["browse"]
-            if tail_kind != "hourly":
-                prefixes = [
-                    "top_",
-                    "da_top_pairs",
-                    "explore_orgs",
-                    "browse",
-                ]
-            invalidated = sum(
-                response_cache.invalidate_prefix(prefix)
-                for prefix in prefixes
-            )
-            logger.info(
-                f"Counterpart recovery changed entities — invalidated "
-                f"{invalidated} cache key(s) for {prefixes}"
-            )
-        except Exception:
-            logger.exception(
-                "Counterpart recovery: cache invalidation failed"
-            )
+    run_counterpart_recovery_maintenance(
+        affected_entity_ids, tail_kind=tail_kind
+    )
 
     logger.info(
         f"Counterpart recovery complete: {summary['candidates']} candidate(s), "
