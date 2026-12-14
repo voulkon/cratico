@@ -20,6 +20,8 @@ sleep 5
 # Run celery worker with or without debugging
 # Default concurrency to 2 to avoid OOM with heavy ML models
 CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-2}
+# Consume the default queue plus the counterpart-recovery backfill queue.
+CELERY_QUEUES=${CELERY_QUEUES:-celery,counterpart_recovery}
 
 # Log the worker configuration
 echo "=========================================="
@@ -69,9 +71,9 @@ fi
 echo "=========================================="
 
 if [ "$DEBUG" = "True" ]; then
-    echo "Starting Celery worker in debug mode on port ${CELERY_DEBUG_PORT:-8004} with concurrency ${CELERY_CONCURRENCY}..."
-    python -Xfrozen_modules=off -m debugpy --listen 0.0.0.0:${CELERY_DEBUG_PORT:-8004} -m celery -A diavgeia_project worker -l INFO --concurrency=${CELERY_CONCURRENCY}
+    echo "Starting Celery worker in debug mode on port ${CELERY_DEBUG_PORT:-8004} with concurrency ${CELERY_CONCURRENCY} and queues ${CELERY_QUEUES}..."
+    python -Xfrozen_modules=off -m debugpy --listen 0.0.0.0:${CELERY_DEBUG_PORT:-8004} -m celery -A diavgeia_project worker -l INFO --concurrency=${CELERY_CONCURRENCY} -Q "${CELERY_QUEUES}"
 else
-    echo "Starting Celery worker in production mode with concurrency ${CELERY_CONCURRENCY}..."
-    celery -A diavgeia_project worker -l INFO --concurrency=${CELERY_CONCURRENCY}
+    echo "Starting Celery worker in production mode with concurrency ${CELERY_CONCURRENCY} and queues ${CELERY_QUEUES}..."
+    celery -A diavgeia_project worker -l INFO --concurrency=${CELERY_CONCURRENCY} -Q "${CELERY_QUEUES}"
 fi
