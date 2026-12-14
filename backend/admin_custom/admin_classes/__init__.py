@@ -15,6 +15,10 @@ from .analytics import (
 )
 from .backup import BackupAdmin
 from .classification_jobs import ClassificationJobAdmin
+from .counterpart_recovery_job import (
+    CounterpartRecoveryJobAdmin,
+    CounterpartRecoveryJobResultAdmin,
+)
 from .feedback_jobs import (
     DiavgeiaFeedbackJobAdmin,
     DiavgeiaFeedbackJobResultAdmin,
@@ -95,6 +99,8 @@ __all__ = [
     "ClassificationJobAdmin",
     # Counterpart recovery admin classes
     "CounterpartRecoveryAttemptAdmin",
+    "CounterpartRecoveryJobAdmin",
+    "CounterpartRecoveryJobResultAdmin",
     # Request profiler admin classes
     "RequestProfileRunAdmin",
 ]

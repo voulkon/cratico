@@ -110,11 +110,14 @@ class Command(BaseCommand):
         service = CounterpartRecoveryService()
 
         if options["ada"]:
-            try:
-                decision = Decision.objects.select_related("organization").get(
-                    ada__iexact=options["ada"]
-                )
-            except Decision.DoesNotExist:
+            raw_ada = options["ada"].strip()
+            ada_variants = {raw_ada, raw_ada.upper(), raw_ada.lower()}
+            decision = (
+                Decision.objects.select_related("organization")
+                .filter(ada__in=ada_variants)
+                .first()
+            )
+            if decision is None:
                 raise CommandError(f"Decision {options['ada']} not found")
             decisions = [decision]
         else:
@@ -145,9 +148,7 @@ class Command(BaseCommand):
         for decision in decisions:
             try:
                 before_ids = set(
-                    decision.entity_relationships.values_list(
-                        "entity_id", flat=True
-                    )
+                    decision.entity_relationships.values_list("entity_id", flat=True)
                 )
                 result = service.recover_decision(
                     decision,
@@ -177,16 +178,11 @@ class Command(BaseCommand):
             self.stdout.write(
                 f"{decision.ada}: {status}"
                 + (
-                    f" → {result.get('chosen_afm')} "
-                    f"({result.get('confidence')})"
+                    f" → {result.get('chosen_afm')} " f"({result.get('confidence')})"
                     if result.get("chosen_afm")
                     else ""
                 )
-                + (
-                    f" [{result.get('reason')}]"
-                    if result.get("reason")
-                    else ""
-                )
+                + (f" [{result.get('reason')}]" if result.get("reason") else "")
             )
 
         if affected_entity_ids and not options["dry_run"]:

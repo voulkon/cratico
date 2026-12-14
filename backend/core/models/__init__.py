@@ -65,3 +65,7 @@ from .diavgeia_feedback_job import (
     DiavgeiaFeedbackJobResult,
 )
 from .diavgeia_feedback_report import DiavgeiaFeedbackReport
+from .counterpart_recovery_job import (
+    CounterpartRecoveryJob,
+    CounterpartRecoveryJobResult,
+)
