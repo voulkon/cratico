@@ -46,7 +46,6 @@ from collections import Counter, defaultdict
 from datetime import datetime
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import ExpressionWrapper, F, IntegerField
 from django.utils import timezone
 
 from core.models.amount_summaries import RelationshipAmountSummary
@@ -56,14 +55,13 @@ from core.models.counterpart_recovery import (
 )
 from core.models.decisions import Attachment, Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
-from core.models.entities import (
-    AFMEntity,
-    DecisionAmountField,
-    DecisionEntityRelationship,
-    EntityRole,
-)
+from core.models.entities import AFMEntity, DecisionAmountField, EntityRole
 from core.models.organizations import Organization
 from core.services.afm_readonly_scan import collect_afm_spans
+from core.services.counterpart_recovery_pool import (
+    build_self_match_maps,
+    coarse_candidate_ids,
+)
 from core.services.counterpart_recovery_service import (
     DEFAULT_CANDIDATE_LIMIT,
     MIN_USABLE_TEXT_CHARS,
@@ -156,14 +154,6 @@ def _env_float(name: str, default: float) -> float:
         return float(os.environ.get(name, default))
     except (TypeError, ValueError):
         return default
-
-
-def _normalize_org_vat(value) -> str | None:
-    """Digit-only, plausible org VAT, matching ``collect_org_afm``."""
-    afm = "".join(ch for ch in str(value or "") if ch.isdigit())
-    if not afm or len(set(afm)) <= 1:
-        return None
-    return afm
 
 
 class Command(BaseCommand):
@@ -359,63 +349,16 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------
 
     def _self_match_maps(self, org_uid: str | None):
-        """Map each org to the entity ids that equal / prefix its VAT.
-
-        Built from the tiny organization table and the entity catalogue
-        instead of joining every relationship in SQL, which keeps the scan
-        index-friendly on prod-sized databases.  Semantics mirror
-        ``CounterpartRecoveryService.get_candidates`` (``collect_org_afm`` +
-        ``normalize_afm`` + ``is_self_counterpart``).
-        """
-        orgs_qs = Organization.objects.exclude(vat_number__isnull=True)
-        if org_uid is not None:
-            if not Organization.objects.filter(uid=org_uid).exists():
-                raise CommandError(
-                    f"Organization uid {org_uid!r} not found "
-                    "(pass the organization uid, not its VAT number)."
-                )
-            orgs_qs = orgs_qs.filter(uid=org_uid)
-
-        org_by_afm: dict[str, set[str]] = defaultdict(set)
-        for uid, vat_number in orgs_qs.values_list("uid", "vat_number").iterator(
-            chunk_size=2000
+        """Map each org to the entity ids that equal / prefix its VAT."""
+        if (
+            org_uid is not None
+            and not Organization.objects.filter(uid=org_uid).exists()
         ):
-            afm = _normalize_org_vat(vat_number)
-            if afm:
-                org_by_afm[afm].add(uid)
-
-        entity_ids_by_afm: dict[str, set[int]] = defaultdict(set)
-        entity_ids_by_prefix8: dict[str, set[int]] = defaultdict(set)
-        for entity_id, afm in AFMEntity.objects.values_list("id", "afm").iterator(
-            chunk_size=5000
-        ):
-            normalized = normalize_afm(afm)
-            if not normalized:
-                continue
-            entity_ids_by_afm[normalized].add(entity_id)
-            # ``normalize_afm`` only returns 9-digit values, so a truncated
-            # org VAT can only be an 8-digit prefix.
-            if len(normalized) > 8:
-                entity_ids_by_prefix8[normalized[:8]].add(entity_id)
-
-        entity_ids_by_org: dict[str, set[int]] = defaultdict(set)
-        for org_afm, uids in org_by_afm.items():
-            if len(org_afm) == 9:
-                matched = entity_ids_by_afm.get(org_afm)
-            elif len(org_afm) == 8:
-                matched = entity_ids_by_prefix8.get(org_afm)
-            else:
-                matched = None
-            if not matched:
-                continue
-            for uid in uids:
-                entity_ids_by_org[uid].update(matched)
-
-        all_entity_ids = sorted(
-            {eid for eids in entity_ids_by_org.values() for eid in eids}
-        )
-        all_org_uids = sorted(entity_ids_by_org)
-        return entity_ids_by_org, all_entity_ids, all_org_uids
+            raise CommandError(
+                f"Organization uid {org_uid!r} not found "
+                "(pass the organization uid, not its VAT number)."
+            )
+        return build_self_match_maps([org_uid] if org_uid is not None else None)
 
     def _coarse_candidate_ids(
         self,
@@ -428,36 +371,16 @@ class Command(BaseCommand):
         every,
         limit,
     ):
-        """Return up to *limit* candidate decision ids in ascending order.
-
-        Uses the composite ``(decision_id, entity_id, ...)`` index so the
-        database streams relationship rows by ``decision_id`` and stops early.
-        """
-        # ``org``-role rows point at the issuing organization itself, not a
-        # counterpart (the importer skips them).  Historical ones are false
-        # positives to exclude from the repairable set, not recover.
-        queryset = (
-            DecisionEntityRelationship.objects.filter(
-                entity_id__in=all_entity_ids,
-                decision__organization_id__in=all_org_uids,
-            )
-            .exclude(role=EntityRole.ORGANIZATION)
-            .order_by("decision_id")
+        """Return up to *limit* candidate decision ids in ascending order."""
+        return coarse_candidate_ids(
+            all_entity_ids=all_entity_ids,
+            all_org_uids=all_org_uids,
+            since_id=since_id,
+            imported_since=imported_since,
+            imported_until=imported_until,
+            every=every,
+            limit=limit,
         )
-        if since_id is not None:
-            queryset = queryset.filter(decision_id__gt=since_id)
-        if imported_since is not None:
-            queryset = queryset.filter(decision__created_at__gte=imported_since)
-        if imported_until is not None:
-            queryset = queryset.filter(decision__created_at__lt=imported_until)
-        if every > 1:
-            queryset = queryset.annotate(
-                _sample_mod=ExpressionWrapper(
-                    F("decision_id") % every, output_field=IntegerField()
-                )
-            ).filter(_sample_mod=0)
-        queryset = queryset.values_list("decision_id", flat=True).distinct()
-        return list(queryset[:limit])
 
     @staticmethod
     def _recovered_original_afms(decision_ids) -> dict[int, set[str]]:
