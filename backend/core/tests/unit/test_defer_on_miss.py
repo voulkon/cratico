@@ -47,7 +47,9 @@ class TestGetWarmupStatusKey:
     def test_prefix_is_added(self):
         from api.redis_keys import get_warmup_status_key
 
-        cache_key = "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        cache_key = (
+            "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        )
         result = get_warmup_status_key(cache_key)
 
         assert result.startswith("warmup:")
@@ -67,6 +69,58 @@ class TestGetWarmupStatusKey:
 # ═══════════════════════════════════════════════════════════════════════════
 # ResponseCacheService warmup status
 # ═══════════════════════════════════════════════════════════════════════════
+
+
+class TestStaleBackup:
+    def test_invalidate_prefix_keeps_stale_and_set_clears_it(self):
+        key = response_cache.build_key("test_stale_view", x="1")
+        response_cache.set(key, {"v": 1})
+
+        response_cache.invalidate_prefix("test_stale_view", keep_stale=True)
+
+        assert response_cache.get(key) is None
+        assert response_cache.get_stale(key) == {"v": 1}
+
+        response_cache.set(key, {"v": 2})
+        assert response_cache.get_stale(key) is None
+        response_cache.invalidate_prefix("test_stale_view")
+
+    @patch("core.decorators.cache_decorator._dispatch_warmup")
+    def test_cached_view_serves_stale_and_dispatches_warmup(self, mock_dispatch):
+        from core.decorators.cache_decorator import cached_view
+        from rest_framework.decorators import api_view, permission_classes
+        from rest_framework.permissions import AllowAny
+
+        view_name = "test_stale_decorator"
+
+        @cached_view(
+            cache_prefix=view_name,
+            cache_params=["test_param"],
+            defer_on_miss=True,
+            log_cache_operations=False,
+        )
+        @api_view(["GET"])
+        @permission_classes([AllowAny])
+        def test_view(request):
+            return Response({"from": "view"})
+
+        request = make_get_request({"test_param": "hello"})
+        key = response_cache.build_key(view_name, test_param="hello")
+        response_cache.set(key, {"from": "stale"})
+        response_cache.invalidate_prefix(view_name, keep_stale=True)
+
+        response = test_view(request)
+
+        assert response.status_code == 200
+        assert response.data == {"from": "stale"}
+        assert response_cache.get_warmup_status(key) == WARMUP_STATUS_IN_PROGRESS
+        mock_dispatch.assert_called_once()
+
+        from django.core.cache import cache
+
+        cache.delete(response_cache._stale_key(key))
+        response_cache.clear_warmup_status(key)
+        response_cache.invalidate_prefix(view_name)
 
 
 class TestWarmupStatusCache:
@@ -161,7 +215,9 @@ class TestHandleDeferOnMiss:
     @pytest.fixture(autouse=True)
     def setup(self):
         """Clear warmup status keys before each test."""
-        self.cache_key = "api_cache:da:test_view:end_date=2025-01-01:start_date=2025-01-01"
+        self.cache_key = (
+            "api_cache:da:test_view:end_date=2025-01-01:start_date=2025-01-01"
+        )
         response_cache.clear_warmup_status(self.cache_key)
         yield
         response_cache.clear_warmup_status(self.cache_key)
@@ -538,7 +594,9 @@ class TestWarmSingleWindow:
         mock_warm = MagicMock(side_effect=RuntimeError("DB is down"))
         WARMUP_REGISTRY["explore_orgs"] = mock_warm
 
-        cache_key = "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        cache_key = (
+            "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        )
         # Set in_progress first
         response_cache.set_warmup_status(cache_key, WARMUP_STATUS_IN_PROGRESS)
 
@@ -564,7 +622,9 @@ class TestWarmSingleWindow:
         mock_warm = MagicMock(return_value=None)
         WARMUP_REGISTRY["explore_orgs"] = mock_warm
 
-        cache_key = "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        cache_key = (
+            "api_cache:da:explore_orgs:end_date=2025-01-01:start_date=2025-01-01"
+        )
 
         warm_single_window(
             view_name="explore_orgs",
@@ -668,9 +728,7 @@ class TestCachedViewDeferOnMiss:
         view_name = "test_defer_miss"
 
         # Return a 202 from the handler
-        mock_handler.return_value = Response(
-            {"status": "warming"}, status=202
-        )
+        mock_handler.return_value = Response({"status": "warming"}, status=202)
 
         @cached_view(
             cache_prefix=view_name,

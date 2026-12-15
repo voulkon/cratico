@@ -238,7 +238,7 @@ def _invalidate_flag_caches():
             cache.delete(key)
         except Exception:
             pass
-    response_cache.invalidate_prefix("top_")
+    response_cache.invalidate_prefix("top_", keep_stale=True)
 
 
 def _has_amount_issue_q(prefix: str = ""):
@@ -602,7 +602,7 @@ class DecisionAdmin(admin.ModelAdmin):
         # Invalidate caches so corrected amounts propagate
         if total_corrected:
             from core.services.response_cache_service import response_cache
-            count = response_cache.invalidate_prefix("top_")
+            count = response_cache.invalidate_prefix("top_", keep_stale=True)
             messages.info(request, f"Invalidated {count} analytics cache keys.")
 
     @admin.action(description="[AMOUNT] Clear verified amounts (reset to DB)")
@@ -621,7 +621,7 @@ class DecisionAdmin(admin.ModelAdmin):
 
         # Invalidate caches
         from core.services.response_cache_service import response_cache
-        response_cache.invalidate_prefix("top_")
+        response_cache.invalidate_prefix("top_", keep_stale=True)
 
     # ── Non-monetary (AFM/KAE) marker actions ────────────────────────
 
