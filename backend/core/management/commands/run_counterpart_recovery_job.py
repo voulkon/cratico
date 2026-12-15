@@ -34,6 +34,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timedelta
+from decimal import Decimal, InvalidOperation
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -54,6 +55,7 @@ from core.models.organizations import Organization
 from core.services.counterpart_recovery_pool import (
     ORDER_BY_CHOICES,
     merge_org_uids,
+    min_recovery_amount,
 )
 from core.services.feature_flag_service import feature_flags
 from core.tasks.tasks_counterpart_recovery import (
@@ -130,6 +132,16 @@ class Command(BaseCommand):
             type=int,
             default=None,
             help="Maximum candidates to snapshot (0 = no limit).",
+        )
+        parser.add_argument(
+            "--min-amount",
+            default=None,
+            metavar="EUR",
+            help=(
+                "Minimum effective amount to include "
+                "(default COUNTERPART_RECOVERY_MIN_AMOUNT or 100). "
+                "Use 0 to disable the cap."
+            ),
         )
         parser.add_argument("--imported-since", default=None)
         parser.add_argument("--imported-until", default=None)
@@ -253,6 +265,17 @@ class Command(BaseCommand):
         org_uids = merge_org_uids(org_uids=options["org_uid"]) or []
         window_days = options["window_days"]
         chain_ocr = bool(options["chain_ocr"])
+        if options["min_amount"] is None:
+            min_amount = min_recovery_amount()
+        else:
+            try:
+                min_amount = Decimal(str(options["min_amount"]).strip())
+            except InvalidOperation as exc:
+                raise CommandError(
+                    f"Invalid --min-amount: {options['min_amount']!r}"
+                ) from exc
+            if min_amount < 0:
+                raise CommandError("--min-amount must be >= 0")
 
         if mode == RecoveryJobMode.AUDIT:
             if allow_ocr:
@@ -372,6 +395,7 @@ class Command(BaseCommand):
                 mode=mode,
                 allow_ocr=allow_ocr,
                 limit=limit,
+                min_amount=min_amount,
                 imported_since=window_since,
                 imported_until=window_until,
                 org_uid=org_uids[0] if len(org_uids) == 1 else None,
@@ -406,7 +430,8 @@ class Command(BaseCommand):
         self.stdout.write(
             f"Queued counterpart recovery job {job.job_id} "
             f"(mode={job.mode}, allow_ocr={job.allow_ocr}, "
-            f"order_by={job.order_by}, org_uids={job.effective_org_uids() or '[]'})"
+            f"order_by={job.order_by}, min_amount={job.min_amount}, "
+            f"org_uids={job.effective_org_uids() or '[]'})"
         )
         if admin_url:
             self.stdout.write(f"Admin: {admin_url}")
