@@ -449,12 +449,12 @@ def _seed_relationship(decision, afm, *, role="person", parent="person[0]"):
     )
 
 
-def _seed_org_decision(org_vat=SELF_AFM, org_uid=None):
+def _seed_org_decision(org_vat=SELF_AFM, org_uid=None, amount=Decimal("500.00")):
     kwargs = {"vat_number": org_vat}
     if org_uid is not None:
         kwargs["uid"] = org_uid
     org = OrganizationFactory(**kwargs)
-    return DecisionFactory(organization=org)
+    return DecisionFactory(organization=org, amount=amount)
 
 
 def _seed_self_decision(org_vat=SELF_AFM, org_uid=None):
@@ -520,6 +520,30 @@ class TestCandidateSelection:
         result = CounterpartRecoveryService().get_candidates(org_uid="ORG-WANTED")
 
         assert [d.id for d in result] == [wanted.id]
+
+    def test_min_amount_filters_tiny_decisions(self, monkeypatch):
+        tiny = _seed_org_decision(amount=Decimal("40.00"))
+        _seed_relationship(tiny, SELF_AFM)
+        normal = _seed_self_decision()
+
+        service = CounterpartRecoveryService()
+        assert [d.id for d in service.get_candidates()] == [normal.id]
+
+        monkeypatch.setenv("COUNTERPART_RECOVERY_MIN_AMOUNT", "0")
+        assert {d.id for d in service.get_candidates()} == {tiny.id, normal.id}
+
+        monkeypatch.setenv("COUNTERPART_RECOVERY_MIN_AMOUNT", "1000")
+        assert service.get_candidates() == []
+
+        assert service.get_candidates(min_amount=Decimal("0"))
+
+    def test_ada_path_applies_min_amount(self):
+        tiny = _seed_org_decision(amount=Decimal("40.00"))
+        _seed_relationship(tiny, SELF_AFM)
+        service = CounterpartRecoveryService()
+
+        assert service.get_candidates(ada=tiny.ada) == []
+        assert service.get_candidates(ada=tiny.ada, min_amount=Decimal("0")) == [tiny]
 
     def test_ada_path_requires_self_counterpart(self):
         self_decision = _seed_self_decision()
