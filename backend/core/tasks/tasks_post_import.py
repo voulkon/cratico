@@ -1452,7 +1452,7 @@ def finalize_amount_verification(
             from core.services.response_cache_service import response_cache
 
             invalidated = sum(
-                response_cache.invalidate_prefix(prefix)
+                response_cache.invalidate_prefix(prefix, keep_stale=True)
                 for prefix in ("top_", "da_top_pairs", "explore_orgs")
             )
             logger.info(
@@ -1666,7 +1666,10 @@ def run_counterpart_recovery_maintenance(
                 "browse",
             ]
         invalidated = sum(
-            response_cache.invalidate_prefix(prefix) for prefix in prefixes
+            response_cache.invalidate_prefix(
+                prefix, keep_stale=prefix != "browse"
+            )
+            for prefix in prefixes
         )
         logger.info(
             f"Counterpart recovery changed entities — invalidated "
@@ -1678,13 +1681,62 @@ def run_counterpart_recovery_maintenance(
         )
 
 
+EXTRACTION_PROCESSING_STALL_MINUTES = 30
+
+
+@shared_task
+@log_task_run(swallow_errors=True)
+def reap_stale_document_extractions(batch_size: int = 200):
+    """Reset DocumentExtraction rows stuck in PROCESSING by a dead worker.
+
+    A worker killed mid-extraction leaves ``extraction_status=PROCESSING`` with
+    no reaper.  ``process_document`` only detects this lazily when it is called
+    again, so rows whose decisions never get re-processed stay stuck forever
+    (and callers see phantom "still processing" rows from days ago).  Reset old
+    PROCESSING rows to PENDING so the next extraction attempt can re-run them.
+    """
+    from django.db.models import F
+    from django.utils import timezone
+
+    from core.models.document_analysis import DocumentExtraction, ProcessingStatus
+
+    cutoff = timezone.now() - timedelta(
+        minutes=EXTRACTION_PROCESSING_STALL_MINUTES
+    )
+    stale_ids = list(
+        DocumentExtraction.objects.filter(
+            extraction_status=ProcessingStatus.PROCESSING,
+            updated_at__lt=cutoff,
+        )
+        .order_by("updated_at")
+        .values_list("id", flat=True)[:batch_size]
+    )
+    if not stale_ids:
+        return {"status": "ok", "reset": 0}
+
+    updated = DocumentExtraction.objects.filter(
+        id__in=stale_ids,
+        extraction_status=ProcessingStatus.PROCESSING,
+        updated_at__lt=cutoff,
+    ).update(
+        extraction_status=ProcessingStatus.PENDING,
+        error_message="Reset from stale PROCESSING after 30 minutes without progress",
+        retry_count=F("retry_count") + 1,
+        updated_at=timezone.now(),
+    )
+    logger.warning(
+        f"[reap_stale_document_extractions] Reset {updated} extraction(s) "
+        f"stuck in PROCESSING for >{EXTRACTION_PROCESSING_STALL_MINUTES}m"
+    )
+    return {"status": "ok", "reset": updated, "extraction_ids": stale_ids}
+
+
 @shared_task(
     task_soft_time_limit=1200,
     task_time_limit=1500,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
 )
-@log_task_run(swallow_errors=True)
 def recover_self_counterparts(
     reference_date_str: str | None = None,
     imported_since_str: str | None = None,
@@ -1707,10 +1759,10 @@ def recover_self_counterparts(
     are window-scoped by the caller and intentionally behave the same here.
 
     ``ada`` restricts the run to a single decision (used by the late-OCR hook)
-    and ignores the import window.  ``allow_ocr`` defaults to ``False``: the
-    tail must not turn every self-counterpart decision into an OCR burst right
-    after an import.  Operators can opt in with
-    ``COUNTERPART_RECOVERY_TAIL_OCR_ENABLED=true``.
+    and ignores the import window.  OCR is enabled by default for import tails
+    (``COUNTERPART_RECOVERY_TAIL_OCR_ENABLED=true``); operators can disable it
+    with ``COUNTERPART_RECOVERY_TAIL_OCR_ENABLED=false`` to keep the tail
+    native-text-only and defer scanned decisions to an OCR backfill job.
 
     Returns counts: candidates, recovered, needs_review, no_candidate,
     already_recovered, ai_calls, errors.
@@ -1732,7 +1784,7 @@ def recover_self_counterparts(
     close_old_connections()
 
     allow_ocr = allow_ocr or os.environ.get(
-        "COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", "false"
+        "COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", "true"
     ).lower() == "true"
 
     ref, imported_since, imported_until = _parse_import_window(
