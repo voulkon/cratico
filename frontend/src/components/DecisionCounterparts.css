@@ -1,0 +1,98 @@
+/* Counterpart list shown under the decision total */
+
+.counterpart-amount-display {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-xxs);
+  width: 100%;
+  min-width: 0;
+  font-size: var(--font-sm);
+  color: var(--text-color);
+}
+
+.counterpart-summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  flex-wrap: wrap;
+  max-width: 100%;
+  color: var(--muted-text);
+  font-size: var(--font-sm);
+}
+
+.counterpart-entity-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px var(--spacing-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+  text-align: start;
+  font: inherit;
+  color: var(--text-color);
+  transition: background-color 0.15s ease;
+}
+
+.counterpart-entity-item:hover {
+  background-color: var(--hover-bg);
+}
+
+.counterpart-entity-item:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
+.counterpart-entity-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--accent-text, var(--palette-primary));
+  font-weight: var(--font-medium);
+  font-size: var(--font-sm);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: start;
+}
+
+.counterpart-entity-amount {
+  font-weight: 600;
+  color: var(--text-color);
+  white-space: nowrap;
+  font-size: var(--font-sm);
+  flex-shrink: 0;
+}
+
+.counterpart-occurrences {
+  color: var(--muted-text);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.counterpart-entities-toggle {
+  align-self: center;
+  background: none;
+  border: none;
+  color: var(--accent-text, var(--palette-primary));
+  cursor: pointer;
+  font-size: var(--font-xs);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  min-height: 36px;
+  text-decoration: underline;
+}
+
+.counterpart-entities-toggle:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+@media (pointer: coarse) {
+  .counterpart-entity-item { min-height: 44px; }
+}

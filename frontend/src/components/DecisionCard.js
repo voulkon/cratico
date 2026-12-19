@@ -7,6 +7,7 @@ import apiClient from '../api/client';
 import { getAIModels } from '../api/aiApi';
 import ModelDropdown from './ModelDropdown';
 import CollapsibleCard from './CollapsibleCard';
+import DecisionCounterparts from './DecisionCounterparts';
 import './DecisionCard.css';
 
 import {OrganizationIcon, PenIcon, CalendarIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, LoaderIcon, FileSearchIcon, AlertIcon} from './Icons.js';
@@ -44,7 +45,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const [aiOpen, setAiOpen] = useState(false);
 
   const [entityRelationships, setEntityRelationships] = useState(null);
-  const [showAllCounterparts, setShowAllCounterparts] = useState(false);
   // Track which AI summaries are expanded (by analysis id or index)
   const [expandedSummaries, setExpandedSummaries] = useState({});
 
@@ -220,9 +220,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const viewedCounterpart = counterpartEntities?.find(
     (ent) => ent.entity?.afm === decision.counterpart_afm
   );
-  const visibleCounterparts = showAllCounterparts
-    ? counterpartEntities
-    : counterpartEntities?.slice(0, 5);
 
   return (
     <div className={`decision-card ${isLastItem ? 'last-item' : ''}`}>
@@ -280,35 +277,14 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         <div className="info-content">
           <div className="amount-label">{t('decisionCard.decisionTotal')}</div>
           <div className="amount-display">{formatAmount(decisionTotalAmount)}</div>
-          {counterpartAmount != null && (
-            <div className="counterpart-amount-display">
-              {formatAmount(counterpartAmount)}
-              {viewedCounterpart?.entity?.name && (
-                <>
-                  <span className="recipient-arrow">→</span>
-                  <button
-                    className="recipient-name"
-                    onClick={() => handleEntityClick(viewedCounterpart.entity.afm)}
-                    title={t('decisionCard.viewEntityDetails')}
-                  >
-                    {viewedCounterpart.entity.name}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
-          {counterpartAmount == null && mainRecipient && (
-            <div className="recipient-display">
-              <span className="recipient-arrow">→</span>
-              <button
-                className="recipient-name"
-                onClick={() => handleEntityClick(mainRecipient.entity.afm)}
-                title={t('decisionCard.viewEntityDetails')}
-              >
-                {mainRecipient.entity.name}
-              </button>
-            </div>
-          )}
+          <DecisionCounterparts
+            entities={counterpartEntities}
+            counterpartAmount={counterpartAmount}
+            viewedCounterpart={viewedCounterpart}
+            mainRecipient={mainRecipient}
+            onEntityClick={handleEntityClick}
+            formatAmount={formatAmount}
+          />
         </div>
       </div>
 
@@ -330,46 +306,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
               </button>
             </React.Fragment>
           ))}
-        </div>
-      )}
-
-      {/* Every counterpart, never truncated silently. */}
-      {counterpartEntities && counterpartEntities.length > 0 && (
-        <div className="counterpart-entities">
-          <div className="counterpart-entities-title">
-            {t('decisionCard.counterpartEntities')} ({decision.entity_count ?? counterpartEntities.length})
-          </div>
-          {visibleCounterparts.map((ent, idx) => (
-            <button
-              key={`${ent.entity.afm}-${ent.role}-${idx}`}
-              className="counterpart-entity-item"
-              onClick={() => handleEntityClick(ent.entity.afm)}
-              title={t('decisionCard.viewEntityDetails')}
-            >
-              <span className="counterpart-entity-role">{ent.role}</span>
-              <span className="counterpart-entity-name">
-                {ent.entity.name || `AFM: ${ent.entity.afm}`}
-                {ent.occurrences > 1 && (
-                  <span className="counterpart-occurrences"> ×{ent.occurrences}</span>
-                )}
-              </span>
-              {ent.total_amount > 0 && (
-                <span className="counterpart-entity-amount">
-                  {formatAmount(ent.total_amount)}
-                </span>
-              )}
-            </button>
-          ))}
-          {counterpartEntities.length > 5 && (
-            <button
-              className="counterpart-entities-toggle"
-              onClick={() => setShowAllCounterparts((value) => !value)}
-            >
-              {showAllCounterparts
-                ? t('decisionCard.showFewerCounterparts')
-                : t('decisionCard.showAllCounterparts', { count: counterpartEntities.length })}
-            </button>
-          )}
         </div>
       )}
 
