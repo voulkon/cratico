@@ -61,6 +61,8 @@
   "common": {
     "showingResults" : "Εμφάνιση {start}–{end} από {total}",
     "loading": "Φόρτωση...",
+    "pauseAnimation": "Παύση κίνησης",
+    "resumeAnimation": "Συνέχιση κίνησης",
     "error": "Σφάλμα",
     "close": "Κλείσιμο",
     "cancel": "Ακύρωση",
@@ -166,9 +168,7 @@
     "searchOnGoogle": "Αναζήτηση στο Google"
   },
   "entityDetail": {
-    "loadingEntity": "Φόρτωση λεπτομερειών {entityType}...",
-    "loadingData": "Φόρτωση δεδομένων για ID: {entityId}",
-    "loadingTemporal": "Φόρτωση χρονικών δεδομένων...",
+    "drillingTitle": "Μισό λεπτό, ανακτούμε τα δεδομένα που χρειάζεστε...",
     "noDataAvailable": "Δεν Υπάρχουν Διαθέσιμα Δεδομένα",
     "noDataTemporal": "Δεν υπάρχουν δεδομένα για αυτή τη χρονική περίοδο",
     "entityLabel": "Οντότητα: {entityType} (ID: {entityId})",
@@ -293,7 +293,7 @@
     "viewEntityDetails": "Προβολή στοιχείων οντότητας"
   },
   "afmEntityDetail": {
-    "loadingEntity": "Φόρτωση οντότητας ΑΦΜ {afm}...",
+    "drillingDetail": "ΑΦΜ {afm}",
     "errorLoadingEntity": "Σφάλμα φόρτωσης οντότητας ΑΦΜ",
     "entityNotFound": "Η οντότητα ΑΦΜ δεν βρέθηκε",
     "entityNotFoundMessage": "Η οντότητα με ΑΦΜ {afm} δεν μπόρεσε να βρεθεί.",
