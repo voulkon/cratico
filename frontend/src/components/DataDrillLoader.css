@@ -1,0 +1,161 @@
+.data-drill-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  min-height: min(62vh, 520px);
+  padding: var(--spacing-xxxl) var(--spacing-xl);
+  text-align: center;
+  color: var(--text-color);
+}
+
+.data-drill-loader__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  max-width: 34rem;
+}
+
+.data-drill-loader__art {
+  max-width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.data-drill-loader__art--land {
+  width: clamp(112px, 24vw, 136px);
+  aspect-ratio: 160 / 100;
+}
+
+.data-drill-loader__art--offshore {
+  width: clamp(128px, 28vw, 168px);
+  aspect-ratio: 180 / 110;
+}
+
+.data-drill-loader__title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.25rem, 2.6vw, 1.6rem);
+  line-height: 1.3;
+  color: var(--text-color);
+  text-wrap: balance;
+}
+
+.data-drill-loader__detail {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+
+.data-drill-loader__pause {
+  min-height: 44px;
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-color);
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.data-drill-loader__pause:hover,
+.data-drill-loader__pause:active {
+  background-color: var(--hover-bg);
+  border-color: var(--palette-primary);
+}
+
+.data-drill-loader__pause:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.dd-rig {
+  animation: dd-bob 1.6s ease-in-out infinite;
+}
+
+.dd-flutes {
+  animation: dd-auger 0.9s linear infinite;
+}
+
+.dd-wave--a {
+  animation: dd-sway 4.5s ease-in-out infinite;
+}
+
+.dd-wave--b {
+  animation: dd-sway 5.5s ease-in-out infinite reverse;
+  animation-delay: -1.5s;
+}
+
+.dd-chip {
+  opacity: 0;
+  animation: dd-chip-left 1.9s ease-out infinite;
+}
+
+.dd-chip--1 {
+  animation-delay: 0s;
+}
+
+.dd-chip--2 {
+  animation-name: dd-chip-right;
+  animation-delay: -0.6s;
+}
+
+.dd-chip--3 {
+  animation-name: dd-chip-up;
+  animation-delay: -1.2s;
+}
+
+.data-drill-loader.is-paused .dd-rig,
+.data-drill-loader.is-paused .dd-flutes,
+.data-drill-loader.is-paused .dd-wave,
+.data-drill-loader.is-paused .dd-chip {
+  animation-play-state: paused;
+}
+
+@keyframes dd-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+
+@keyframes dd-auger {
+  from { transform: translateY(0); }
+  to { transform: translateY(-14px); }
+}
+
+@keyframes dd-sway {
+  0%, 100% { transform: translateX(-4px); }
+  50% { transform: translateX(4px); }
+}
+
+@keyframes dd-chip-left {
+  0% { opacity: 0; transform: translate(0, 0); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(-12px, -12px); }
+}
+
+@keyframes dd-chip-right {
+  0% { opacity: 0; transform: translate(0, 0); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(12px, -10px); }
+}
+
+@keyframes dd-chip-up {
+  0% { opacity: 0; transform: translate(0, 0); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translate(-4px, -16px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dd-rig,
+  .dd-flutes,
+  .dd-wave,
+  .dd-chip {
+    animation: none;
+  }
+}

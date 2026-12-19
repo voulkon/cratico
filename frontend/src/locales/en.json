@@ -61,6 +61,8 @@
   "common": {
     "showingResults" : "Showing {start}–{end} of {total}",
     "loading": "Loading...",
+    "pauseAnimation": "Pause animation",
+    "resumeAnimation": "Resume animation",
     "error": "Error",
     "close": "Close",
     "cancel": "Cancel",
@@ -166,9 +168,7 @@
     "searchOnGoogle": "Search on Google"
   },
   "entityDetail": {
-    "loadingEntity": "Loading {entityType} details...",
-    "loadingData": "Loading data for ID: {entityId}",
-    "loadingTemporal": "Loading temporal data...",
+    "drillingTitle": "Hang on tight, we're drilling for the data you need...",
     "noDataAvailable": "No Data Available",
     "noDataTemporal": "No data for this time period",
     "entityLabel": "Entity: {entityType} (ID: {entityId})",
@@ -293,7 +293,7 @@
     "viewEntityDetails": "View entity details"
   },
   "afmEntityDetail": {
-    "loadingEntity": "Loading entity AFM {afm}...",
+    "drillingDetail": "AFM {afm}",
     "errorLoadingEntity": "Error loading AFM entity",
     "entityNotFound": "AFM Entity not found",
     "entityNotFoundMessage": "Entity with AFM {afm} could not be found.",

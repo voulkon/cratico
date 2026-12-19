@@ -10,6 +10,7 @@ import DecisionList from '../components/DecisionList';
 import DecisionsToolbar from '../components/DecisionsToolbar';
 import CollapsibleCard from '../components/CollapsibleCard';
 import StatisticsGrid from '../components/StatisticsGrid';
+import DataDrillLoader from '../components/DataDrillLoader';
 import useUrlFilters from '../hooks/useUrlFilters';
 import useDocumentContent from '../hooks/useDocumentContent';
 import useDecisionsList from '../hooks/useDecisionsList';
@@ -417,17 +418,15 @@ const EntityDetailPage = () => {
 
   // Loading states (date range loading, or entity metadata not yet available while decisions are loading)
   if (dateRangeLoading || (loading && !entityData)) {
+    const loadingDetail = explorationMode === 'temporal'
+      ? parseTemporalDateRange()?.label
+      : t('entityDetail.entityLabel', { entityType, entityId });
+
     return (
-      <div style={{ padding: 'var(--spacing-xl)', textAlign: 'center' }}>
-        {explorationMode === 'temporal' ? (
-          <h2>{t('entityDetail.loadingTemporal')}</h2>
-        ) : (
-          <>
-            <h2>{t('entityDetail.loadingEntity', { entityType })}</h2>
-            <div>{t('entityDetail.loadingData', { entityId })}</div>
-          </>
-        )}
-      </div>
+      <DataDrillLoader
+        title={t('entityDetail.drillingTitle')}
+        detail={loadingDetail}
+      />
     );
   }
 
