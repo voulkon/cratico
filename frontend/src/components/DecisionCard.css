@@ -505,81 +505,6 @@
 .entities-content,
 .no-entities-message { display: none; }
 
-/* ---------- Counterpart entities (centered pills) ---------- */
-.counterpart-entities {
-  margin-top: var(--spacing-sm);
-  padding-top: var(--spacing-sm);
-  border-top: 1px solid var(--border-color);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--spacing-xs);
-  max-width: 100%;
-  margin-bottom: var(--spacing-sm);
-}
-
-.counterpart-entities-title {
-  font-size: var(--font-xs);
-  font-weight: 600;
-  color: var(--muted-text);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  margin-bottom: 2px;
-  text-align: center;
-}
-
-.counterpart-entity-item {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  width: 100%;
-  max-width: 100%;
-  padding: 2px var(--spacing-sm);
-  border: none;
-  background: var(--hover-bg);
-  cursor: pointer;
-  border-radius: var(--radius-full);
-  transition: background-color 0.15s ease;
-  font-size: var(--font-xs);
-  text-align: center;
-  justify-content: center;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.counterpart-entity-item:hover {
-  background-color: var(--palette-bg-subtle);
-}
-
-.counterpart-entity-role {
-  font-size: 0.65rem;
-  color: var(--muted-text);
-  background: var(--card-bg);
-  padding: 1px 5px;
-  border-radius: var(--radius-full);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-.counterpart-entity-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--accent-text, var(--palette-primary));
-  font-weight: 500;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-  text-align: center;
-  font-size: var(--font-xs);
-}
-
-.counterpart-entity-amount {
-  font-weight: 600;
-  color: var(--text-color);
-  white-space: nowrap;
-  font-size: var(--font-xs);
-  flex-shrink: 0;
-}
-
 /* CollapsibleCard overrides inside DecisionCard */
 .dc-collapsible {
   margin: var(--spacing-sm) 0;
@@ -767,32 +692,4 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   text-align: center;
-}
-
-.counterpart-amount-display {
-  font-size: var(--font-sm);
-  color: var(--muted-text);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-xs);
-  flex-wrap: wrap;
-  max-width: 100%;
-}
-
-.counterpart-occurrences {
-  color: var(--muted-text);
-  font-weight: 400;
-  white-space: nowrap;
-}
-
-.counterpart-entities-toggle {
-  align-self: center;
-  background: none;
-  border: none;
-  color: var(--accent-text, var(--palette-primary));
-  cursor: pointer;
-  font-size: var(--font-xs);
-  padding: 2px var(--spacing-sm);
-  text-decoration: underline;
 }
