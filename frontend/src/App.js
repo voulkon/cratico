@@ -23,6 +23,7 @@ import VerifyEmailPage from "./pages/VerifyEmailPage";
 import LoginPage from "./pages/LoginPage";
 import PersonPage from "./pages/PersonPage";
 import Clock from "./components/Clock";
+import DrillLoaderPreviewPage from "./pages/DrillLoaderPreviewPage";
 import AccessDenied from "./components/AccessDenied";
 import LibrarySidebar from "./components/LibrarySidebar";
 import NotificationSidebar from "./components/NotificationSidebar";
@@ -215,6 +216,7 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/organizations" element={<DevPage />} />
             <Route path="/dev" element={<Navigate to="/organizations" />} />
+            <Route path="/dev/drill-loader" element={<DrillLoaderPreviewPage />} />
             <Route path="/search" element={<SearchResults />} />
             <Route path="/search-example" element={<SuperSearchExample />} />
             <Route path="/entity/:entityType/:entityId" element={<EntityDetailPage />} />

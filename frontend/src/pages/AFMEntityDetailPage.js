@@ -14,6 +14,7 @@ import DecisionList from '../components/DecisionList';
 import DecisionsToolbar from '../components/DecisionsToolbar';
 import StatisticsGrid from '../components/StatisticsGrid';
 import TimeRangeSection from '../components/TimeRangeSection';
+import DataDrillLoader from '../components/DataDrillLoader';
 import { createDynamicDateRangeUtils, formatAmount, resolveInitialDateRange } from '../utils/dateUtils';
 import './AFMEntityDetailPage.css';
 
@@ -307,10 +308,10 @@ const AFMEntityDetailPage = () => {
 
   if (dateRangeLoading || (loading && !entity)) {
     return (
-      <div className="loading-container">
-        <h2>{t('afmEntityDetail.loadingEntity', { afm })}</h2>
-        <div className="spinner"></div>
-      </div>
+      <DataDrillLoader
+        title={t('entityDetail.drillingTitle')}
+        detail={t('afmEntityDetail.drillingDetail', { afm })}
+      />
     );
   }
 
