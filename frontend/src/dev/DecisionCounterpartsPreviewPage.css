@@ -1,0 +1,19 @@
+.decision-counterparts-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.decision-counterparts-preview__surface {
+  padding: var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--card-bg);
+}
+
+.decision-counterparts-preview__feedback {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+}

@@ -1,0 +1,12 @@
+.counterparts-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
+.counterparts-preview__note {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+}
