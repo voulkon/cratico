@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import BrowsePage from "./pages/BrowsePage";
 import HomePage from "./pages/HomePage";
 import DevPage from "./pages/OrganizationsPage";
@@ -215,7 +215,6 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/share/folder/:slug" element={<SharedFolderPage />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/organizations" element={<DevPage />} />
-            <Route path="/dev" element={<Navigate to="/organizations" />} />
             <Route path="/dev/*" element={<DevRoutes />} />
             <Route path="/search" element={<SearchResults />} />
             <Route path="/search-example" element={<SuperSearchExample />} />
