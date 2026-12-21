@@ -6,8 +6,8 @@
   "homepage": {
     "notableRecentDecisions" : "Notable Recent Decisions",
     "title": "Crati.Co",
+    "tagline": "Observatory of Diavgeia.gov.gr",
     "searchPlaceholder": "Search decisions, organizations, entities...",
-    "subtitle": "Discover and analyze public decisions across all government organizations",
     "browse": "Browse organizations",
     "mostActiveOrganizations": "Most Active Organizations",
     "highestPayments": "Highest Payments",
