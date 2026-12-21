@@ -27,21 +27,17 @@
   padding-top: var(--top-controls-offset);
 }
 
-/* On mobile the controls start collapsed (see App.js), so the collapsed
-   width must apply — otherwise the expanded-width override below would
-   eat nearly the whole screen. Specificity ties with .controls-collapsed,
-   so we repeat the collapsed value here to win on source order. */
+/* On mobile the controls start collapsed (see App.js). The collapsed toggle
+   lives inside the fixed top band, so the rest of the page does not need a
+   permanently reserved right strip. Only reserve space while expanded. */
 @media (max-width: 768px) {
   .main-area,
   .main-area.controls-collapsed {
-    padding-right: var(--controls-collapsed-width);
+    padding-right: 0;
   }
-}
 
-@media (max-width: 480px) {
-  .main-area,
-  .main-area.controls-collapsed {
-    padding-right: var(--controls-collapsed-width);
+  .main-area:not(.controls-collapsed) {
+    padding-right: var(--controls-expanded-width-vertical);
   }
 }
 

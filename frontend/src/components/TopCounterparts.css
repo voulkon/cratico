@@ -360,6 +360,77 @@
 /* Relationship Pair Card Styles (for temporal exploration) */
 .relationship-pair-card {
   min-height: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  margin-bottom: var(--spacing-sm);
+  border-radius: var(--radius-md);
+  text-align: left;
+}
+
+.relationship-pair-card:last-child {
+  margin-bottom: 0;
+}
+
+.relationship-pair-card .counterpart-header {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: var(--spacing-sm);
+}
+
+.relationship-pair-card .pair-names {
+  align-items: flex-start;
+}
+
+.relationship-pair-card .pair-org,
+.relationship-pair-card .pair-entity {
+  align-items: flex-start;
+}
+
+.relationship-pair-card .pair-label {
+  justify-content: flex-start;
+  text-align: left;
+  font-size: var(--font-md);
+  line-height: 1.25;
+}
+
+.relationship-pair-card .pair-connector {
+  display: none;
+}
+
+.relationship-pair-card .pair-entity-details {
+  justify-content: flex-start;
+}
+
+.relationship-pair-card .counterpart-stats {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 2px;
+  width: auto;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.relationship-pair-card .counterpart-stats::before {
+  display: none;
+}
+
+.relationship-pair-card .stat-value.amount {
+  font-size: var(--font-md);
+  padding: 2px var(--spacing-sm);
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  max-width: none;
+}
+
+.relationship-pair-card .stat-subtitle {
+  font-size: var(--font-xs);
+  text-align: right;
+  white-space: nowrap;
 }
 
 .pair-names {
@@ -579,6 +650,23 @@
     gap: 4px;
   }
 
+  .relationship-pair-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--spacing-xs) var(--spacing-sm);
+    padding: var(--spacing-sm);
+    margin-bottom: var(--spacing-xs);
+  }
+
+  .relationship-pair-card .pair-label {
+    font-size: var(--font-sm);
+    line-height: 1.25;
+  }
+
+  .relationship-pair-card .pair-entity-details {
+    gap: var(--spacing-xs);
+  }
+
   .counterpart-header {
     justify-content: flex-start;
     width: 100%;
@@ -624,18 +712,34 @@
   }
 
   .counterparts-info {
-    flex-direction: column;
+    flex-direction: row;
     gap: 6px;
+    margin-bottom: var(--spacing-xs);
+    font-size: var(--font-xs);
   }
 
   .section-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-sm);
+    margin-bottom: var(--spacing-sm);
+  }
+
+  .section-title {
+    flex: 1 1 0;
+    min-width: 0;
   }
 
   .toggle-switch {
+    flex-basis: 100%;
     width: 100%;
-    justify-content: space-between;
+    min-height: 44px;
+    justify-content: flex-start;
+    gap: var(--spacing-sm);
+  }
+
+  .toggle-label {
+    white-space: normal;
+    line-height: 1.2;
   }
 }
