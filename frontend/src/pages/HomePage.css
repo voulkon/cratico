@@ -43,7 +43,7 @@
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
-  padding: var(--spacing-xl);
+  padding: var(--spacing-lg);
   display: flex;
   flex-direction: column;
   min-width: 0;           /* CRITICAL: prevent grid blowout */
@@ -53,16 +53,19 @@
 /* Section header (used by TopRelationshipPairs internally) */
 .section-header {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: var(--spacing-sm);
   margin-bottom: var(--spacing-md);
   min-width: 0;           /* contain long titles */
 }
 
 .section-title {
+  flex: 1;
+  min-width: 0;
   font-size: var(--font-lg);
   font-weight: var(--font-bold);
   color: var(--text-color);
+  margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -94,11 +97,9 @@
 
 /* Responsive Design */
 @media (max-width: 768px) {
-  /* Collapse the huge right padding — main-area already reserves space
-     for the controls column, so the container only needs a small gutter. */
   .homepage-container {
-    padding-left: var(--spacing-md);
-    padding-right: var(--spacing-md);
+    padding-left: var(--spacing-sm);
+    padding-right: var(--spacing-sm);
   }
 
   /* Compact the card padding so content isn't buried in whitespace. */

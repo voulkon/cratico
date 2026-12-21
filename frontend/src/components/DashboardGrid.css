@@ -63,7 +63,7 @@
 /* Featured section: spans full grid width */
 .dashboard-grid-section--featured {
   grid-column: 1 / -1;
-  max-height: 620px;      /* slightly taller when spanning full width */
+  max-height: 360px;      /* keep the hero dashboard above the fold */
 }
 
 /* Section header (title + controls) */
@@ -465,6 +465,10 @@
   }
 
   /* Reduce inner padding so nested content gets more room. */
+  .dashboard-grid-header {
+    padding: var(--spacing-sm);
+  }
+
   .dashboard-grid-content {
     padding: var(--spacing-sm);
     gap: var(--spacing-sm);
@@ -472,5 +476,9 @@
 
   .dashboard-grid-section {
     max-height: 420px;
+  }
+
+  .dashboard-grid-section--featured {
+    max-height: 320px;
   }
 }
