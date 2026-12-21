@@ -423,7 +423,7 @@
     "unknown": "Unknown"
   },
   "relationships": {
-    "topPairs": "Top Organization × Entity Relationships",
+    "topPairs": "Top Relationships",
     "pairs": "pairs",
     "afmLabel": "AFM"
   },
@@ -612,7 +612,9 @@
     "bothDatesRequired": "Both dates are required",
     "exploreInDetail": "Explore this period in detail",
     "invalidDate": "Please enter valid dates",
-    "openCalendar": "Open calendar"
+    "openCalendar": "Open calendar",
+    "scrollLeft": "Scroll periods left",
+    "scrollRight": "Scroll periods right"
   },
   "companyPersonsTable": {
     "sectionTitle": "Administration / Representatives",
