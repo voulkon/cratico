@@ -157,16 +157,38 @@ export const groupEntityRelationships = (relationships) => {
 
 /**
  * Extract counterpart entities from preloaded decision data.
- * Returns entities excluding "org" role, sorted by amount descending.
+ * Excludes the "org" role and merges rows for the same entity across roles,
+ * sorted by amount descending.
  * @param {Object} decision - The decision object with preloaded entities array
  * @returns {Array|null} Counterpart entities or null
  */
 export const getCounterpartEntities = (decision) => {
   if (!decision?.entities || !Array.isArray(decision.entities)) return null;
 
-  return decision.entities
-    .filter(e => e.role?.toLowerCase() !== 'org')
-    .sort((a, b) => (b.total_amount || 0) - (a.total_amount || 0));
+  const grouped = new Map();
+
+  decision.entities.forEach((entry) => {
+    if (entry.role?.toLowerCase() === 'org') return;
+
+    const key = entry.entity?.afm || `${entry.entity?.name || ''}-${entry.role || ''}`;
+    const existing = grouped.get(key);
+
+    if (existing) {
+      existing.total_amount = (existing.total_amount || 0) + (entry.total_amount || 0);
+      existing.occurrences = (existing.occurrences || 1) + (entry.occurrences || 1);
+      return;
+    }
+
+    grouped.set(key, {
+      ...entry,
+      total_amount: entry.total_amount || 0,
+      occurrences: entry.occurrences || 1,
+    });
+  });
+
+  return Array.from(grouped.values()).sort(
+    (a, b) => (b.total_amount || 0) - (a.total_amount || 0)
+  );
 };
 
 /**

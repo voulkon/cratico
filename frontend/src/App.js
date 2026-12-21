@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import BrowsePage from "./pages/BrowsePage";
 import HomePage from "./pages/HomePage";
 import DevPage from "./pages/OrganizationsPage";
@@ -23,7 +23,7 @@ import VerifyEmailPage from "./pages/VerifyEmailPage";
 import LoginPage from "./pages/LoginPage";
 import PersonPage from "./pages/PersonPage";
 import Clock from "./components/Clock";
-import DrillLoaderPreviewPage from "./pages/DrillLoaderPreviewPage";
+import DevRoutes from "./dev/DevRoutes";
 import AccessDenied from "./components/AccessDenied";
 import LibrarySidebar from "./components/LibrarySidebar";
 import NotificationSidebar from "./components/NotificationSidebar";
@@ -215,8 +215,7 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/share/folder/:slug" element={<SharedFolderPage />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/organizations" element={<DevPage />} />
-            <Route path="/dev" element={<Navigate to="/organizations" />} />
-            <Route path="/dev/drill-loader" element={<DrillLoaderPreviewPage />} />
+            <Route path="/dev/*" element={<DevRoutes />} />
             <Route path="/search" element={<SearchResults />} />
             <Route path="/search-example" element={<SuperSearchExample />} />
             <Route path="/entity/:entityType/:entityId" element={<EntityDetailPage />} />

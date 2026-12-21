@@ -1,0 +1,99 @@
+.decision-card-preview {
+  width: 100%;
+  max-width: var(--content-max-width);
+  margin: 0 auto;
+  padding: var(--spacing-xl);
+  color: var(--text-color);
+}
+
+.decision-card-preview__controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-lg);
+  margin-bottom: var(--spacing-xl);
+  padding: var(--spacing-lg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--card-bg);
+}
+
+.decision-card-preview__group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.decision-card-preview__legend {
+  margin-bottom: var(--spacing-sm);
+  padding: 0;
+  font-family: var(--font-sans);
+  font-size: var(--font-xs);
+  font-weight: var(--font-semibold);
+  color: var(--text-color);
+}
+
+.decision-card-preview__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.decision-card-preview__option {
+  min-height: 44px;
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-color);
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.decision-card-preview__option:hover,
+.decision-card-preview__option:active {
+  background-color: var(--hover-bg);
+}
+
+.decision-card-preview__option[aria-pressed="true"] {
+  border-width: 2px;
+  border-color: var(--palette-primary);
+  background-color: var(--hover-bg);
+  font-weight: var(--font-semibold);
+}
+
+.decision-card-preview__option:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.decision-card-preview__stage {
+  margin: 0 auto;
+  padding: var(--spacing-lg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--bg-color);
+  overflow: hidden;
+  transition: max-width 0.2s ease;
+}
+
+.decision-card-preview__stage--wide {
+  max-width: 100%;
+}
+
+.decision-card-preview__stage--mobile {
+  max-width: 390px;
+}
+
+@media (max-width: 768px) {
+  .decision-card-preview {
+    padding: var(--spacing-md);
+  }
+
+  .decision-card-preview__stage {
+    padding: var(--spacing-sm);
+  }
+}

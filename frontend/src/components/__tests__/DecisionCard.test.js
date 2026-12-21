@@ -195,7 +195,7 @@ describe('DecisionCard dual amounts and all counterparts', () => {
 
     expect(screen.getAllByText(/Vendor One/).length).toBeGreaterThan(0);
     expect(screen.queryByText('Org Row')).not.toBeInTheDocument();
-    expect(screen.getByText(/×2/)).toBeInTheDocument();
+    expect(screen.getByText(/×3/)).toBeInTheDocument();
   });
 
   test('expands to all counterparts', () => {

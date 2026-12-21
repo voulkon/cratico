@@ -1,8 +1,8 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useDateRange } from '../contexts/DateRangeContext';
 import { useTranslation } from '../contexts/TranslationContext';
-import { CalendarIcon, CheckIcon, XIcon, AlertIcon, PencilIcon, SearchIcon } from './Icons';
+import { CalendarIcon, CheckIcon, XIcon, AlertIcon, PencilIcon, SearchIcon, ChevronLeft, ChevronRight } from './Icons';
 import './DateRangeSelector.css';
 
 const DateRangeSelector = ({ className = '' }) => {
@@ -17,6 +17,54 @@ const DateRangeSelector = ({ className = '' }) => {
   const [validationError, setValidationError] = useState('');
   const startInputRef = useRef(null);
   const endInputRef = useRef(null);
+  const periodButtonsRef = useRef(null);
+  const [periodScroll, setPeriodScroll] = useState({ left: false, right: false });
+
+  const updatePeriodScroll = useCallback(() => {
+    const el = periodButtonsRef.current;
+    if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    const next = {
+      left: el.scrollLeft > 1,
+      right: maxScroll - el.scrollLeft > 1,
+    };
+    setPeriodScroll((prev) => (
+      prev.left === next.left && prev.right === next.right ? prev : next
+    ));
+  }, []);
+
+  useEffect(() => {
+    const el = periodButtonsRef.current;
+    if (!el) return undefined;
+
+    updatePeriodScroll();
+    el.addEventListener('scroll', updatePeriodScroll, { passive: true });
+    window.addEventListener('resize', updatePeriodScroll);
+
+    let observer;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updatePeriodScroll);
+      observer.observe(el);
+    }
+
+    return () => {
+      el.removeEventListener('scroll', updatePeriodScroll);
+      window.removeEventListener('resize', updatePeriodScroll);
+      if (observer) observer.disconnect();
+    };
+  }, [updatePeriodScroll]);
+
+  const scrollPeriods = (direction) => {
+    const el = periodButtonsRef.current;
+    if (!el) return;
+    const amount = Math.max(Math.round(el.clientWidth * 0.66), 160);
+    const target = el.scrollLeft + direction * amount;
+    if (typeof el.scrollTo === 'function') {
+      el.scrollTo({ left: target, behavior: 'smooth' });
+    } else {
+      el.scrollLeft = target;
+    }
+  };
 
   // Format date to DD/MM/YYYY for display
   const formatDateForDisplay = (dateString) => {
@@ -170,21 +218,45 @@ const DateRangeSelector = ({ className = '' }) => {
   return (
     <div className={`date-range-selector ${className}`}>
       <div className="period-controls">
-        <div className="period-buttons">
-          {periods.map(({ value, label }) => (
+        <div className="period-buttons-wrap">
+          {periodScroll.left && (
             <button
-              key={value}
-              className={`period-button ${period === value ? 'active' : ''}`}
-              onClick={() => {
-                setPeriod(value);
-                if (value === 'custom') {
-                  setIsEditing(true);
-                }
-              }}
+              type="button"
+              className="period-scroll-button period-scroll-button--left"
+              onClick={() => scrollPeriods(-1)}
+              aria-label={t('dateRange.scrollLeft') || 'Scroll periods left'}
+              title={t('dateRange.scrollLeft') || 'Scroll periods left'}
             >
-              {label}
+              <ChevronLeft size={16} />
             </button>
-          ))}
+          )}
+          <div className="period-buttons" ref={periodButtonsRef}>
+            {periods.map(({ value, label }) => (
+              <button
+                key={value}
+                className={`period-button ${period === value ? 'active' : ''}`}
+                onClick={() => {
+                  setPeriod(value);
+                  if (value === 'custom') {
+                    setIsEditing(true);
+                  }
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {periodScroll.right && (
+            <button
+              type="button"
+              className="period-scroll-button period-scroll-button--right"
+              onClick={() => scrollPeriods(1)}
+              aria-label={t('dateRange.scrollRight') || 'Scroll periods right'}
+              title={t('dateRange.scrollRight') || 'Scroll periods right'}
+            >
+              <ChevronRight size={16} />
+            </button>
+          )}
         </div>
         <button
           className="explore-button"
