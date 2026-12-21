@@ -1,0 +1,49 @@
+import React from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from '../contexts/TranslationContext';
+import SuperSearch from './SuperSearch';
+import LogoGlyph from './LogoGlyph';
+import { GlobeIcon } from './Icons';
+import './HomeHero.css';
+
+const HomeHero = () => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+
+  return (
+    <section className="hero-section">
+      <div className="hero-content">
+        <div className="hero-brand">
+          <LogoGlyph size={40} />
+          <div className="hero-wordmark">
+            <h1 className="hero-title">
+              {t('homepage.title')}
+            </h1>
+            <p className="hero-tagline">
+              {t('homepage.tagline')}
+            </p>
+          </div>
+        </div>
+
+        <div className="hero-action-bar">
+          <SuperSearch
+            placeholder={t('homepage.searchPlaceholder')}
+            autoFocus={false}
+            showFullResults={true}
+            className="hero-super-search"
+          />
+          <button
+            className="homepage-browse-btn"
+            onClick={() => navigate('/browse')}
+            title={t('homepage.browse')}
+          >
+            <GlobeIcon size={18} />
+            {t('homepage.browse')}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};
+
+export default HomeHero;
