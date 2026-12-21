@@ -18,10 +18,54 @@
   flex-wrap: wrap;
 }
 
+.period-buttons-wrap {
+  position: relative;
+  min-width: 0;
+}
+
 .period-buttons {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.period-scroll-button {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  color: var(--text-color);
+  box-shadow: 0 2px 6px var(--shadow);
+  transform: translateY(-50%);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.period-scroll-button--left {
+  left: 0;
+}
+
+.period-scroll-button--right {
+  right: 0;
+}
+
+.period-scroll-button:hover {
+  border-color: var(--palette-primary);
+  background: var(--hover-bg);
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.period-scroll-button:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
 }
 
 .explore-button {
@@ -263,5 +307,52 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (max-width: 768px) {
+  .date-range-selector {
+    align-items: stretch;
+    gap: var(--spacing-sm);
+  }
+
+  .period-controls {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: var(--spacing-sm);
+  }
+
+  .period-buttons-wrap {
+    width: 100%;
+  }
+
+  .period-buttons {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .period-buttons::-webkit-scrollbar {
+    display: none;
+  }
+
+  .period-button,
+  .explore-button {
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: var(--spacing-xs) var(--spacing-md);
+  }
+
+  .explore-button {
+    align-self: center;
+  }
+
+  .date-range-display {
+    align-self: center;
   }
 }
