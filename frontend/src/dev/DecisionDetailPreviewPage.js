@@ -210,6 +210,7 @@ const DecisionDetailPreviewPage = () => {
       return (
         <div className="decision-detail-preview__component">
           <AIAnalysesCard
+            variant="summary"
             analyses={analyses}
             models={PREVIEW_AI_MODELS}
             selectedModel={selectedModel}
@@ -219,8 +220,17 @@ const DecisionDetailPreviewPage = () => {
             }}
             requesting={false}
           />
+          <AIAnalysesCard
+            variant="history"
+            analyses={analyses}
+            models={PREVIEW_AI_MODELS}
+            selectedModel={selectedModel}
+            onSelectModel={setSelectedModel}
+            onRequestSummary={() => {}}
+            requesting={false}
+          />
           <p className="decision-detail-preview__feedback" role="status">
-            {feedback || 'Expand a completed summary or request a new one.'}
+            {feedback || 'Request a new summary; past analyses render below.'}
           </p>
         </div>
       );
@@ -239,13 +249,21 @@ const DecisionDetailPreviewPage = () => {
       return (
         <div className="decision-detail-preview__component">
           <OneLinerAttemptsCard
+            variant="summary"
             attempts={attempts}
             defaultOneLinerId={501}
             onRegenerate={() => setFeedback('One-liner regeneration requested.')}
             requesting={false}
           />
+          <OneLinerAttemptsCard
+            variant="history"
+            attempts={attempts}
+            defaultOneLinerId={501}
+            onRegenerate={() => {}}
+            requesting={false}
+          />
           <p className="decision-detail-preview__feedback" role="status">
-            {feedback || 'Open the card or request regeneration.'}
+            {feedback || 'Request regeneration; earlier attempts render below.'}
           </p>
         </div>
       );

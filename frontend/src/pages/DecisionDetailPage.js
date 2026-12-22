@@ -3,8 +3,6 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
-import { getAIModels } from '../api/aiApi';
-import AIAnalysesCard from '../components/AIAnalysesCard';
 import OneLinerAttemptsCard from '../components/OneLinerAttemptsCard';
 import AnnotatedText from '../components/AnnotatedText';
 import TopBarSlot from '../components/TopBarSlot';
@@ -12,6 +10,7 @@ import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './DecisionDetailPage.css';
 import '../components/StatCard.css';
+import '../components/StatisticsGrid.css';
 import EntityDisplay from '../components/EntityDisplay';
 import { formatAmount, formatDate } from '../utils/dateUtils';
 import { getHeroAmount, showInvalidAmountHero } from '../utils/decisionUtils';
@@ -19,7 +18,6 @@ import { useDecisionAI } from '../hooks/useDecisionAI';
 import { useTextProcesses } from '../hooks/useTextProcesses';
 import CollapsibleCard from '../components/CollapsibleCard';
 import {
-  FinancialIcon,
   CalendarIcon,
   DocumentTypeIcon,
   OrganizationIcon,
@@ -40,6 +38,8 @@ import {
   AlertIcon
 } from '../components/Icons';
 
+const HERO_COUNTERPARTS_PREVIEW = 4;
+
 const DecisionDetailPage = () => {
   const { ada: id } = useParams();
   const navigate = useNavigate();
@@ -51,6 +51,7 @@ const DecisionDetailPage = () => {
   const [relatedDecisions, setRelatedDecisions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [showAllCounterparts, setShowAllCounterparts] = useState(false);
 
  // Document content (inline)
   const [docContent, setDocContent] = useState(null);       // raw_text when COMPLETED
@@ -144,7 +145,7 @@ const DecisionDetailPage = () => {
     fetchDecisionData();
   }, [fetchDecisionData]);
 
-  const { aiAnalyses, requestExtraction, requestAISummary, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
+  const { aiAnalyses, requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
 
   // One-liner attempts history (all attempts, newest first)
   const oneLinerAttempts = useMemo(
@@ -161,18 +162,7 @@ const DecisionDetailPage = () => {
     handleRunProcess,
   } = useTextProcesses(id, fetchDocumentContent);
 
-  // Model selection for AI summarization
-  const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState('');
-  const [aiRequesting, setAiRequesting] = useState(false);
   const [oneLinerRequesting, setOneLinerRequesting] = useState(false);
-
-  // Fetch available models for the dropdown
-  useEffect(() => {
-    getAIModels().then(data => {
-      if (data?.models) setModels(data.models);
-    }).catch(() => {});
-  }, []);
 
   // AI summary / one-liner polling while anything is RUNNING
   useEffect(() => {
@@ -202,19 +192,6 @@ const DecisionDetailPage = () => {
       alert(typeof err === 'string' ? err : t('decisionDetail.extractionFailed'));
     } finally {
       setDocRequesting(false);
-    }
-  };
-
-  const handleRequestAISummary = async (model = null) => {
-    try {
-      setAiRequesting(true);
-      await requestAISummary(false, model);
-      // Refresh immediately to show the new RUNNING analysis
-      fetchDecisionData();
-    } catch (err) {
-      alert(typeof err === 'string' ? err : t('decisionDetail.aiSummaryFailed'));
-    } finally {
-      setAiRequesting(false);
     }
   };
 
@@ -267,30 +244,32 @@ const DecisionDetailPage = () => {
     }
   };
 
- // Compute main recipient from entity relationships
-  // Roles that mark the entity actually receiving funds (as opposed to a
-  // generic counterparty). Ranked: listed roles first, then by amount desc.
-  const MAIN_RECIPIENT_ROLES = ['sponsor', 'creditor'];
+  // Counterpart entities for the hero stack: merge relationships across roles
+  // by AFM, drop the issuing organization (role=org), largest amounts first.
+  const counterpartEntities = useMemo(() => {
+    if (!entityRelationships || !entityRelationships.length) return [];
 
-  const mainRecipient = useMemo(() => {
-    if (!entityRelationships || !entityRelationships.length) return null;
-
-    const candidates = entityRelationships.filter((rel) => {
-      const role = (rel.role || '').toLowerCase();
-      return role !== 'org' && (rel.total_amount || 0) > 0;
+    const grouped = new Map();
+    entityRelationships.forEach((rel) => {
+      if ((rel.role || '').toLowerCase() === 'org') return;
+      const afm = rel.entity?.afm;
+      const key = afm || `${rel.entity?.name || ''}-${rel.role || ''}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        existing.total_amount = (existing.total_amount || 0) + (rel.total_amount || 0);
+        existing.occurrences = (existing.occurrences || 1) + (rel.occurrences || 1);
+        return;
+      }
+      grouped.set(key, {
+        ...rel,
+        total_amount: rel.total_amount || 0,
+        occurrences: rel.occurrences || 1,
+      });
     });
-    if (!candidates.length) return null;
 
-    const roleRank = (rel) => {
-      const role = (rel.role || '').toLowerCase();
-      return MAIN_RECIPIENT_ROLES.some((r) => role.includes(r)) ? 0 : 1;
-    };
-
-    return [...candidates].sort(
-      (a, b) =>
-        roleRank(a) - roleRank(b) ||
-        (b.total_amount || 0) - (a.total_amount || 0)
-    )[0];
+    return Array.from(grouped.values()).sort(
+      (a, b) => (b.total_amount || 0) - (a.total_amount || 0)
+    );
   }, [entityRelationships]);
 
   if (loading) {
@@ -338,47 +317,49 @@ const DecisionDetailPage = () => {
   const invalidAmountOnly = showInvalidAmountHero(decision);
   const invalidReason = decision.invalid_amount_reason;
   const recovery = decision.counterpart_recovery;
-  const selfCounterpartNote =
-    decision.has_self_counterpart && recovery?.status !== 'NEEDS_REVIEW' ? (
-      <p className="amount-invalid-explanation self-counterpart-note">
-        {t('decisionDetail.selfCounterpartNote', {
+  const hasRecoveryNote =
+    !!recovery && (recovery.status === 'APPLIED' || recovery.status === 'NEEDS_REVIEW');
+  const selfCounterpartText =
+    decision.has_self_counterpart && recovery?.status !== 'NEEDS_REVIEW'
+      ? t('decisionDetail.selfCounterpartNote', {
           value: decision.self_counterpart_afm || 'N/A',
-        })}
-      </p>
-    ) : null;
-  const counterpartRecoveryNote = recovery ? (
-    recovery.status === 'APPLIED' ? (
-      <p className="amount-invalid-explanation counterpart-recovery-note">
-        {t('decisionDetail.counterpartRecoveredNote', {
+        })
+      : null;
+  const recoveryAriaLabel =
+    recovery?.status === 'APPLIED'
+      ? t('decisionDetail.counterpartRecoveredNote', {
           recovered: recovery.recovered_afm || 'N/A',
           original: recovery.original_afm || 'N/A',
-        })}
+        })
+      : recovery?.status === 'NEEDS_REVIEW'
+        ? t('decisionDetail.counterpartRecoveryReviewNote')
+        : '';
+  const recoveryNoteContent =
+    recovery?.status === 'APPLIED' ? (
+      <>
+        <p>{recoveryAriaLabel}</p>
         {recovery.confidence != null && (
-          <span className="counterpart-recovery-meta">
-            {' '}
+          <p className="counterpart-recovery-meta">
             {t('decisionDetail.counterpartRecoveredConfidence', {
               method: recovery.method || 'N/A',
               percentage: Math.round(recovery.confidence * 100),
             })}
-          </span>
+          </p>
         )}
         {recovery.evidence && (
-          <span
+          <p
             className="counterpart-recovery-evidence"
             title={recovery.evidence}
           >
-            {' '}
             “{recovery.evidence.length > 120
               ? `${recovery.evidence.slice(0, 120)}…`
               : recovery.evidence}”
-          </span>
+          </p>
         )}
-      </p>
-    ) : recovery.status === 'NEEDS_REVIEW' ? (
+      </>
+    ) : recovery?.status === 'NEEDS_REVIEW' ? (
       <>
-        <p className="amount-invalid-explanation counterpart-recovery-note">
-          {t('decisionDetail.counterpartRecoveryReviewNote')}
-        </p>
+        <p>{recoveryAriaLabel}</p>
         {recovery.candidates && recovery.candidates.length > 0 && (
           <>
             <p className="counterpart-recovery-candidates-title">
@@ -404,8 +385,7 @@ const DecisionDetailPage = () => {
           </>
         )}
       </>
-    ) : null
-  ) : null;
+    ) : null;
   const formattedRecordedAmount = formatAmount(
     decision.recorded_amount ?? decision.amount
   );
@@ -427,6 +407,29 @@ const DecisionDetailPage = () => {
       : t('decisionDetail.amountInvalidRecorded', {
           recorded: formattedRecordedAmount,
         });
+  const invalidAmountNote = decision.has_invalid_amount
+    ? invalidReason === 'afm_as_amount'
+      ? t('decisionDetail.amountInvalidAfm', {
+          value: decision.invalid_amount_value || 'N/A',
+        })
+      : t('decisionDetail.amountInvalidKae', {
+          value: decision.invalid_amount_value || 'N/A',
+        })
+    : null;
+  const hasDocumentActions =
+    !!decision.diavgeia_doc_url ||
+    !!decision.document_url ||
+    !!decision.diavgeia_page_url;
+  const hasDateFacts = !!(
+    decision.publish_timestamp || decision.submission_timestamp
+  );
+  const visibleCounterparts = showAllCounterparts
+    ? counterpartEntities
+    : counterpartEntities.slice(0, HERO_COUNTERPARTS_PREVIEW);
+  const hasDocumentExtras =
+    (decision.attachments && decision.attachments.length > 0) ||
+    !!decision.document_checksum ||
+    (decision.attachments || []).some((a) => a.checksum);
 
   return (
     <div className="decision-detail-page">
@@ -435,10 +438,23 @@ const DecisionDetailPage = () => {
       <TopBarSlot>
         <div className="entity-header-topbar">
           <span className="entity-title-topbar">{decision.subject}</span>
-          <span className="entity-subtitle-topbar">
-            {t('decisionDetail.decisionLabel')} {decision.ada}
-            {decision.status && <span> · {decision.status}</span>}
-          </span>
+          {decision.ada && (
+            <span className="entity-subtitle-topbar">
+              {decision.diavgeia_page_url ? (
+                <a
+                  className="entity-subtitle-topbar-link"
+                  href={decision.diavgeia_page_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={t('decisionDetail.viewOnDiavgeiaTooltip')}
+                >
+                  {decision.ada}
+                </a>
+              ) : (
+                decision.ada
+              )}
+            </span>
+          )}
         </div>
       </TopBarSlot>
 
@@ -452,123 +468,169 @@ const DecisionDetailPage = () => {
           <span>{t('decisionDetail.decisionDetails')}</span>
         </div>
 
-        <div className="decision-title-row">
-          <h1 className="decision-title">{decision.subject}</h1>
+        <h1 className="decision-title">{decision.subject}</h1>
 
-          {/* All metadata lives behind a single uniform (i) hover card */}
-          <span className="metadata-info" tabIndex={0}>
-            <InfoIcon size={16} />
-            <div className="metadata-popover">
-              {decision.ada && (
-                <div className="metadata-row">
-                  <span className="metadata-key">ADA</span>
-                  <span className="metadata-value">{decision.ada}</span>
-                </div>
-              )}
-              <div className="metadata-row">
-                <span className="metadata-key">{t('decisionDetail.versionId')}</span>
-                <span className="metadata-value">{decision.version_id || 'N/A'}</span>
-              </div>
-              <div className="metadata-row">
-                <span className="metadata-key">{t('decisionDetail.statusLabel')}</span>
-                <span className="metadata-value">{decision.status}</span>
-              </div>
-              {decision.protocol_number && (
-                <div className="metadata-row">
-                  <span className="metadata-key">{t('decisionDetail.protocol')}</span>
-                  <span className="metadata-value">{decision.protocol_number}</span>
-                </div>
-              )}
-            </div>
-          </span>
-        </div>
+        {/* Current one-liner sits right under the title */}
+        <OneLinerAttemptsCard
+          variant="summary"
+          attempts={oneLinerAttempts}
+          defaultOneLinerId={decision.default_one_liner?.id}
+          onRegenerate={() => handleRequestOneLiner(true)}
+          requesting={oneLinerRequesting}
+        />
+
+        {hasDocumentActions && (
+          <div
+            className="document-actions"
+            role="group"
+            aria-label={t('decisionDetail.documents')}
+          >
+            {decision.diavgeia_doc_url && (
+              <button
+                className="document-link"
+                onClick={() => window.open(decision.diavgeia_doc_url, '_blank')}
+                title={t('decisionDetail.viewOriginalDocumentTooltip')}
+                aria-label={t('decisionDetail.viewDocument')}
+              >
+                <EyeIcon size={15} />
+                <span className="document-link-label">{t('decisionDetail.viewDocument')}</span>
+              </button>
+            )}
+
+            {decision.document_url && (
+              <button
+                className="document-link"
+                onClick={() => window.open(decision.document_url, '_blank')}
+                title={t('decisionDetail.downloadDocumentTooltip')}
+                aria-label={t('decisionDetail.downloadDocument')}
+              >
+                <DownloadIcon size={15} />
+                <span className="document-link-label">{t('decisionDetail.downloadDocument')}</span>
+              </button>
+            )}
+
+            {decision.diavgeia_page_url && (
+              <button
+                className="document-link"
+                onClick={() => window.open(decision.diavgeia_page_url, '_blank')}
+                title={t('decisionDetail.viewOnDiavgeiaTooltip')}
+                aria-label={t('decisionDetail.viewOnDiavgeia')}
+              >
+                <GlobeIcon size={15} />
+                <span className="document-link-label">{t('decisionDetail.viewOnDiavgeia')}</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Hero amount */}
-      {invalidAmountOnly ? (
-        /* The recorded amount cannot be trusted: it is a counterpart VAT
-           number (ΑΦΜ) / budget code (ΚΑΕ) mis-recorded in the amount field,
-           or it does not appear in the document at all.  We cannot recover
-           the real amount, so show an explicit warning instead of a bogus
-           9-figure number.  A corrected amount, when present, takes
-           precedence (see below). */
-        <div className="amount-hero amount-hero-invalid">
-          <div className="amount-hero-value amount-invalid">
-            {invalidReason === 'amount_not_in_text'
-              ? t('decisionDetail.amountUnconfirmedTitle')
-              : t('decisionDetail.amountInvalidTitle')}
+      {/* Hero stack: issuing organization → amount → counterparts */}
+      <div className="decision-hero">
+        {decision.organization && (
+          <div className="hero-org">
+            <OrganizationIcon size={14} />
+            <button
+              className="hero-org-link"
+              onClick={() => navigate(`/entity/organization/${decision.organization.uid}`)}
+              title={t('decisionDetail.viewOrganizationDetails')}
+            >
+              {decision.organization.label}
+            </button>
           </div>
-          <p className="amount-invalid-explanation">
-            {invalidExplanation}
-          </p>
-          <p className="amount-invalid-recorded">
-            {invalidRecorded}
-          </p>
-          {selfCounterpartNote}
-        </div>
-      ) : heroAmount.value != null && (
-        <div className="amount-hero">
-          <div className="amount-hero-value">
-            {formatAmount(heroAmount.value)}
-            {heroAmount.isCorrected && (
+        )}
+
+        {/* The recorded amount cannot be trusted: it is a counterpart VAT
+            number (ΑΦΜ) / budget code (ΚΑΕ) mis-recorded in the amount field,
+            or it does not appear in the document at all. A corrected amount,
+            when present, takes precedence (see below). */}
+        {invalidAmountOnly ? (
+          <div className="amount-hero amount-hero-invalid">
+            <div className="hero-amount-row">
+              <span className="amount-hero-value amount-invalid">
+                {invalidReason === 'amount_not_in_text'
+                  ? t('decisionDetail.amountUnconfirmedTitle')
+                  : t('decisionDetail.amountInvalidTitle')}
+              </span>
               <span
-                className="amount-corrected-badge"
+                className="hero-note-trigger hero-note-trigger--error"
                 tabIndex={0}
-                aria-label={t('decisionDetail.amountCorrected')}
+                aria-label={invalidExplanation}
               >
-                <InfoIcon size={14} />
-                <div className="amount-corrected-popover">
-                  {t('decisionDetail.amountCorrectedHint', {
-                    original: formatAmount(heroAmount.original),
-                    corrected: formatAmount(heroAmount.value),
-                  })}
+                <AlertIcon size={15} />
+                <div className="hero-popover">
+                  <p>{invalidExplanation}</p>
+                  <p className="amount-invalid-recorded">{invalidRecorded}</p>
                 </div>
               </span>
-            )}
+            </div>
           </div>
-          <div className="amount-hero-meta">
-            {decision.currency && decision.currency !== 'EUR' && (
-              <span>{decision.currency}</span>
-            )}
-            {decision.financial_year && (
-              <span>{t('decisionDetail.financialYear')} {decision.financial_year}</span>
-            )}
-          </div>
+        ) : heroAmount.value != null && (
+          <div className="amount-hero">
+            <div className="hero-amount-row">
+              <span className="amount-hero-value">
+                {formatAmount(heroAmount.value)}
+                {heroAmount.isCorrected && (
+                  <span
+                    className="amount-corrected-badge"
+                    tabIndex={0}
+                    aria-label={t('decisionDetail.amountCorrected')}
+                  >
+                    <InfoIcon size={14} />
+                    <div className="hero-popover">
+                      {t('decisionDetail.amountCorrectedHint', {
+                        original: formatAmount(heroAmount.original),
+                        corrected: formatAmount(heroAmount.value),
+                      })}
+                    </div>
+                  </span>
+                )}
+              </span>
 
-          {/* A corrected amount can coexist with a flagged (non-monetary)
-              field: the corrected total is real, but one recorded field is
-              not money and is excluded from it.  Say so without hiding the
-              amount the user asked for. */}
-          {decision.has_invalid_amount && (
-            <p className="amount-invalid-explanation amount-invalid-note">
-              {decision.invalid_amount_reason === 'afm_as_amount'
-                ? t('decisionDetail.amountInvalidAfm', {
-                    value: decision.invalid_amount_value || 'N/A',
-                  })
-                : t('decisionDetail.amountInvalidKae', {
-                    value: decision.invalid_amount_value || 'N/A',
-                  })}
-            </p>
-          )}
+              {/* A corrected amount can coexist with a flagged (non-monetary)
+                  field: the corrected total is real, but one recorded field is
+                  not money and is excluded from it. */}
+              {invalidAmountNote && (
+                <span
+                  className="hero-note-trigger hero-note-trigger--error"
+                  tabIndex={0}
+                  aria-label={invalidAmountNote}
+                >
+                  <AlertIcon size={14} />
+                  <div className="hero-popover">
+                    <p>{invalidAmountNote}</p>
+                  </div>
+                </span>
+              )}
 
-          {/* Self-as-counterpart: the counterpart is the issuing org itself.
-              Warn about the relationship without asserting anything about the
-              amount — whether the amount is trusted is a separate verdict. */}
-          {selfCounterpartNote}
+              <button
+                type="button"
+                className="hero-verify-btn"
+                onClick={handleVerifyAmount}
+                disabled={verifyingAmount}
+                title={verifyingAmount
+                  ? t('decisionDetail.verifying')
+                  : t('decisionDetail.verifyAmount')}
+                aria-label={verifyingAmount
+                  ? t('decisionDetail.verifying')
+                  : t('decisionDetail.verifyAmount')}
+              >
+                {verifyingAmount
+                  ? <LoaderIcon className="hero-spin" size={14} />
+                  : <SearchIcon size={14} />}
+              </button>
+            </div>
 
-          {/* Verify-amount knob */}
-          <div className="verify-amount-row">
-            <button
-              className="document-link"
-              onClick={handleVerifyAmount}
-              disabled={verifyingAmount}
-              title={t('decisionDetail.verifyAmount')}
-            >
-              {verifyingAmount
-                ? <LoaderIcon className="spinner" size={14} />
-                : <SearchIcon size={14} />}
-              {' '}{verifyingAmount ? t('decisionDetail.verifying') : t('decisionDetail.verifyAmount')}
-            </button>
+            <div className="amount-hero-meta">
+              {decision.currency && decision.currency !== 'EUR' && (
+                <span>{decision.currency}</span>
+              )}
+              {decision.financial_year && (
+                <span>
+                  {t('decisionDetail.financialYear')} {decision.financial_year}
+                </span>
+              )}
+            </div>
+
             {verifyResult === 'ok' && !decision.has_corrected_amounts && (
               <span className="verify-result-text">
                 {t('decisionDetail.verifyNoDiscrepancy')}
@@ -580,71 +642,133 @@ const DecisionDetailPage = () => {
               </span>
             )}
           </div>
-        </div>
-      )}
+        )}
 
-      {counterpartRecoveryNote}
+        {(counterpartEntities.length > 0 || selfCounterpartText || hasRecoveryNote) && (
+          <div className="hero-counterparts">
+            {counterpartEntities.length > 0 && (
+              <>
+                <span className="hero-counterparts-arrow" aria-hidden="true">→</span>
+                <span className="hero-counterparts-list">
+                  {visibleCounterparts.map((rel, idx) => (
+                    <React.Fragment key={`${rel.entity?.afm || 'entity'}-${idx}`}>
+                      {idx > 0 && (
+                        <span className="hero-counterparts-sep" aria-hidden="true">·</span>
+                      )}
+                      <button
+                        className="hero-counterpart-link"
+                        onClick={() => rel.entity?.afm && navigate(`/entity/afm/${rel.entity.afm}`)}
+                        title={t('decisionDetail.viewEntityDetails')}
+                      >
+                        <span className="hero-counterpart-name">
+                          {rel.entity?.name || `AFM: ${rel.entity?.afm || '—'}`}
+                        </span>
+                        {rel.total_amount > 0 && (
+                          <span className="hero-counterpart-amount">
+                            {formatAmount(rel.total_amount)}
+                          </span>
+                        )}
+                      </button>
+                    </React.Fragment>
+                  ))}
+                  {counterpartEntities.length > HERO_COUNTERPARTS_PREVIEW && (
+                    <button
+                      className="hero-counterparts-toggle"
+                      onClick={() => setShowAllCounterparts((value) => !value)}
+                    >
+                      {showAllCounterparts
+                        ? t('decisionCard.showFewerCounterparts')
+                        : t('decisionCard.showAllCounterparts', {
+                            count: counterpartEntities.length,
+                          })}
+                    </button>
+                  )}
+                </span>
+              </>
+            )}
 
-      {/* Main recipient (counterpart entity receiving the funds) — rendered
-          independently of the amount hero: the amount may be unknown (null)
-          while the counterpart is still known. */}
-      {mainRecipient?.entity?.name && (
-        <div className="amount-hero-recipient">
-          <span className="recipient-arrow">→</span>
-          <button
-            className="recipient-name"
-            onClick={() => navigate(`/entity/afm/${mainRecipient.entity.afm}`)}
-            title={t('decisionDetail.viewEntityDetails')}
-          >
-            {mainRecipient.entity.name}
-          </button>
-          {mainRecipient.total_amount > 0 && (
-            <span className="recipient-amount">
-              {formatAmount(mainRecipient.total_amount)}
-            </span>
-          )}
-        </div>
-      )}
+            {/* Self-as-counterpart: the counterpart is the issuing org itself. */}
+            {selfCounterpartText && (
+              <span
+                className="hero-note-trigger hero-note-trigger--warning"
+                tabIndex={0}
+                aria-label={selfCounterpartText}
+              >
+                <AlertIcon size={14} />
+                <div className="hero-popover">
+                  <p>{selfCounterpartText}</p>
+                </div>
+              </span>
+            )}
 
-      {/* Core Information — compact inline strip (amount is already
-          shown in the hero, so the financial card was redundant) */}
+            {hasRecoveryNote && (
+              <span
+                className={`hero-note-trigger ${
+                  recovery.status === 'APPLIED'
+                    ? 'hero-note-trigger--success'
+                    : 'hero-note-trigger--warning'
+                }`}
+                tabIndex={0}
+                aria-label={recoveryAriaLabel}
+              >
+                <InfoIcon size={14} />
+                <div className="hero-popover">{recoveryNoteContent}</div>
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Core Information — compact icon strip; secondary dates on hover */}
       <div className="decision-facts">
-        <span className="fact-item">
+        <span
+          className={`fact-item${hasDateFacts ? ' fact-dates' : ''}`}
+          tabIndex={hasDateFacts ? 0 : undefined}
+          title={hasDateFacts ? undefined : t('decisionDetail.timeline')}
+          aria-label={`${t('decisionDetail.timeline')}: ${formatDate(decision.issue_date)}`}
+        >
           <CalendarIcon size={14} />
-          <span className="fact-label">{t('decisionDetail.timeline')}</span>
           <strong>{formatDate(decision.issue_date)}</strong>
+          {hasDateFacts && (
+            <div className="hero-popover fact-popover">
+              {decision.publish_timestamp && (
+                <div className="metadata-row">
+                  <span className="metadata-key">{t('decisionDetail.published')}</span>
+                  <span className="metadata-value">
+                    {formatDate(decision.publish_timestamp)}
+                  </span>
+                </div>
+              )}
+              {decision.submission_timestamp && (
+                <div className="metadata-row">
+                  <span className="metadata-key">{t('decisionDetail.submitted')}</span>
+                  <span className="metadata-value">
+                    {formatDate(decision.submission_timestamp)}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
         </span>
-        {decision.publish_timestamp && (
-          <span className="fact-item">
-            <span className="fact-label">{t('decisionDetail.published')}</span>
-            <strong>{formatDate(decision.publish_timestamp)}</strong>
-          </span>
-        )}
-        {decision.submission_timestamp && (
-          <span className="fact-item">
-            <span className="fact-label">{t('decisionDetail.submitted')}</span>
-            <strong>{formatDate(decision.submission_timestamp)}</strong>
-          </span>
-        )}
-        <span className="fact-item">
+        <span
+          className="fact-item"
+          title={t('decisionDetail.decisionType')}
+          aria-label={`${t('decisionDetail.decisionType')}: ${
+            decision.decision_type
+              ? decision.decision_type.label
+              : t('decisionDetail.typeNotSpecified')
+          }`}
+        >
           <DocumentTypeIcon size={14} />
-          <span className="fact-label">{t('decisionDetail.decisionType')}</span>
           <strong>
             {decision.decision_type
               ? decision.decision_type.label
               : t('decisionDetail.typeNotSpecified')}
           </strong>
         </span>
-        {decision.financial_year && (
-          <span className="fact-item">
-            <FinancialIcon size={14} />
-            <span className="fact-label">{t('decisionDetail.financialYear')}</span>
-            <strong>{decision.financial_year}</strong>
-          </span>
-        )}
       </div>
 
- {/* Document Content (collapsible, with polling) */}
+      {/* Document Content (collapsible, with polling) */}
       <CollapsibleCard
         title={
           <span className="doc-content-title">
@@ -682,66 +806,71 @@ const DecisionDetailPage = () => {
           </div>
         ) : docStatus === 'COMPLETED' && docContent ? (
           <>
-            {/* View toggle */}
-            <div className="view-toggle">
-              <button
-                className={viewMode === 'rendered' ? 'active' : ''}
-                onClick={() => setViewMode('rendered')}
-              >
-                Rendered
-              </button>
-              <button
-                className={viewMode === 'annotated' ? 'active' : ''}
-                onClick={() => setViewMode('annotated')}
-              >
-                Annotated
-              </button>
-            </div>
-
-            {/* Process controls — per-process toggle buttons */}
-            {viewMode === 'annotated' && (
-              <div className="process-controls">
-                {processList.map(p => {
-                  const hasRun = processRuns.some(
-                    r => r.process === p.slug && r.status === 'COMPLETED'
-                  );
-                  const isRunning = processRuns.some(
-                    r => r.process === p.slug && (r.status === 'PENDING' || r.status === 'RUNNING')
-                  );
-                  const isOn = activeProcesses.has(p.slug);
-                  const swatchColor = p.color || '#757575';
-
-                  return (
-                    <button
-                      key={p.slug}
-                      className={`process-toggle-btn${isOn ? ' process-toggle-btn--on' : ''}`}
-                      onClick={() => {
-                        if (!hasRun && !isRunning) {
-                          handleRunProcess(p.slug);
-                        } else if (hasRun) {
-                          toggleProcess(p.slug);
-                        }
-                      }}
-                      disabled={isRunning}
-                      title={p.description || p.name}
-                    >
-                      <span
-                        className="process-toggle-swatch"
-                        style={{ backgroundColor: swatchColor }}
-                      />
-                      {p.name}
-                      {isRunning ? (
-                        <span className="process-toggle-spinner" />
-                      ) : !hasRun ? (
-                        <span className="process-toggle-run" title={`Run ${p.name}`}>
-                          <PlayIcon size={10} />
-                        </span>
-                      ) : null}
-                    </button>
-                  );
-                })}
+            <div className="doc-toolbar">
+              <div className="view-toggle" role="group">
+                <button
+                  type="button"
+                  className={viewMode === 'rendered' ? 'active' : ''}
+                  aria-pressed={viewMode === 'rendered'}
+                  onClick={() => setViewMode('rendered')}
+                >
+                  {t('decisionDetail.viewRendered')}
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === 'annotated' ? 'active' : ''}
+                  aria-pressed={viewMode === 'annotated'}
+                  onClick={() => setViewMode('annotated')}
+                >
+                  {t('decisionDetail.viewAnnotated')}
+                </button>
               </div>
-            )}
+
+              {/* Process controls — per-process toggle buttons */}
+              {viewMode === 'annotated' && (
+                <div className="process-controls">
+                  {processList.map(p => {
+                    const hasRun = processRuns.some(
+                      r => r.process === p.slug && r.status === 'COMPLETED'
+                    );
+                    const isRunning = processRuns.some(
+                      r => r.process === p.slug && (r.status === 'PENDING' || r.status === 'RUNNING')
+                    );
+                    const isOn = activeProcesses.has(p.slug);
+                    const swatchColor = p.color || '#757575';
+
+                    return (
+                      <button
+                        key={p.slug}
+                        className={`process-toggle-btn${isOn ? ' process-toggle-btn--on' : ''}`}
+                        onClick={() => {
+                          if (!hasRun && !isRunning) {
+                            handleRunProcess(p.slug);
+                          } else if (hasRun) {
+                            toggleProcess(p.slug);
+                          }
+                        }}
+                        disabled={isRunning}
+                        title={p.description || p.name}
+                      >
+                        <span
+                          className="process-toggle-swatch"
+                          style={{ backgroundColor: swatchColor }}
+                        />
+                        {p.name}
+                        {isRunning ? (
+                          <span className="process-toggle-spinner" />
+                        ) : !hasRun ? (
+                          <span className="process-toggle-run" title={`Run ${p.name}`}>
+                            <PlayIcon size={10} />
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             {/* Content: annotated or rendered */}
             {viewMode === 'annotated' ? (
@@ -773,7 +902,7 @@ const DecisionDetailPage = () => {
               onClick={handleRequestContent}
               disabled={docRequesting}
             >
-              {docRequesting ? <LoaderIcon className="spinner" size={14} /> : <BookOpenIcon size={14} />}
+              {docRequesting ? <LoaderIcon className="icon-spin" size={14} /> : <BookOpenIcon size={14} />}
               {' '}{t('decisionDetail.documentContentRequestExtraction')}
             </button>
           </div>
@@ -786,7 +915,7 @@ const DecisionDetailPage = () => {
               onClick={handleRequestContent}
               disabled={docRequesting}
             >
-              {docRequesting ? <LoaderIcon className="spinner" size={14} /> : <BookOpenIcon size={14} />}
+              {docRequesting ? <LoaderIcon className="icon-spin" size={14} /> : <BookOpenIcon size={14} />}
               {' '}{t('decisionDetail.documentContentRequestExtraction')}
             </button>
           </div>
@@ -798,27 +927,17 @@ const DecisionDetailPage = () => {
               onClick={handleRequestContent}
               disabled={docRequesting}
             >
-              {docRequesting ? <LoaderIcon className="spinner" size={14} /> : <BookOpenIcon size={14} />}
+              {docRequesting ? <LoaderIcon className="icon-spin" size={14} /> : <BookOpenIcon size={14} />}
               {' '}{t('decisionDetail.documentContentRequestExtraction')}
             </button>
           </div>
         )}
       </CollapsibleCard>
 
- {/* AI Analyses (multi-model, collapsible, with polling) —
-          rendered directly below the document content so the summary
- follows the raw text */}
-      <AIAnalysesCard
-        analyses={aiAnalyses}
-        models={models}
-        selectedModel={selectedModel}
-        onSelectModel={setSelectedModel}
-        onRequestSummary={handleRequestAISummary}
-        requesting={aiRequesting}
-      />
-
- {/* One-liner attempts (cache history) */}
+      {/* Older one-liner attempts — scrolled to below the document content;
+          returns null when there is no history */}
       <OneLinerAttemptsCard
+        variant="history"
         attempts={oneLinerAttempts}
         defaultOneLinerId={decision.default_one_liner?.id}
         onRegenerate={() => handleRequestOneLiner(true)}
@@ -915,93 +1034,63 @@ const DecisionDetailPage = () => {
         </div>
       )}
 
-      {/* Documents — uniform action pills */}
-      <div className="section-block document-section">
-        <h3 className="section-heading">
-          <FileIcon size={20} /> {t('decisionDetail.documents')}
-        </h3>
+      {/* Documents — attachments and checksums (action pills live near the title) */}
+      {hasDocumentExtras && (
+        <div className="section-block document-section">
+          <h3 className="section-heading">
+            <FileIcon size={20} /> {t('decisionDetail.documents')}
+          </h3>
 
-        <div className="document-actions">
-          {decision.diavgeia_doc_url && (
-            <button
-              className="document-link"
-              onClick={() => window.open(decision.diavgeia_doc_url, '_blank')}
-              title={t('decisionDetail.viewOriginalDocumentTooltip')}
-            >
-              <EyeIcon size={15} /> {t('decisionDetail.viewDocument')}
-            </button>
+          {decision.attachments && decision.attachments.length > 0 && (
+            <div className="attachments-list">
+              <h4><PaperclipIcon size={16} /> {t('decisionDetail.attachments', { count: decision.attachments.length })}</h4>
+              {decision.attachments.map((attachment, index) => {
+                const attachmentUrl = decision.ada && attachment.attachment_id
+                  ? `https://diavgeia.gov.gr/luminapi/api/decisions/${decision.ada}/attachments/${attachment.attachment_id}/document`
+                  : null;
+                return (
+                  <div key={index} className="attachment-item">
+                    <span className="attachment-icon"><PaperclipIcon size={14} /></span>
+                    {attachmentUrl ? (
+                      <a
+                        className="attachment-name attachment-link"
+                        href={attachmentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={t('decisionDetail.downloadAttachmentTooltip', { filename: attachment.filename })}
+                      >
+                        {attachment.filename}
+                      </a>
+                    ) : (
+                      <span className="attachment-name">{attachment.filename}</span>
+                    )}
+                    {attachment.description && (
+                      <span className="attachment-description">{attachment.description}</span>
+                    )}
+                    <span className="attachment-type">({attachment.mime_type})</span>
+                  </div>
+                );
+              })}
+            </div>
           )}
 
-          {decision.document_url && (
-            <button
-              className="document-link"
-              onClick={() => window.open(decision.document_url, '_blank')}
-              title={t('decisionDetail.downloadDocumentTooltip')}
-            >
-              <DownloadIcon size={15} /> {t('decisionDetail.downloadDocument')}
-            </button>
-          )}
-
-          {decision.diavgeia_page_url && (
-            <button
-              className="document-link"
-              onClick={() => window.open(decision.diavgeia_page_url, '_blank')}
-              title={t('decisionDetail.viewOnDiavgeiaTooltip')}
-            >
-              <GlobeIcon size={15} /> {t('decisionDetail.viewOnDiavgeia')}
-            </button>
+          {(decision.document_checksum || (decision.attachments || []).some(a => a.checksum)) && (
+            <details className="document-debug-details">
+              <summary>{t('decisionDetail.technicalDetails')}</summary>
+              <div className="document-debug-body">
+                {decision.document_checksum && (
+                  <p><strong>{t('decisionDetail.documentChecksum')}:</strong> <code>{decision.document_checksum}</code></p>
+                )}
+                {(decision.attachments || []).filter(a => a.checksum).map((a, i) => (
+                  <p key={i}>
+                    <strong>{a.filename}:</strong> <code>{a.checksum}</code>
+                  </p>
+                ))}
+              </div>
+            </details>
           )}
         </div>
-
-        {decision.attachments && decision.attachments.length > 0 && (
-          <div className="attachments-list">
-            <h4><PaperclipIcon size={16} /> {t('decisionDetail.attachments', { count: decision.attachments.length })}</h4>
-            {decision.attachments.map((attachment, index) => {
-              const attachmentUrl = decision.ada && attachment.attachment_id
-                ? `https://diavgeia.gov.gr/luminapi/api/decisions/${decision.ada}/attachments/${attachment.attachment_id}/document`
-                : null;
-              return (
-                <div key={index} className="attachment-item">
-                  <span className="attachment-icon"><PaperclipIcon size={14} /></span>
-                  {attachmentUrl ? (
-                    <a
-                      className="attachment-name attachment-link"
-                      href={attachmentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={t('decisionDetail.downloadAttachmentTooltip', { filename: attachment.filename })}
-                    >
-                      {attachment.filename}
-                    </a>
-                  ) : (
-                    <span className="attachment-name">{attachment.filename}</span>
-                  )}
-                  {attachment.description && (
-                    <span className="attachment-description">{attachment.description}</span>
-                  )}
-                  <span className="attachment-type">({attachment.mime_type})</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {(decision.document_checksum || (decision.attachments || []).some(a => a.checksum)) && (
-          <details className="document-debug-details">
-            <summary>{t('decisionDetail.technicalDetails')}</summary>
-            <div className="document-debug-body">
-              {decision.document_checksum && (
-                <p><strong>{t('decisionDetail.documentChecksum')}:</strong> <code>{decision.document_checksum}</code></p>
-              )}
-              {(decision.attachments || []).filter(a => a.checksum).map((a, i) => (
-                <p key={i}>
-                  <strong>{a.filename}:</strong> <code>{a.checksum}</code>
-                </p>
-              ))}
-            </div>
-          </details>
-        )}
-      </div>
+      )}
 
       {/* Related Decisions */}
       {relatedDecisions && relatedDecisions.length > 0 && (
