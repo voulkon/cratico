@@ -2,15 +2,17 @@ import React from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from '../contexts/TranslationContext';
 import { formatDate } from '../utils/dateUtils';
-import CollapsibleCard from './CollapsibleCard';
 import { AlertIcon, LoaderIcon, QuoteIcon } from './Icons';
 import './DecisionAICards.css';
 
 /**
- * OneLinerAttemptsCard — history of one-liner generation attempts.
+ * OneLinerAttemptsCard — current one-liner plus its attempt history.
  *
- * Shows running/pending, completed (newest first, with the current default
- * marked) and failed attempts, plus a button to force a fresh attempt.
+ * Variants:
+ *   summary – current/default one-liner inline with a compact icon-only
+ *             create/regenerate control, plus any running attempts.
+ *   history – older completed attempts and failures, rendered further down
+ *             the page; returns null when there is nothing to show.
  *
  * Props:
  *   attempts             – [{ id, attempt, status, model, one_liner,
@@ -19,12 +21,14 @@ import './DecisionAICards.css';
  *   defaultOneLinerId    – id of the currently selected one-liner
  *   onRegenerate         – () => void
  *   requesting           – true while the request is in flight
+ *   variant              – 'summary' (default) | 'history'
  */
 const OneLinerAttemptsCard = ({
   attempts,
   defaultOneLinerId,
   onRegenerate,
   requesting,
+  variant,
 }) => {
   const { t } = useTranslation();
 
@@ -34,103 +38,123 @@ const OneLinerAttemptsCard = ({
   const completed = attempts.filter((a) => a.status === 'COMPLETED' && a.one_liner);
   const failed = attempts.filter((a) => a.status === 'FAILED');
 
-  return (
-    <CollapsibleCard
-      title={
-        <span className="ai-analysis-title">
-          <QuoteIcon size={16} /> {t('decisionDetail.oneLinerAttempts', 'One-liner attempts')}
-          {attempts.length > 0 && (
-            <span className="ai-analysis-count"> ({attempts.length})</span>
-          )}
-        </span>
-      }
-      subtitle={
-        pending.length > 0 ? (
-          <span className="ai-analysis-subtitle">
-            {t('decisionDetail.oneLinerRunning', 'Generating one-liner…')}
+  const current =
+    completed.find((a) => a.id === defaultOneLinerId) || completed[0] || null;
+  const history = completed.filter((a) => a !== current);
+
+  const actionLabel = current
+    ? t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')
+    : t('decisionDetail.createOneLiner', 'Create summary');
+
+  const renderHistoryItem = (a) => {
+    const isDefault = defaultOneLinerId === a.id;
+    return (
+      <div key={`ol-${a.id}`} className="ai-summary-item">
+        <div className="ai-summary-item-header">
+          <span className="ai-model-badge">
+            #{a.attempt} {a.model || t('decisionCard.defaultModel')}
+            {isDefault && (
+              <span title={t('decisionDetail.oneLinerDefault', 'Current one-liner')}> ★</span>
+            )}
           </span>
-        ) : null
-      }
-      badge={
-        pending.length > 0 ? (
-          <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-        ) : null
-      }
-      defaultOpen={false}
-      className="ai-analysis-collapsible"
-    >
-      <div className="ai-analysis-request-row">
-        <button
-          className="document-link ai-summary-retry"
-          onClick={onRegenerate}
-          disabled={requesting}
-          title={t('decisionDetail.regenerateOneLinerHint', 'Generates a fresh attempt under the current circumstances')}
-        >
-          {requesting ? <LoaderIcon className="spinner" size={14} /> : <QuoteIcon size={14} />}
-          {' '}{t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')}
-        </button>
+          <span className="ai-summary-item-cost">
+            {a.prompt_kind && `${a.prompt_kind}`}
+            {a.extraction_provider && ` · ${a.extraction_provider}`}
+            {a.cost_usd && ` · $${a.cost_usd}`}
+            {a.completed_at && ` · ${formatDate(a.completed_at)}`}
+          </span>
+        </div>
+        <div className="ai-summary-text one-liner-text">{a.one_liner}</div>
       </div>
+    );
+  };
 
-      {/* Running / pending attempts */}
-      {pending.map((a) => (
-        <div key={`ol-running-${a.id}`} className="ai-summary-item ai-summary-item--running">
-          <div className="ai-summary-item-header">
-            <span className="ai-model-badge">{a.model || t('decisionCard.defaultModel')}</span>
-            <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-          </div>
-          <p className="ai-summary-item-status">
-            #{a.attempt} · {t('decisionDetail.oneLinerRunning', 'Generating one-liner…')}
-          </p>
-        </div>
-      ))}
+  const renderPending = (a) => (
+    <div key={`ol-running-${a.id}`} className="ai-summary-item ai-summary-item--running">
+      <div className="ai-summary-item-header">
+        <span className="ai-model-badge">{a.model || t('decisionCard.defaultModel')}</span>
+        <div className="spinner ai-summary-spinner" />
+      </div>
+      <p className="ai-summary-item-status">
+        #{a.attempt} · {t('decisionDetail.oneLinerRunning', 'Generating one-liner…')}
+      </p>
+    </div>
+  );
 
-      {/* Completed attempts — newest first */}
-      {completed.map((a) => {
-        const isDefault = defaultOneLinerId === a.id;
-        return (
-          <div key={`ol-${a.id}`} className="ai-summary-item">
-            <div className="ai-summary-item-header">
-              <span className="ai-model-badge">
-                #{a.attempt} {a.model || t('decisionCard.defaultModel')}
-                {isDefault && (
-                  <span title={t('decisionDetail.oneLinerDefault', 'Current one-liner')}> ★</span>
-                )}
-              </span>
-              <span className="ai-summary-item-cost">
-                {a.prompt_kind && `${a.prompt_kind}`}
-                {a.extraction_provider && ` · ${a.extraction_provider}`}
-                {a.cost_usd && ` · $${a.cost_usd}`}
-                {a.completed_at && ` · ${formatDate(a.completed_at)}`}
-              </span>
-            </div>
-            <div className="ai-summary-text one-liner-text">{a.one_liner}</div>
-          </div>
-        );
-      })}
+  const renderFailed = (a) => (
+    <div key={`ol-failed-${a.id}`} className="ai-summary-item ai-summary-item--failed">
+      <div className="ai-summary-item-header">
+        <span className="ai-model-badge">
+          #{a.attempt} {a.model || t('decisionCard.defaultModel')}
+        </span>
+        <AlertIcon size={14} />
+      </div>
+      <p className="ai-summary-item-error">
+        {a.error_message || t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε')}
+      </p>
+    </div>
+  );
 
-      {/* Failed attempts */}
-      {failed.map((a) => (
-        <div key={`ol-failed-${a.id}`} className="ai-summary-item ai-summary-item--failed">
-          <div className="ai-summary-item-header">
-            <span className="ai-model-badge">
-              #{a.attempt} {a.model || t('decisionCard.defaultModel')}
+  if (variant === 'history') {
+    if (!history.length && !failed.length) return null;
+    return (
+      <section
+        className="ai-analysis-section ai-analysis-history"
+        aria-label={t('decisionDetail.oneLinerHistory', { count: history.length + failed.length })}
+      >
+        {history.length > 0 && (
+          <div className="ai-history-group">
+            <span className="ai-history-label">
+              {t('decisionDetail.oneLinerHistory', { count: history.length })}
             </span>
-            <AlertIcon size={14} />
+            {history.map(renderHistoryItem)}
           </div>
-          <p className="ai-summary-item-error">
-            {a.error_message || t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε')}
-          </p>
-        </div>
-      ))}
+        )}
+        {failed.length > 0 && (
+          <div className="ai-history-group">
+            {failed.map(renderFailed)}
+          </div>
+        )}
+      </section>
+    );
+  }
 
-      {/* No attempts yet */}
-      {attempts.length === 0 && (
-        <div className="ai-summary-placeholder">
-          <QuoteIcon size={20} />
-          <p>{t('decisionDetail.noOneLiners', 'No one-liner attempts yet. Generate one from a notification batch or with the button above.')}</p>
+  return (
+    <section
+      className="ai-analysis-section ai-oneliner-section"
+      aria-label={t('decisionDetail.oneLinerAttempts', 'One-liner attempts')}
+    >
+      {pending.map(renderPending)}
+
+      {current ? (
+        <div className="ai-summary-item ai-one-liner-current">
+          <div className="ai-summary-text one-liner-text">{current.one_liner}</div>
+          <button
+            type="button"
+            className="ai-summary-icon-btn"
+            onClick={onRegenerate}
+            disabled={requesting}
+            title={actionLabel}
+            aria-label={actionLabel}
+          >
+            {requesting ? <LoaderIcon className="icon-spin" size={14} /> : <QuoteIcon size={14} />}
+          </button>
+        </div>
+      ) : (
+        <div className="ai-one-liner-empty">
+          <button
+            type="button"
+            className="ai-summary-icon-btn ai-summary-icon-btn--create"
+            onClick={onRegenerate}
+            disabled={requesting}
+            title={actionLabel}
+            aria-label={actionLabel}
+          >
+            {requesting ? <LoaderIcon className="icon-spin" size={14} /> : <QuoteIcon size={14} />}
+          </button>
         </div>
       )}
-    </CollapsibleCard>
+    </section>
   );
 };
 
@@ -150,6 +174,7 @@ OneLinerAttemptsCard.propTypes = {
   defaultOneLinerId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
   onRegenerate: PropTypes.func,
   requesting: PropTypes.bool,
+  variant: PropTypes.oneOf(['summary', 'history']),
 };
 
 OneLinerAttemptsCard.defaultProps = {
@@ -157,6 +182,7 @@ OneLinerAttemptsCard.defaultProps = {
   defaultOneLinerId: null,
   onRegenerate: () => {},
   requesting: false,
+  variant: 'summary',
 };
 
 export default OneLinerAttemptsCard;

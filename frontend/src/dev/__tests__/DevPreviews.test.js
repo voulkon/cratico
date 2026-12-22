@@ -152,7 +152,7 @@ describe('dev preview pages', () => {
     expect(
       await screen.findByText('Προμήθεια εξοπλισμού για το δίκτυο τηλεθέρμανσης')
     ).toBeInTheDocument();
-    expect(await screen.findByText('Δήμος Παραδείγματος')).toBeInTheDocument();
+    expect((await screen.findAllByText('Δήμος Παραδείγματος')).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'AnnotatedText' }));
     expect(await screen.findByText('Ποσά')).toBeInTheDocument();
@@ -162,7 +162,9 @@ describe('dev preview pages', () => {
     expect(await screen.findAllByText('preview/fast')).not.toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'OneLinerAttemptsCard' }));
-    expect(await screen.findByText('One-liner attempts')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Προμήθεια εξοπλισμού αξίας €125.000 από τον Δήμο Παραδείγματος.')
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'CollapsibleCard' }));
     expect(await screen.findByText('Sample section')).toBeInTheDocument();
