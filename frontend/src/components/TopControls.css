@@ -219,6 +219,14 @@
     right: calc(var(--controls-expanded-width-vertical) + var(--spacing-sm));
   }
 
+  /* On mobile the page content uses the full viewport width when controls are
+     collapsed, so mirror the reserved toggle width on the left to keep the
+     top-bar slot centered with the page. */
+  .left-controls.controls-collapsed {
+    left: calc(var(--controls-collapsed-width) + var(--spacing-sm));
+    right: calc(var(--controls-collapsed-width) + var(--spacing-sm));
+  }
+
   .left-controls.shifted {
     left: var(--spacing-sm);
   }
@@ -251,5 +259,10 @@
   .left-controls.layout-vertical-right,
   .left-controls.layout-vertical-left {
     right: calc(var(--controls-expanded-width-vertical) + var(--spacing-xs));
+  }
+
+  .left-controls.controls-collapsed {
+    left: calc(var(--controls-collapsed-width) + var(--spacing-xs));
+    right: calc(var(--controls-collapsed-width) + var(--spacing-xs));
   }
 }

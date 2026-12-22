@@ -1,9 +1,9 @@
 /* ============================================================
-   DecisionDetailPage — redesign
-   - Centrally aligned, mirrors DecisionCard's centered stack
-   - Reuses the shared `stat-card` system (imported in the JS) so
-     the info / organizational grids share StatisticsGrid's outline
-   - Document actions are uniform theme-aware pills
+   DecisionDetailPage — redesigned detail view
+   - Centered hero stack: issuing organization → amount → counterparts
+   - Compact icon-only facts with hover popovers for secondary dates
+   - Notes live in focusable hover popovers instead of full-width prose
+   - Shared stat-card system for organizational context
    ============================================================ */
 
 .decision-detail-page {
@@ -13,6 +13,11 @@
   background-color: var(--bg-color);
   color: var(--text-color);
   min-height: 100vh;
+}
+
+.icon-spin,
+.hero-spin {
+  animation: spin 1s linear infinite;
 }
 
 /* ---------- Top-bar decision header (TopBarSlot portal) ---------- */
@@ -45,9 +50,13 @@
   min-width: 0;
   flex-shrink: 1;
   max-width: 100%;
+  /* Center the text itself when a long subject shrinks the flex item to the
+     full slot width; otherwise it reads as left-aligned despite the
+     container being centered. */
+  text-align: center;
 }
 
-/* Decision ADA — full-width second line */
+/* Decision ADA — full-width second line, linked to Diavgeia */
 .entity-subtitle-topbar {
   font-size: 0.68rem;
   color: var(--muted-text);
@@ -58,6 +67,24 @@
   text-overflow: ellipsis;
   min-width: 0;
   line-height: 1.1;
+}
+
+.entity-subtitle-topbar-link {
+  color: var(--accent-text, var(--palette-primary));
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--transition-fast);
+}
+
+.entity-subtitle-topbar-link:hover {
+  color: var(--palette-emphasis);
+  text-decoration: underline;
+}
+
+.entity-subtitle-topbar-link:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
 }
 
 /* ---------- Header (centered) ---------- */
@@ -103,67 +130,13 @@
   line-height: 1.25;
   color: var(--text-color);
   max-width: 60ch;
+  min-width: 0;
+  text-align: center;
   overflow-wrap: anywhere;
 }
 
-/* ---------- Title row + metadata (i) popover ---------- */
-.decision-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
-  max-width: 100%;
-}
-
-.metadata-info {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 28px;
-  height: 28px;
-  border: 1px solid var(--border-color);
-  border-radius: 50%;
-  color: var(--muted-text);
-  cursor: help;
-  transition: var(--transition-fast);
-}
-
-.metadata-info:hover,
-.metadata-info:focus-visible {
-  color: var(--accent-text, var(--palette-primary));
-  border-color: var(--palette-primary);
-}
-
-.metadata-popover {
-  position: absolute;
-  top: calc(100% + var(--spacing-xs));
-  left: 50%;
-  transform: translateX(-50%) translateY(4px);
-  min-width: 260px;
-  max-width: 80vw;
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px var(--shadow);
-  padding: var(--spacing-sm) var(--spacing-md);
-  z-index: 50;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity var(--transition-fast), transform var(--transition-fast);
-}
-
-.metadata-info:hover .metadata-popover,
-.metadata-info:focus-within .metadata-popover {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-  transform: translateX(-50%) translateY(0);
-}
-
-.metadata-row {
+/* Fact popover rows (issue date hover) */
+.decision-detail-page .metadata-row {
   display: flex;
   justify-content: space-between;
   gap: var(--spacing-md);
@@ -173,41 +146,135 @@
   text-align: left;
 }
 
-.metadata-row:last-child {
+.decision-detail-page .metadata-row:last-child {
   border-bottom: none;
 }
 
-.metadata-key {
+.decision-detail-page .metadata-key {
   color: var(--muted-text);
   font-weight: var(--font-medium);
   white-space: nowrap;
 }
 
-.metadata-value {
+.decision-detail-page .metadata-value {
   color: var(--text-color);
   font-weight: var(--font-bold);
   overflow-wrap: anywhere;
   text-align: right;
 }
 
-/* ---------- Hero amount ---------- */
+/* ---------- Shared hover popover ---------- */
+.hero-popover {
+  position: absolute;
+  top: calc(100% + var(--spacing-xs));
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: min(340px, 80vw);
+  background: var(--card-bg);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  box-shadow: 0 8px 24px var(--shadow);
+  padding: var(--spacing-sm) var(--spacing-md);
+  font-size: var(--font-xs);
+  font-weight: var(--font-normal);
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  z-index: 60;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+}
+
+.hero-popover p {
+  margin: 0 0 var(--spacing-xs);
+}
+
+.hero-popover p:last-child {
+  margin-bottom: 0;
+}
+
+.hero-note-trigger:hover .hero-popover,
+.hero-note-trigger:focus-within .hero-popover,
+.amount-corrected-badge:hover .hero-popover,
+.amount-corrected-badge:focus-within .hero-popover,
+.fact-dates:hover .hero-popover,
+.fact-dates:focus-within .hero-popover {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ---------- Hero stack: organization → amount → counterparts ---------- */
+.decision-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-xxl);
+  text-align: center;
+}
+
+.hero-org {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  font-size: var(--font-sm);
+  color: var(--muted-text);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.hero-org svg {
+  flex-shrink: 0;
+  color: var(--muted-text);
+}
+
+.hero-org-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--font-medium);
+  color: var(--accent-text, var(--palette-primary));
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: color var(--transition-fast);
+}
+
+.hero-org-link:hover {
+  color: var(--palette-emphasis);
+  text-decoration: underline;
+}
+
+.hero-org-link:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
 .amount-hero {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-xxl);
+  margin-bottom: 0;
   text-align: center;
 }
 
-.amount-hero-meta {
-  display: flex;
-  gap: var(--spacing-md);
-  font-size: var(--font-sm);
-  color: var(--muted-text);
+.hero-amount-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  max-width: 100%;
 }
 
-/* ---------- Amount corrected badge (inline in hero value) ---------- */
 .amount-hero-value {
   font-size: var(--font-xxxl);
   font-weight: var(--font-bold);
@@ -220,59 +287,35 @@
   gap: var(--spacing-sm);
 }
 
+.amount-hero-meta {
+  display: flex;
+  gap: var(--spacing-md);
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+}
+
 /* ---------- Invalid amount (ΑΦΜ/ΚΑΕ mis-recorded as the amount) ---------- */
-/* The recorded value is not money at all and the real amount is unknown, so
-   the hero states that explicitly instead of rendering a bogus 9-figure sum. */
 .amount-hero-invalid {
   border: 1px solid var(--color-error);
   background: color-mix(in srgb, var(--color-error) 8%, transparent);
+  border-radius: var(--radius-md);
+  padding: var(--spacing-sm) var(--spacing-md);
+  max-width: 100%;
 }
 
 .amount-invalid {
-  font-size: var(--font-xl);
+  font-size: var(--font-md);
   color: var(--color-error);
-}
-
-.amount-invalid-explanation,
-.amount-invalid-recorded {
-  margin: var(--spacing-sm) 0 0;
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-  text-align: center;
-  max-width: 46ch;
+  line-height: 1.3;
 }
 
 .amount-invalid-recorded {
   color: var(--muted-text);
 }
 
-/* Warning shown alongside a corrected amount hero when some other amount
-   field was flagged as a non-monetary value (ΑΦΜ/ΚΑΕ). */
-.amount-invalid-note {
-  color: var(--color-error);
-}
-
-/* Self-as-counterpart: the amount is believed; only the counterpart is
-   unknown (it equals the issuing organization's own VAT number).  A caution,
-   not an error — the amount stays displayed. */
-.self-counterpart-note {
-  color: var(--warning-text);
-}
-
-/* Counterpart recovery: the live relationship was repointed to an AFM read
-   from the document.  Informational, not a warning. */
-.counterpart-recovery-note {
-  color: var(--success-color);
-  border: 1px dashed var(--border-color);
-  border-radius: var(--radius-sm);
-  padding: var(--spacing-sm);
-  max-width: 60ch;
-  margin-left: auto;
-  margin-right: auto;
-}
-
+/* Counterpart recovery evidence / candidates live inside a popover */
 .counterpart-recovery-meta {
-  color: var(--text-secondary);
+  color: var(--muted-text);
 }
 
 .counterpart-recovery-evidence {
@@ -282,23 +325,26 @@
   color: var(--muted-text);
 }
 
-/* Candidate counterparts from a NEEDS_REVIEW attempt. */
 .counterpart-recovery-candidates-title {
-  margin: var(--spacing-sm) 0 0;
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-  max-width: 60ch;
+  margin: var(--spacing-xs) 0 0;
+  color: var(--muted-text);
 }
 
 .counterpart-recovery-candidates {
   list-style: none;
   margin: var(--spacing-xs) 0 0;
   padding: 0;
-  font-size: var(--font-sm);
-  color: var(--text-secondary);
-  max-width: 60ch;
 }
 
+.counterpart-recovery-candidates li {
+  padding: 1px 0;
+}
+
+.counterpart-recovery-candidates a {
+  color: var(--accent-text, var(--palette-primary));
+}
+
+/* ---------- Amount corrected badge (inline in hero value) ---------- */
 .amount-corrected-badge {
   position: relative;
   display: inline-flex;
@@ -316,40 +362,75 @@
 }
 
 .amount-corrected-badge:hover,
-.amount-corrected-badge:focus {
+.amount-corrected-badge:focus-visible {
   background: var(--palette-secondary);
 }
 
-.amount-corrected-popover {
-  display: none;
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: var(--card-bg);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-sm) var(--spacing-md);
-  font-size: var(--font-sm);
-  font-weight: var(--font-normal);
-  white-space: nowrap;
-  box-shadow: var(--card-shadow);
-  z-index: 100;
-  line-height: 1.6;
-}
-
-.amount-corrected-badge:hover .amount-corrected-popover,
-.amount-corrected-badge:focus .amount-corrected-popover {
-  display: block;
-}
-
-/* ---------- Verify-amount row ---------- */
-.verify-amount-row {
-  margin-top: var(--spacing-sm);
-  display: flex;
+/* ---------- Note triggers (amount / counterpart warnings) ---------- */
+.hero-note-trigger {
+  position: relative;
+  display: inline-flex;
   align-items: center;
-  gap: var(--spacing-sm);
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--muted-text);
+  cursor: help;
+  flex-shrink: 0;
+  transition: var(--transition-fast);
+}
+
+.hero-note-trigger:hover,
+.hero-note-trigger:focus-within {
+  background-color: var(--hover-bg);
+}
+
+.hero-note-trigger:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
+.hero-note-trigger--error {
+  color: var(--color-error);
+}
+
+.hero-note-trigger--warning {
+  color: var(--warning-text);
+}
+
+.hero-note-trigger--success {
+  color: var(--success-color);
+}
+
+/* ---------- Verify-amount icon button ---------- */
+.hero-verify-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--muted-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: var(--transition-fast);
+}
+
+.hero-verify-btn:hover:not(:disabled),
+.hero-verify-btn:focus-visible {
+  color: var(--accent-text, var(--palette-primary));
+  border-color: var(--palette-primary);
+  background-color: var(--hover-bg);
+  outline: none;
+}
+
+.hero-verify-btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
 }
 
 .verify-result-text {
@@ -357,20 +438,97 @@
   font-size: var(--font-xs);
 }
 
-/* ---------- Core facts strip (replaces the bulky stats grid) ---------- */
+/* ---------- Hero counterparts ---------- */
+.hero-counterparts {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-sm);
+  font-size: var(--font-sm);
+  max-width: 720px;
+}
+
+.hero-counterparts-arrow,
+.hero-counterparts-sep {
+  color: var(--muted-text);
+}
+
+.hero-counterparts-list {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs) var(--spacing-sm);
+  min-width: 0;
+}
+
+.hero-counterpart-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: var(--font-medium);
+  color: var(--accent-text, var(--palette-primary));
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+  transition: color var(--transition-fast);
+}
+
+.hero-counterpart-link:hover {
+  color: var(--palette-emphasis);
+  text-decoration: underline;
+}
+
+.hero-counterpart-link:focus-visible,
+.hero-counterparts-toggle:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.hero-counterpart-name {
+  overflow-wrap: anywhere;
+}
+
+.hero-counterpart-amount {
+  font-weight: var(--font-normal);
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+  white-space: nowrap;
+}
+
+.hero-counterparts-toggle {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-text, var(--palette-primary));
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--font-xs);
+  text-decoration: underline;
+}
+
+/* ---------- Core facts strip ---------- */
 .decision-facts {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   justify-content: center;
   gap: var(--spacing-xs) var(--spacing-lg);
-  margin-bottom: var(--spacing-xxl);
-  padding: var(--spacing-sm) var(--spacing-md);
+  margin: 0 0 var(--spacing-xxl);
+  padding: var(--spacing-xs) var(--spacing-md);
   border-top: 1px solid var(--border-color);
   border-bottom: 1px solid var(--border-color);
   font-size: var(--font-sm);
 }
 
 .fact-item {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);
@@ -383,13 +541,24 @@
   flex-shrink: 0;
 }
 
-.fact-label {
-  color: var(--muted-text);
-}
-
 .fact-item strong {
   font-weight: var(--font-medium);
   overflow-wrap: anywhere;
+}
+
+.fact-dates {
+  cursor: help;
+}
+
+.fact-dates:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.fact-popover {
+  min-width: 220px;
+  max-width: min(320px, 80vw);
 }
 
 /* ---------- Stat grids (StatisticsGrid outline) ---------- */
@@ -401,11 +570,6 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-xs);
-}
-
-.no-data {
-  color: var(--muted-text);
-  font-style: italic;
 }
 
 /* ---------- Organizational stat cards ---------- */
@@ -483,20 +647,35 @@
   font-size: var(--font-sm);
 }
 
-/* ---------- Document actions (uniform pills) ---------- */
-.document-actions {
+/* ---------- Document actions (uniform pills, promoted near the title) ---------- */
+.decision-detail-page .document-actions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-xl);
+  margin: var(--spacing-sm) 0 0;
+  padding: 0;
+  max-width: 100%;
 }
 
-.document-link {
+.decision-detail-page .document-actions .document-link {
+  white-space: nowrap;
+}
+
+.decision-detail-page .document-link-label {
+  white-space: nowrap;
+}
+
+.decision-detail-page .document-actions::before {
+  display: none;
+}
+
+.decision-detail-page .document-link {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-xs);
-  padding: var(--spacing-sm) var(--spacing-md);
+  padding: var(--spacing-xs) var(--spacing-md);
   border: var(--neo-border-width) solid var(--border-color);
   border-radius: var(--radius-md);
   background-color: var(--card-bg);
@@ -511,7 +690,7 @@
   overflow-wrap: anywhere;
 }
 
-.document-link:hover {
+.decision-detail-page .document-link:hover {
   background-color: var(--palette-primary);
   color: var(--text-on-primary);
   transform: translateY(-2px);
@@ -519,12 +698,12 @@
 }
 
 /* The "request extraction" CTA — secondary accent, still theme-aware */
-.document-link--request {
+.decision-detail-page .document-link--request {
   color: var(--palette-secondary);
   border-style: dashed;
 }
 
-.document-link--request:hover {
+.decision-detail-page .document-link--request:hover {
   background-color: var(--palette-secondary);
   color: var(--text-on-primary);
 }
@@ -629,7 +808,8 @@
   gap: var(--spacing-md);
 }
 
-.clickable-entity {
+.decision-detail-page .clickable-entity {
+  display: inline-block;
   background: var(--card-bg);
   border: var(--neo-border-width) solid var(--border-color);
   border-radius: var(--neo-radius);
@@ -638,13 +818,12 @@
   transition: var(--transition-fast);
   font-size: var(--font-sm);
   text-align: left;
-  display: inline-block;
   color: var(--text-color);
   box-shadow:
     var(--neo-shadow-offset) var(--neo-shadow-offset) 0 var(--border-color);
 }
 
-.clickable-entity:hover {
+.decision-detail-page .clickable-entity:hover {
   border-color: var(--palette-primary);
   transform: translateY(-2px);
   box-shadow: 0 4px 12px var(--shadow);
@@ -746,8 +925,15 @@
 
 /* ---------- Document Content (CollapsibleCard overrides) ---------- */
 .document-content-collapsible {
-  margin-top: 0;
-  margin-bottom: var(--spacing-xxl);
+  margin: var(--spacing-md) 0 var(--spacing-xxl);
+}
+
+.decision-detail-page .document-content-collapsible .collapsible-card__summary {
+  padding: var(--spacing-md) var(--spacing-xl);
+}
+
+.decision-detail-page .document-content-collapsible .collapsible-card__content {
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-lg);
 }
 
 .doc-content-title {
@@ -771,14 +957,65 @@
   font-weight: var(--font-bold);
 }
 
+.doc-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-md);
+}
+
+.decision-detail-page .doc-toolbar .view-toggle {
+  display: inline-flex;
+  gap: 0;
+  margin: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  font-size: var(--font-xs);
+}
+
+.decision-detail-page .doc-toolbar .view-toggle button {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  transition: var(--transition-fast);
+}
+
+.decision-detail-page .doc-toolbar .view-toggle button:hover:not(.active) {
+  background-color: var(--hover-bg);
+  color: var(--text-color);
+}
+
+.decision-detail-page .doc-toolbar .view-toggle button.active {
+  background-color: var(--palette-primary);
+  color: var(--text-on-primary);
+  font-weight: var(--font-medium);
+}
+
+.decision-detail-page .doc-toolbar .process-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin: 0;
+}
+
 /* Markdown body inside CollapsibleCard content */
 .document-content-body {
-  padding: var(--spacing-sm) 0;
-  max-height: 600px;
+  padding: var(--spacing-md);
+  max-height: 520px;
   overflow-y: auto;
   font-size: var(--font-sm);
   line-height: 1.7;
   color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-color);
 }
 
 .document-content-body h1,
@@ -860,10 +1097,10 @@
   align-items: center;
   justify-content: center;
   gap: var(--spacing-md);
-  padding: var(--spacing-xl) var(--spacing-lg);
+  padding: var(--spacing-lg) var(--spacing-md);
   text-align: center;
   color: var(--muted-text);
-  min-height: 120px;
+  min-height: 90px;
 }
 
 .document-content-placeholder p {
@@ -894,12 +1131,33 @@
     font-size: var(--font-xxl);
   }
 
-  .document-actions {
-    flex-direction: column;
+  .decision-detail-page .document-actions {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: var(--spacing-xs);
   }
 
-  .document-link {
-    width: 100%;
-    justify-content: center;
+  .decision-detail-page .document-actions .document-link {
+    width: auto;
+    min-width: 34px;
+    min-height: 34px;
+    padding: var(--spacing-xs) var(--spacing-sm);
+  }
+
+  .decision-detail-page .document-actions .document-link-label {
+    display: none;
+  }
+
+  .hero-counterparts {
+    flex-direction: column;
+    gap: var(--spacing-xs);
+  }
+
+  .hero-counterparts-list {
+    display: flex;
+  }
+
+  .related-grid {
+    grid-template-columns: 1fr;
   }
 }

@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import React from 'react';
 import PropTypes from 'prop-types';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
 import { formatDate } from '../utils/dateUtils';
-import CollapsibleCard from './CollapsibleCard';
 import ModelDropdown from './ModelDropdown';
 import { AlertIcon, LoaderIcon, FileSearchIcon } from './Icons';
 import './DecisionAICards.css';
@@ -12,8 +11,11 @@ import './DecisionAICards.css';
 /**
  * AIAnalysesCard — multi-model AI summaries for a decision.
  *
- * Handles RUNNING / COMPLETED / FAILED analyses, per-model expansion, and
- * the model picker used to request a new summary.
+ * Variants:
+ *   summary – compact request control (model picker + AI Summary button)
+ *             plus the latest completed analysis and any running ones.
+ *   history – past completed analyses and failed attempts, rendered further
+ *             down the page; returns null when there is nothing to show.
  *
  * Props:
  *   analyses        – [{ id, status, model_used, summary, cost_usd,
@@ -23,6 +25,7 @@ import './DecisionAICards.css';
  *   onSelectModel   – (modelId) => void
  *   onRequestSummary– (modelId | null) => void
  *   requesting      – true while the request is in flight
+ *   variant         – 'summary' (default) | 'history'
  */
 const AIAnalysesCard = ({
   analyses,
@@ -31,43 +34,91 @@ const AIAnalysesCard = ({
   onSelectModel,
   onRequestSummary,
   requesting,
+  variant,
 }) => {
   const { t } = useTranslation();
-  const [expandedSummaries, setExpandedSummaries] = useState({});
-
-  const toggleSummary = (key) => {
-    setExpandedSummaries((prev) => ({ ...prev, [key]: !prev[key] }));
-  };
 
   const completed = analyses.filter((a) => a.status === 'COMPLETED');
   const running = analyses.filter((a) => a.status === 'RUNNING');
   const failed = analyses.filter((a) => a.status === 'FAILED');
 
+  const sortedCompleted = [...completed].sort((a, b) => {
+    const bTime = b.completed_at ? new Date(b.completed_at).getTime() : 0;
+    const aTime = a.completed_at ? new Date(a.completed_at).getTime() : 0;
+    return (Number.isNaN(bTime) ? 0 : bTime) - (Number.isNaN(aTime) ? 0 : aTime);
+  });
+  const latestCompleted = sortedCompleted[0] || null;
+  const pastCompleted = sortedCompleted.slice(1);
+
+  const renderCompleted = (a, index) => {
+    const key = a.id || index;
+    return (
+      <div key={key} className="ai-summary-item">
+        <div className="ai-summary-item-header">
+          <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
+          <span className="ai-summary-item-cost">
+            {a.cost_usd && `$${a.cost_usd}`}
+            {a.completed_at && ` · ${formatDate(a.completed_at)}`}
+          </span>
+        </div>
+        <div className="ai-summary-text">
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>
+            {a.summary}
+          </ReactMarkdown>
+        </div>
+      </div>
+    );
+  };
+
+  const renderRunning = (a, i) => (
+    <div key={`running-${i}`} className="ai-summary-item ai-summary-item--running">
+      <div className="ai-summary-item-header">
+        <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
+        <div className="spinner ai-summary-spinner" />
+      </div>
+      <p className="ai-summary-item-status">{t('decisionDetail.aiSummaryRunning')}</p>
+    </div>
+  );
+
+  const renderFailed = (a, i) => (
+    <div key={`failed-${i}`} className="ai-summary-item ai-summary-item--failed">
+      <div className="ai-summary-item-header">
+        <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
+        <AlertIcon size={14} />
+      </div>
+      <p className="ai-summary-item-error">{a.error_message || t('decisionDetail.aiSummaryFailed')}</p>
+    </div>
+  );
+
+  if (variant === 'history') {
+    if (!pastCompleted.length && !failed.length) return null;
+    return (
+      <section
+        className="ai-analysis-section ai-analysis-history"
+        aria-label={t('decisionDetail.aiAnalysesHistory', {
+          count: pastCompleted.length + failed.length,
+        })}
+      >
+        {pastCompleted.length > 0 && (
+          <div className="ai-history-group">
+            <span className="ai-history-label">
+              {t('decisionDetail.aiAnalysesHistory', { count: pastCompleted.length })}
+            </span>
+            {pastCompleted.map(renderCompleted)}
+          </div>
+        )}
+        {failed.length > 0 && (
+          <div className="ai-history-group">
+            {failed.map(renderFailed)}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <CollapsibleCard
-      title={
-        <span className="ai-analysis-title">
-          <FileSearchIcon size={16} /> {t('decisionDetail.aiAnalysis')}
-          {completed.length > 0 && (
-            <span className="ai-analysis-count"> ({completed.length})</span>
-          )}
-        </span>
-      }
-      subtitle={
-        running.length > 0 ? (
-          <span className="ai-analysis-subtitle">{t('decisionDetail.aiSummaryRunning')}</span>
-        ) : null
-      }
-      badge={
-        running.length > 0 ? (
-          <div className="spinner" style={{ width: 16, height: 16, borderWidth: 2 }} />
-        ) : null
-      }
-      defaultOpen={completed.length > 0}
-      className="ai-analysis-collapsible"
-    >
-      {/* Model picker + single summarize button — always visible */}
-      <div className="ai-analysis-request-row">
+    <section className="ai-analysis-section ai-analysis-summary" aria-label={t('decisionDetail.aiAnalysis')}>
+      <div className="ai-analysis-controls">
         <div className="ai-model-picker-row">
           <ModelDropdown
             models={models}
@@ -81,71 +132,16 @@ const AIAnalysesCard = ({
           className="document-link ai-summary-retry"
           onClick={() => onRequestSummary(selectedModel || null)}
           disabled={requesting}
+          title={t('decisionDetail.aiAnalysisDescription')}
         >
-          {requesting ? <LoaderIcon className="spinner" size={14} /> : <FileSearchIcon size={14} />}
+          {requesting ? <LoaderIcon className="icon-spin" size={14} /> : <FileSearchIcon size={14} />}
           {' '}{t('decisionDetail.requestAISummary')}
         </button>
       </div>
 
-      {/* Running analyses */}
-      {running.map((a, i) => (
-        <div key={`running-${i}`} className="ai-summary-item ai-summary-item--running">
-          <div className="ai-summary-item-header">
-            <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-            <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-          </div>
-          <p className="ai-summary-item-status">{t('decisionDetail.aiSummaryRunning')}</p>
-        </div>
-      ))}
-
-      {/* Completed analyses — click header to expand/collapse */}
-      {completed.map((a, i) => {
-        const key = a.id || i;
-        const expanded = expandedSummaries[key];
-        return (
-          <div key={key} className="ai-summary-item">
-            <div
-              className="ai-summary-item-header ai-summary-item-header--clickable"
-              onClick={() => toggleSummary(key)}
-              title={expanded ? t('decisionCard.collapse') : t('decisionCard.expand')}
-            >
-              <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-              <span className="ai-summary-item-cost">
-                {a.cost_usd && `$${a.cost_usd}`}
-                {a.completed_at && ` · ${formatDate(a.completed_at)}`}
-                <span className="ai-summary-chevron">{expanded ? '▴' : '▾'}</span>
-              </span>
-            </div>
-            {expanded && (
-              <div className="ai-summary-text">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {a.summary}
-                </ReactMarkdown>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
-      {/* Failed analyses — show error, no retry (pick model again from dropdown to retry) */}
-      {failed.map((a, i) => (
-        <div key={`failed-${i}`} className="ai-summary-item ai-summary-item--failed">
-          <div className="ai-summary-item-header">
-            <span className="ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-            <AlertIcon size={14} />
-          </div>
-          <p className="ai-summary-item-error">{a.error_message || t('decisionDetail.aiSummaryFailed')}</p>
-        </div>
-      ))}
-
-      {/* No summaries yet */}
-      {analyses.length === 0 && (
-        <div className="ai-summary-placeholder">
-          <FileSearchIcon size={28} />
-          <p>{t('decisionDetail.aiAnalysisDescription')}</p>
-        </div>
-      )}
-    </CollapsibleCard>
+      {running.map(renderRunning)}
+      {latestCompleted && renderCompleted(latestCompleted)}
+    </section>
   );
 };
 
@@ -164,6 +160,7 @@ AIAnalysesCard.propTypes = {
   onSelectModel: PropTypes.func,
   onRequestSummary: PropTypes.func,
   requesting: PropTypes.bool,
+  variant: PropTypes.oneOf(['summary', 'history']),
 };
 
 AIAnalysesCard.defaultProps = {
@@ -173,6 +170,7 @@ AIAnalysesCard.defaultProps = {
   onSelectModel: () => {},
   onRequestSummary: () => {},
   requesting: false,
+  variant: 'summary',
 };
 
 export default AIAnalysesCard;
