@@ -17,6 +17,8 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth import logout as auth_logout
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from loguru import logger
@@ -27,6 +29,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from api.authentication import invalidate_user_token_cache
+from api.utils.auth_rate_limit import check_auth_rate_limit
 
 User = get_user_model()
 
@@ -34,6 +37,17 @@ User = get_user_model()
 def _verification_required() -> bool:
     """Whether Django-registered accounts must verify their email."""
     return bool(getattr(settings, "DJANGO_EMAIL_VERIFICATION_REQUIRED", False))
+
+
+def _password_validation_response(password, user=None):
+    try:
+        validate_password(password, user=user)
+    except ValidationError as exc:
+        return Response(
+            {"error": " ".join(exc.messages)},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return None
 
 
 def _send_verification_email(user) -> bool:
@@ -86,18 +100,38 @@ def register(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Check if user exists
+    throttled = check_auth_rate_limit(request, "register", email=email)
+    if throttled:
+        return throttled
+
+    password_error = _password_validation_response(
+        password, User(email=email, username=username or email)
+    )
+    if password_error:
+        return password_error
+
+    verification_required = _verification_required()
+
     if User.objects.filter(email=email).exists():
+        logger.debug(f"Registration attempted for existing email: {email}")
         return Response(
-            {"error": "User with this email already exists"},
-            status=status.HTTP_400_BAD_REQUEST,
+            {
+                "message": (
+                    "Registration successful! Please check your email to verify your account."
+                    if verification_required
+                    else "Registration successful!"
+                ),
+                "email": email,
+                "verification_required": verification_required,
+                "email_sent": False,
+            },
+            status=status.HTTP_201_CREATED,
         )
 
     try:
         # Email verification is optional. When disabled (local dev / e2e),
         # create an already-active, verified user and skip the SES send
         # entirely — there is nothing to verify and no working mailer.
-        verification_required = _verification_required()
 
         if verification_required:
             # Create user - inactive until email is verified
@@ -208,6 +242,10 @@ def login(request):
             {"error": "Email and password are required"},
             status=status.HTTP_400_BAD_REQUEST,
         )
+
+    throttled = check_auth_rate_limit(request, "login", email=email)
+    if throttled:
+        return throttled
 
     try:
         # Authenticate using Django's auth backends
@@ -329,6 +367,10 @@ def verify_email(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    throttled = check_auth_rate_limit(request, "verify_email", token=verification_token)
+    if throttled:
+        return throttled
+
     try:
         # Find user with this verification token
         user = User.objects.get(email_verification_token=verification_token)
@@ -425,6 +467,10 @@ def request_password_reset(request):
             {"error": "Email is required"}, status=status.HTTP_400_BAD_REQUEST
         )
 
+    throttled = check_auth_rate_limit(request, "password_reset", email=email)
+    if throttled:
+        return throttled
+
     try:
         # Look up without filtering on is_active so unverified/disabled
         # accounts can be handled consistently without changing the response.
@@ -434,14 +480,8 @@ def request_password_reset(request):
         if user is None:
             logger.debug(f"Password reset requested for unknown email: {email}")
         elif user.clerk_id:
-            # For Clerk users, they should use Clerk's password reset
+            # Clerk users reset through Clerk; keep the response identical.
             logger.debug(f"Password reset attempted for Clerk user: {email}")
-            return Response(
-                {
-                    "message": "If an account with that email exists, a password reset link has been sent.",
-                    "note": "For Clerk users, please use the Clerk password reset flow.",
-                }
-            )
         elif _verification_required() and not user.email_verified:
             # Unverified accounts cannot log in, so a reset link would be
             # useless. Resend verification instead; the generic "check your
@@ -537,13 +577,9 @@ def reset_password(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Validate password strength
-    min_length = getattr(settings, "MIN_PASSWORD_LENGTH", 8)
-    if len(new_password) < min_length:
-        return Response(
-            {"error": f"Password must be at least {min_length} characters long"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
+    throttled = check_auth_rate_limit(request, "reset_password", token=reset_token)
+    if throttled:
+        return throttled
 
     try:
         # Find user with this reset token
@@ -560,6 +596,10 @@ def reset_password(request):
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
+
+        password_error = _password_validation_response(new_password, user)
+        if password_error:
+            return password_error
 
         # Reset the password
         user.set_password(new_password)
@@ -642,6 +682,10 @@ def verify_reset_token(request):
         return Response(
             {"error": "Token is required"}, status=status.HTTP_400_BAD_REQUEST
         )
+
+    throttled = check_auth_rate_limit(request, "verify_reset_token", token=reset_token)
+    if throttled:
+        return throttled
 
     try:
         # Find user with this reset token

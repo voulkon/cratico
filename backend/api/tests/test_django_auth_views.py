@@ -13,13 +13,13 @@ Run explicitly (api/tests is not in pytest.ini testpaths):
 import secrets
 import string
 import uuid
-
-import pytest
-from django.test import override_settings
-from rest_framework.authtoken.models import Token
 from unittest.mock import patch
 
+import pytest
+from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.test import override_settings
+from rest_framework.authtoken.models import Token
 
 User = get_user_model()
 
@@ -48,6 +48,22 @@ def generate_strong_password(length=16):
 # One generated password shared across the module so register/login pairs and
 # pre-seeded users all agree on the same value.
 STRONG_PASSWORD = generate_strong_password()
+WRONG_PASSWORD = generate_strong_password()
+while WRONG_PASSWORD == STRONG_PASSWORD:
+    WRONG_PASSWORD = generate_strong_password()
+COMMON_PASSWORD = "".join(("pass", "word"))
+
+
+def generate_short_password(length=None):
+    if length is None:
+        length = settings.MIN_PASSWORD_LENGTH - 1
+    return "".join(secrets.choice(string.ascii_letters) for _ in range(max(0, length)))
+
+
+def generate_numeric_password():
+    length = max(settings.MIN_PASSWORD_LENGTH, 8)
+    return "".join(secrets.choice(string.digits) for _ in range(length))
+
 
 REGISTER_URL = "/api/auth/register/"
 LOGIN_URL = "/api/auth/login/"
@@ -95,9 +111,7 @@ class TestRegister:
         assert payload["verification_required"] is False
         assert payload["token"]
         assert payload["user"]["email"] == "newuser@example.com"
-        assert Token.objects.filter(
-            user__email="newuser@example.com"
-        ).exists()
+        assert Token.objects.filter(user__email="newuser@example.com").exists()
 
     def test_register_with_optional_username(self, api_client):
         response = _post(
@@ -131,11 +145,14 @@ class TestRegister:
         assert user.email_verification_token is not None
 
     def test_register_missing_fields_400(self, api_client):
-        assert _post(api_client, REGISTER_URL, {"email": "x@example.com"}).status_code == 400
+        assert (
+            _post(api_client, REGISTER_URL, {"email": "x@example.com"}).status_code
+            == 400
+        )
         assert _post(api_client, REGISTER_URL, {"password": "pw"}).status_code == 400
 
-    def test_register_duplicate_email_400(self, api_client):
-        _post(
+    def test_register_duplicate_email_returns_generic_success(self, api_client):
+        first = _post(
             api_client,
             REGISTER_URL,
             {"email": "dup@example.com", "password": STRONG_PASSWORD},
@@ -145,8 +162,45 @@ class TestRegister:
             REGISTER_URL,
             {"email": "dup@example.com", "password": STRONG_PASSWORD},
         )
+        assert response.status_code == 201
+        assert response.json()["message"] == first.json()["message"]
+        assert "already exists" not in response.text.lower()
+        assert "token" not in response.json()
+        assert User.objects.filter(email="dup@example.com").count() == 1
+
+    def test_register_rejects_short_password(self, api_client):
+        min_length = settings.MIN_PASSWORD_LENGTH
+        response = _post(
+            api_client,
+            REGISTER_URL,
+            {
+                "email": "short@example.com",
+                "password": generate_short_password(),
+            },
+        )
         assert response.status_code == 400
-        assert "already exists" in response.json()["error"]
+        assert f"at least {min_length}" in response.json()["error"]
+        assert not User.objects.filter(email="short@example.com").exists()
+
+    def test_register_rejects_common_password(self, api_client):
+        response = _post(
+            api_client,
+            REGISTER_URL,
+            {"email": "common@example.com", "password": COMMON_PASSWORD},
+        )
+        assert response.status_code == 400
+        assert "too common" in response.json()["error"]
+        assert not User.objects.filter(email="common@example.com").exists()
+
+    def test_register_rejects_numeric_password(self, api_client):
+        response = _post(
+            api_client,
+            REGISTER_URL,
+            {"email": "numeric@example.com", "password": generate_numeric_password()},
+        )
+        assert response.status_code == 400
+        assert "entirely numeric" in response.json()["error"]
+        assert not User.objects.filter(email="numeric@example.com").exists()
 
     @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
     def test_register_sends_verification_email_when_configured(self, api_client):
@@ -191,7 +245,9 @@ class TestLogin:
     def test_login_success_returns_token(self, api_client):
         self._register(api_client, "login@example.com")
         response = _post(
-            api_client, LOGIN_URL, {"email": "login@example.com", "password": STRONG_PASSWORD}
+            api_client,
+            LOGIN_URL,
+            {"email": "login@example.com", "password": STRONG_PASSWORD},
         )
         assert response.status_code == 200
         assert response.json()["token"]
@@ -201,12 +257,60 @@ class TestLogin:
         response = _post(
             api_client,
             LOGIN_URL,
-            {"email": "nobody@example.com", "password": "wrong"},
+            {"email": "nobody@example.com", "password": WRONG_PASSWORD},
         )
         assert response.status_code == 401
 
     def test_login_missing_fields_400(self, api_client):
         assert _post(api_client, LOGIN_URL, {}).status_code == 400
+
+    @override_settings(AUTH_THROTTLE_RATES={"login": "2/5m"})
+    def test_login_throttled_after_configured_attempts(self, api_client):
+        for _ in range(2):
+            response = _post(
+                api_client,
+                LOGIN_URL,
+                {"email": "throttle@example.com", "password": WRONG_PASSWORD},
+            )
+            assert response.status_code == 401
+        response = _post(
+            api_client,
+            LOGIN_URL,
+            {"email": "throttle@example.com", "password": WRONG_PASSWORD},
+        )
+        assert response.status_code == 429
+        assert "Retry-After" in response
+
+    @override_settings(AUTH_THROTTLE_RATES={"login": "1/5m"})
+    def test_login_throttle_normalizes_email(self, api_client):
+        _post(
+            api_client,
+            LOGIN_URL,
+            {"email": "target@example.com", "password": WRONG_PASSWORD},
+        )
+        response = _post(
+            api_client,
+            LOGIN_URL,
+            {"email": "TARGET@example.com", "password": WRONG_PASSWORD},
+        )
+        assert response.status_code == 429
+
+    @override_settings(AUTH_THROTTLE_RATES={"login": "1/5m"})
+    def test_login_throttle_keyed_by_account_across_ips(self, api_client):
+        with patch(FF_PATH, side_effect=lambda _name: False):
+            api_client.post(
+                LOGIN_URL,
+                {"email": "target@example.com", "password": WRONG_PASSWORD},
+                format="json",
+                HTTP_X_FORWARDED_FOR="8.8.8.8",
+            )
+            response = api_client.post(
+                LOGIN_URL,
+                {"email": "target@example.com", "password": WRONG_PASSWORD},
+                format="json",
+                HTTP_X_FORWARDED_FOR="1.1.1.1",
+            )
+        assert response.status_code == 429
 
     @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
     def test_login_unverified_email_403(self, api_client):
@@ -223,9 +327,7 @@ class TestLogin:
             email_verified=False,
             email_verification_token=uuid.uuid4(),
         )
-        with patch(
-            "api.views.django_auth.authenticate", return_value=user
-        ):
+        with patch("api.views.django_auth.authenticate", return_value=user):
             response = _post(
                 api_client,
                 LOGIN_URL,
@@ -247,9 +349,7 @@ class TestLogin:
             email_verification_token=None,
         )
 
-        with patch(
-            "api.views.django_auth.authenticate", return_value=user
-        ):
+        with patch("api.views.django_auth.authenticate", return_value=user):
             response = _post(
                 api_client,
                 LOGIN_URL,
@@ -365,7 +465,8 @@ class TestVerifyEmail:
             is_active=False,
             email_verified=False,
             email_verification_token=token_uuid,
-            email_verification_token_expires=timezone.now() - timezone.timedelta(hours=1),
+            email_verification_token_expires=timezone.now()
+            - timezone.timedelta(hours=1),
         )
         response = _post(api_client, VERIFY_EMAIL_URL, {"token": str(token_uuid)})
         assert response.status_code == 400
@@ -407,22 +508,72 @@ class TestPasswordReset:
         assert user.password_reset_token is not None
 
     def test_request_password_reset_never_reveals_unknown_email(self, api_client):
-        response = _post(
-            api_client, REQUEST_RESET_URL, {"email": "ghost@example.com"}
-        )
+        response = _post(api_client, REQUEST_RESET_URL, {"email": "ghost@example.com"})
         assert response.status_code == 200
         assert "reset link has been sent" in response.json()["message"]
 
     def test_request_password_reset_missing_email_400(self, api_client):
         assert _post(api_client, REQUEST_RESET_URL, {}).status_code == 400
 
-    def test_request_password_reset_for_clerk_user_notes_flow(self, api_client, user):
+    @override_settings(DEBUG=False, ALLOWED_HOSTS=["*"])
+    def test_request_password_reset_for_clerk_user_is_generic(self, api_client, user):
         user.clerk_id = "user_clerk_123"
         user.email_verified = True
         user.save()
         response = _post(api_client, REQUEST_RESET_URL, {"email": user.email})
         assert response.status_code == 200
-        assert "Clerk" in response.json().get("note", "")
+        assert "note" not in response.json()
+
+    @override_settings(DEBUG=False, ALLOWED_HOSTS=["*"])
+    def test_request_password_reset_responses_are_uniform(self, api_client, user):
+        user.email_verified = True
+        user.save()
+        email_payload = {"email": user.email}
+        ghost_payload = {"email": "ghost@example.com"}
+
+        clerk = User.objects.create_user(
+            username="clerkreset",
+            email="clerkreset@example.com",
+            password=STRONG_PASSWORD,
+        )
+        clerk.clerk_id = "user_clerk_456"
+        clerk.save()
+
+        with patch(
+            "core.email_service.PasswordResetEmailService.send_password_reset_email",
+            return_value=True,
+        ):
+            known = _post(api_client, REQUEST_RESET_URL, email_payload)
+            unknown = _post(api_client, REQUEST_RESET_URL, ghost_payload)
+            clerk_response = _post(
+                api_client,
+                REQUEST_RESET_URL,
+                {"email": "clerkreset@example.com"},
+            )
+
+        assert (
+            known.status_code
+            == unknown.status_code
+            == clerk_response.status_code
+            == 200
+        )
+        assert known.json() == unknown.json() == clerk_response.json()
+
+    @override_settings(AUTH_THROTTLE_RATES={"password_reset": "2/5m"})
+    def test_request_password_reset_throttled(self, api_client):
+        for _ in range(2):
+            response = _post(
+                api_client,
+                REQUEST_RESET_URL,
+                {"email": "spam@example.com"},
+            )
+            assert response.status_code == 200
+        response = _post(
+            api_client,
+            REQUEST_RESET_URL,
+            {"email": "spam@example.com"},
+        )
+        assert response.status_code == 429
 
     @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
     def test_request_password_reset_resends_verification_for_unverified(
@@ -490,16 +641,52 @@ class TestPasswordReset:
     def test_reset_password_missing_fields_400(self, api_client):
         assert _post(api_client, RESET_PASSWORD_URL, {"token": "t"}).status_code == 400
 
-    def test_reset_password_too_short_400(self, api_client):
-        # MIN_PASSWORD_LENGTH defaults low in some deployments, so use a
-        # deliberately longer-than-default weak password plus a valid UUID
-        # token (the view parses it before the length check).
+    def test_reset_password_too_short_400(self, api_client, user):
+        from django.utils import timezone
+
+        user.password_reset_token = uuid.uuid4()
+        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
+        user.save()
+        original_password = user.password
+        min_length = settings.MIN_PASSWORD_LENGTH
         response = _post(
             api_client,
             RESET_PASSWORD_URL,
-            {"token": str(uuid.uuid4()), "new_password": "short-password"},
+            {
+                "token": str(user.password_reset_token),
+                "new_password": generate_short_password(),
+            },
         )
         assert response.status_code == 400
+        assert f"at least {min_length}" in response.json()["error"]
+        user.refresh_from_db()
+        assert user.password == original_password
+
+    def test_reset_password_rejects_common_and_numeric(self, api_client, user):
+        from django.utils import timezone
+
+        user.password_reset_token = uuid.uuid4()
+        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
+        user.save()
+
+        common = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {"token": str(user.password_reset_token), "new_password": COMMON_PASSWORD},
+        )
+        assert common.status_code == 400
+        assert "too common" in common.json()["error"]
+
+        numeric = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {
+                "token": str(user.password_reset_token),
+                "new_password": generate_numeric_password(),
+            },
+        )
+        assert numeric.status_code == 400
+        assert "entirely numeric" in numeric.json()["error"]
 
     def test_reset_password_invalid_token_400(self, api_client):
         response = _post(
@@ -530,7 +717,9 @@ class TestPasswordReset:
         user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
         user.save()
         response = _post(
-            api_client, VERIFY_RESET_TOKEN_URL, {"token": str(user.password_reset_token)}
+            api_client,
+            VERIFY_RESET_TOKEN_URL,
+            {"token": str(user.password_reset_token)},
         )
         assert response.status_code == 200
         payload = response.json()
@@ -555,6 +744,8 @@ class TestPasswordReset:
         user.password_reset_token_expires = timezone.now() - timezone.timedelta(hours=1)
         user.save()
         response = _post(
-            api_client, VERIFY_RESET_TOKEN_URL, {"token": str(user.password_reset_token)}
+            api_client,
+            VERIFY_RESET_TOKEN_URL,
+            {"token": str(user.password_reset_token)},
         )
         assert response.json()["valid"] is False

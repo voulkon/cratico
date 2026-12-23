@@ -26,6 +26,10 @@ Two subtleties this middleware has to get right:
 
 import time
 
+from django.conf import settings
+from django.core.cache import cache
+from django.http import JsonResponse
+from django_redis import get_redis_connection
 from loguru import logger
 
 from api.redis_keys import (
@@ -44,10 +48,6 @@ from api.redis_keys import (
 )
 from api.services.security_service import security_service
 from api.utils.ip import get_client_ip, is_infrastructure_ip
-from django.conf import settings
-from django.core.cache import cache
-from django.http import JsonResponse
-from django_redis import get_redis_connection
 
 from ..redis_utils import safe_incr
 
@@ -72,12 +72,8 @@ class RateLimitMiddleware:
         if request.path.startswith("/api/"):
             self.record_api_request(request)
 
-        # ── Always allow rate-limit management & auth endpoints ──────────
-        # Users who have hit their limit still need to log in and request resets.
-        if (
-            "/system/rate-limit/" in request.path
-            or request.path.startswith("/api/auth/")
-        ):
+        # Rate-limit management stays reachable after throttling.
+        if "/system/rate-limit/" in request.path:
             response = self.get_response(request)
             return self.add_cors_headers(response)
 
@@ -179,12 +175,14 @@ class RateLimitMiddleware:
             # Anonymous daily cap is a FeatureFlag (admin-tunable, env-backed)
             # whose effective default is the ANON_API_DAILY_LIMIT setting. Local
             # import keeps this middleware decoupled from app-load ordering.
-            from core.services.feature_flag_service import feature_flags
             from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
+            from core.services.feature_flag_service import feature_flags
 
             limit = feature_flags.get_value(
                 "ANON_API_DAILY_LIMIT",
-                default=getattr(settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT),
+                default=getattr(
+                    settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT
+                ),
             )
             if usage["count"] >= limit:
                 remaining = int(usage["reset_time"] - time.time())

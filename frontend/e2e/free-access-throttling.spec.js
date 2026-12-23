@@ -48,8 +48,8 @@ const {
 // repeat, not in the security "noisy" list.
 const FREE_PATH = '/api/browse/entities/?type=organization&letter=%CE%91&limit=5';
 
-// Exempt paths (never 429 even once the IP is throttled).
-const EXEMPT_PATHS = ['/api/auth/login/', '/api/system/rate-limit/status/1/'];
+// Only rate-limit management stays exempt from the daily cap.
+const EXEMPT_PATHS = ['/api/system/rate-limit/status/1/'];
 
 // Buckets live in Redis for 24h, so a deterministic IP sequence would collide
 // with leftovers from a previous run (locally or a retried CI job). Offset the
@@ -164,6 +164,9 @@ test.describe('free access & throttling', () => {
         const res = await anonApiGet(request, ip, path);
         expect(res.status()).not.toBe(429);
       }
+
+      // Auth endpoints are no longer exempt from the global cap.
+      expect((await anonApiGet(request, ip, '/api/auth/login/')).status()).toBe(429);
     });
   });
 

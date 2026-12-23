@@ -162,6 +162,21 @@ publishable `pk_...` key pasted into `CLERK_SECRET_KEY` is a misconfiguration â€
 put it in `CLERK_PUBLISHABLE_KEY` and copy the instance's `sk_...` key into
 `CLERK_SECRET_KEY` (or set `USE_CLERK_AUTH=false`).
 
+### Auth Rate Limits
+
+Dedicated per-IP and per-account (or token) throttles for `/api/auth/*`.
+Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
+`d`; a missing number before the unit means `1` (for example `5/h`).
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AUTH_THROTTLE_LOGIN` | No | `10/15m` | Login attempts per IP and per normalized email |
+| `AUTH_THROTTLE_REGISTER` | No | `5/h` | Registrations per IP and per normalized email |
+| `AUTH_THROTTLE_PASSWORD_RESET` | No | `5/h` | Password-reset requests per IP and per normalized email |
+| `AUTH_THROTTLE_RESET_PASSWORD` | No | `10/15m` | Password-reset submissions per IP and per token |
+| `AUTH_THROTTLE_VERIFY_EMAIL` | No | `20/15m` | Email verification attempts per IP and per token |
+| `AUTH_THROTTLE_VERIFY_RESET_TOKEN` | No | `20/15m` | Reset-token checks per IP and per token |
+
 ### Basic Authentication
 
 | Variable | Required | Default | Description |
