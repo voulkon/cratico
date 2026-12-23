@@ -84,3 +84,11 @@ repos:
       - id: bandit
         args: ['-r', 'backend', '-ll']
         pass_filenames: false
+
+  # Secret scanning
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+        args: ['--config', '.github/gitleaks.toml']
+        pass_filenames: false

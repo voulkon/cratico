@@ -1,0 +1,59 @@
+title = "Crati gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Django REST framework tokens are 40 hex chars and have no built-in rule.
+[[rules]]
+id = "django-drf-token"
+description = "Django REST framework auth token"
+regex = '''(?i)authtoken_token[^\n]{0,400}?['"]([0-9a-f]{40})['"]'''
+secretGroup = 1
+keywords = ["authtoken_token"]
+
+[[rules]]
+id = "django-drf-token-header"
+description = "Django REST framework auth token in an Authorization header"
+regex = '''(?i)Authorization\s*[:=]\s*Token\s+([0-9a-f]{40})\b'''
+secretGroup = 1
+keywords = ["authorization"]
+
+[[rules]]
+id = "openrouter-api-key"
+description = "OpenRouter API key"
+regex = '''\bsk-or-v1-[A-Za-z0-9_-]{16,}\b'''
+keywords = ["sk-or-"]
+
+[[rules]]
+id = "postgres-password-uri"
+description = "Password in a PostgreSQL connection URI"
+regex = '''postgres(?:ql)?://[^\s:@/'"]+:([^\s@/'"]+)@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+[allowlist]
+description = "Global allowlist: documented placeholders and known pre-rewrite leak"
+regexes = [
+  '''(?i)^\$\{[A-Z0-9_]+\}$''',
+  '''^sk_test_fake$''',
+  '''^pk_test_fake$''',
+  '''^sk-XXXX+$''',
+  '''^sk_live_xxx$''',
+  '''^sk_live_\.\.\.$''',
+  '''^ci-secret-key$''',
+  '''^ci-admin-password$''',
+  '''^ci_password$''',
+  '''^password$''',
+  '''^pass$''',
+  '''^postgres$''',
+  '''^crati_password$''',
+  '''^changeme$''',
+  '''^Str0ng-Passw0rd-123$''',
+  '''^default=_EMPTY$''',
+  '''^sk-or-v1-(?:1234567890abcdefghij|bad-key-0+|dummy-replay-key)$''',
+]
+# TEMP: the DRF token in docs/performance/... was introduced here. Remove this
+# entry after the history rewrite (notes/security/04-*) and delete the log.
+commits = [
+  '''0e0022e6f3fe914cdcdd9d09aebe02e8582fa12b''',
+]
