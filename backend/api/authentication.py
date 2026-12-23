@@ -7,6 +7,10 @@ from rest_framework import authentication, exceptions
 from rest_framework.authtoken.models import Token
 
 from api.redis_keys import TOKEN_AUTH_CACHE_TTL, get_token_auth_cache_key
+from api.utils.auth_methods import (
+    clerk_config_issues,
+    get_clerk_jwt_public_key,
+)
 from diavgeia_project.security_tracing import get_client_ip, security_tracer
 from users.models import CustomUser
 
@@ -206,10 +210,13 @@ class ClerkAuthentication(authentication.BaseAuthentication):
             logger.debug("Clerk authentication disabled by feature flag, skipping")
             return None
 
-        # Skip Clerk authentication if not configured
-        if not getattr(settings, "CLERK_JWT_PUBLIC_KEY", None):
-            logger.warning(
-                "Clerk authentication enabled but not configured (missing public key), skipping"
+        # Skip Clerk authentication if not fully configured. The exact issues
+        # are logged once by api.utils.auth_methods when config is validated.
+        clerk_public_key = get_clerk_jwt_public_key()
+        if not clerk_public_key:
+            logger.debug(
+                "Clerk authentication enabled but not configured ({}), skipping",
+                "; ".join(clerk_config_issues()),
             )
             return None
 
@@ -231,7 +238,7 @@ class ClerkAuthentication(authentication.BaseAuthentication):
             # Note: Clerk doesn't always include 'aud' claim, so we skip audience verification
             payload = jwt.decode(
                 token,
-                settings.CLERK_JWT_PUBLIC_KEY,
+                clerk_public_key,
                 algorithms=["RS256"],
                 options={"verify_exp": True, "verify_aud": False},
             )

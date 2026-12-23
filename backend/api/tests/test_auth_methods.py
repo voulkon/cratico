@@ -29,8 +29,10 @@ from unittest.mock import patch
 
 from api.authentication import ClerkAuthentication
 from api.utils.auth_methods import (
+    clerk_config_issues,
     clerk_is_fully_configured,
     get_auth_methods,
+    get_clerk_jwt_public_key,
     get_clerk_publishable_key,
 )
 
@@ -46,7 +48,7 @@ FF_PATH = "core.services.feature_flag_service.feature_flags.is_enabled"
 CLERK_FULLY_CONFIGURED = {
     "USE_CLERK_AUTH": True,
     "CLERK_JWT_PUBLIC_KEY": (
-        "-----BEGIN PUBLIC KEY-----\nfake-test-key\n-----END PUBLIC KEY-----"
+        "-----BEGIN PUBLIC KEY-----\nZmFrZS10ZXN0LWtleQ==\n-----END PUBLIC KEY-----"
     ),
     "CLERK_SECRET_KEY": "sk_test_fake",
     "CLERK_PUBLISHABLE_KEY": "pk_test_fake",
@@ -78,6 +80,53 @@ class TestClerkIsFullyConfigured:
     def test_false_when_any_key_empty_string(self, missing_key):
         with override_settings(**{**CLERK_FULLY_CONFIGURED, missing_key: ""}):
             assert clerk_is_fully_configured() is False
+
+    def test_false_when_secret_slot_holds_publishable_key(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_SECRET_KEY": "pk_test_fake"}
+        ):
+            assert clerk_is_fully_configured() is False
+
+    def test_false_when_publishable_slot_holds_non_publishable_value(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "not-a-pk-key"}
+        ):
+            assert clerk_is_fully_configured() is False
+
+    def test_issues_name_the_offending_variable_and_expected_prefix(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_SECRET_KEY": "pk_test_fake"}
+        ):
+            issues = clerk_config_issues()
+        assert any("CLERK_SECRET_KEY" in issue and "sk_" in issue for issue in issues)
+
+    def test_issues_explain_malformed_public_key(self):
+        with override_settings(
+            **{
+                **CLERK_FULLY_CONFIGURED,
+                "CLERK_JWT_PUBLIC_KEY": "not-a-pem-public-key",
+            }
+        ):
+            issues = clerk_config_issues()
+            assert get_clerk_jwt_public_key() is None
+        assert any("CLERK_JWT_PUBLIC_KEY" in issue for issue in issues)
+
+    def test_no_issues_when_clerk_disabled(self):
+        with override_settings(
+            **{
+                **CLERK_FULLY_CONFIGURED,
+                "USE_CLERK_AUTH": False,
+                "CLERK_SECRET_KEY": "pk_test_fake",
+            }
+        ):
+            assert clerk_config_issues() == []
+
+    def test_jwt_public_key_formatted_when_fully_configured(self):
+        with override_settings(**CLERK_FULLY_CONFIGURED):
+            key = get_clerk_jwt_public_key()
+        assert key is not None
+        assert key.startswith("-----BEGIN PUBLIC KEY-----\n")
+        assert key.endswith("\n-----END PUBLIC KEY-----")
 
 
 class TestGetAuthMethods:
@@ -121,6 +170,12 @@ class TestGetClerkPublishableKey:
     @pytest.mark.parametrize("missing_key", CLERK_KEYS)
     def test_none_when_any_key_missing(self, missing_key):
         with override_settings(**{**CLERK_FULLY_CONFIGURED, missing_key: None}):
+            assert get_clerk_publishable_key() is None
+
+    def test_none_when_publishable_key_is_not_pk_prefixed(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "sensitive-value"}
+        ):
             assert get_clerk_publishable_key() is None
 
 
@@ -188,6 +243,17 @@ class TestAuthConfigEndpoint:
 
     @override_settings(**{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": ""})
     def test_reports_django_only_when_a_key_is_missing(self, api_client):
+        with patch(FF_PATH, side_effect=lambda _name: False):
+            response = api_client.get(AUTH_CONFIG_URL)
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["auth_methods"] == ["django"]
+        assert payload["clerk_publishable_key"] is None
+
+    @override_settings(
+        **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "sensitive-value"}
+    )
+    def test_never_exposes_non_publishable_value(self, api_client):
         with patch(FF_PATH, side_effect=lambda _name: False):
             response = api_client.get(AUTH_CONFIG_URL)
         assert response.status_code == 200
