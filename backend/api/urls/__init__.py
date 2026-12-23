@@ -158,7 +158,7 @@ urlpatterns = [
         relationship_decisions_api,
         name="relationship_decisions",
     ),
-    # Debug/tracing endpoints (TODO: move to debug module or remove in production)
+    # Admin-only tracing diagnostics (staff auth enforced in each view)
     path(
         "debug-tracing/test-tracing/",
         tracing_test_views.test_tracing,
