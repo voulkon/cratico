@@ -186,6 +186,14 @@ DEBUG=false
 ALLOWED_HOSTS=app.example.com,www.app.example.com
 FRONTEND_DOMAINS=https://app.example.com
 
+# Django admin superuser (optional — omit to create no superuser on boot)
+# Use a strong unique password; the create_superuser command refuses to run
+# without one and rejects "password" outside DEBUG.
+DJANGO_SUPERUSER_USERNAME=admin
+DJANGO_SUPERUSER_EMAIL=admin@example.com
+DJANGO_SUPERUSER_PASSWORD=$(openssl rand -base64 32)
+DJANGO_SUPERUSER_AUTO_UPDATE=false
+
 # RabbitMQ
 RABBITMQ_USER=crati_rabbitmq
 RABBITMQ_PASSWORD=$(openssl rand -base64 32)
@@ -238,9 +246,19 @@ docker-compose -f docker-compose.prod.yml exec backend python manage.py migrate
 
 #### 5. Create Superuser
 
+Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, and a strong unique
+`DJANGO_SUPERUSER_PASSWORD` in `.env_files/.env.production.secrets` (see the
+step 2 example) before starting the stack. The entrypoint only runs
+`create_superuser` when `DJANGO_SUPERUSER_PASSWORD` is explicitly set and
+non-empty; leaving it unset creates no superuser. You can also create one
+manually after boot:
+
 ```bash
 docker-compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
 ```
+
+`DJANGO_SUPERUSER_AUTO_UPDATE=true` updates the existing superuser on restart
+and requires the same explicit password.
 
 #### 6. Configure Reverse Proxy (Caddy/Nginx)
 
@@ -649,6 +667,8 @@ curl http://opensearch:9200/_cluster/health?pretty
 ## Security Checklist
 
 - [ ] Change all default passwords
+- [ ] Set an explicit, strong `DJANGO_SUPERUSER_PASSWORD` (or leave it unset to create no superuser)
+- [ ] Audit existing superusers (`User.objects.filter(is_superuser=True)`) and remove unexpected accounts
 - [ ] Use strong, random `DJANGO_SECRET_KEY`
 - [ ] Set `DEBUG=false` in production
 - [ ] Configure restrictive `ALLOWED_HOSTS`

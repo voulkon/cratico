@@ -54,10 +54,10 @@ This document provides a comprehensive reference for all environment variables u
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `DJANGO_SUPERUSER_USERNAME` | No | `admin` | Initial superuser username |
-| `DJANGO_SUPERUSER_EMAIL` | No | `admin@example.com` | Initial superuser email |
-| `DJANGO_SUPERUSER_PASSWORD` | No | - | Initial superuser password |
-| `DJANGO_SUPERUSER_AUTO_UPDATE` | No | `false` | Auto-update superuser password on restart |
+| `DJANGO_SUPERUSER_USERNAME` | No | `admin` | Initial superuser username (used only when a password is set) |
+| `DJANGO_SUPERUSER_EMAIL` | No | `admin@example.com` | Initial superuser email (used only when a password is set) |
+| `DJANGO_SUPERUSER_PASSWORD` | Required to create | - | Explicit initial superuser password. The command fails if it is unset or equals `password` outside `DEBUG`. When unset, the entrypoint skips superuser creation. |
+| `DJANGO_SUPERUSER_AUTO_UPDATE` | No | `false` | Auto-update superuser credentials on restart (requires an explicit password) |
 
 ---
 
