@@ -162,6 +162,16 @@ publishable `pk_...` key pasted into `CLERK_SECRET_KEY` is a misconfiguration â€
 put it in `CLERK_PUBLISHABLE_KEY` and copy the instance's `sk_...` key into
 `CLERK_SECRET_KEY` (or set `USE_CLERK_AUTH=false`).
 
+### Django Email Verification
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `DJANGO_EMAIL_VERIFICATION_REQUIRED` | No | `true` outside `DEBUG` | Require Django-registered users to verify their email before login and API/AI access. Set `false` only for local/e2e use. |
+
+Verification and password-reset tokens are stored as SHA-256 hashes, expire
+mandatorily, are single-use, and are sent in URL fragments (`#token=...`) and
+submitted via POST body/header rather than GET query strings.
+
 ### Auth Rate Limits
 
 Dedicated per-IP and per-account (or token) throttles for `/api/auth/*`.

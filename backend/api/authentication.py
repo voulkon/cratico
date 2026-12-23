@@ -11,6 +11,7 @@ from api.utils.auth_methods import (
     clerk_config_issues,
     get_clerk_jwt_public_key,
 )
+from api.utils.email_verification import user_requires_email_verification
 from diavgeia_project.security_tracing import get_client_ip, security_tracer
 from users.models import CustomUser
 
@@ -124,6 +125,15 @@ class CsrfExemptSessionAuthentication(authentication.SessionAuthentication):
         # Skip CSRF check
         return
 
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result is None:
+            return None
+        user, auth = result
+        if user_requires_email_verification(user):
+            raise exceptions.AuthenticationFailed("Email not verified.")
+        return result
+
 
 def _token_cache_ttl() -> int:
     return int(getattr(settings, "TOKEN_AUTH_CACHE_TTL", TOKEN_AUTH_CACHE_TTL))
@@ -195,11 +205,25 @@ class CachedTokenAuthentication(authentication.TokenAuthentication):
             user, token = cached
             if not user.is_active:
                 raise exceptions.AuthenticationFailed("User inactive or deleted.")
+            if user_requires_email_verification(user):
+                raise exceptions.AuthenticationFailed("Email not verified.")
             return (user, token)
 
         user, token = super().authenticate_credentials(key)
+        if user_requires_email_verification(user):
+            raise exceptions.AuthenticationFailed("Email not verified.")
         _cache_set(cache_key, (user, token), _token_cache_ttl())
         return (user, token)
+
+
+class EmailVerifiedBasicAuthentication(authentication.BasicAuthentication):
+    """Basic auth fallback that also enforces email verification."""
+
+    def authenticate_credentials(self, userid, password, request=None):
+        user, auth = super().authenticate_credentials(userid, password, request)
+        if user_requires_email_verification(user):
+            raise exceptions.AuthenticationFailed("Email not verified.")
+        return user, auth
 
 
 class ClerkAuthentication(authentication.BaseAuthentication):
@@ -308,6 +332,9 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
 
         try:
             user = CustomUser.objects.get(api_key=api_key)
+
+            if user_requires_email_verification(user):
+                raise exceptions.AuthenticationFailed("Email not verified.")
 
             # Check if subscription is still valid
             if not user.has_active_subscription:

@@ -65,6 +65,7 @@ class Command(BaseCommand):
                 existing_superuser.email = email
                 existing_superuser.username = username
                 existing_superuser.set_password(password)
+                existing_superuser.email_verified = True
                 existing_superuser.save()
 
                 self.stdout.write(
@@ -87,6 +88,8 @@ class Command(BaseCommand):
             user = User.objects.create_superuser(
                 username=username, email=email, password=password
             )
+            user.email_verified = True
+            user.save(update_fields=["email_verified"])
 
             self.stdout.write(
                 self.style.SUCCESS(

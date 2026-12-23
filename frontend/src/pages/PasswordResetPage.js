@@ -6,7 +6,7 @@ import DjangoPasswordReset from '../components/DjangoPasswordReset';
 /**
  * Password Reset Page
  * Handles the password reset link from email
- * URL: /reset-password?token=<reset-token>
+ * URL: /reset-password#token=<reset-token>
  */
 function PasswordResetPage() {
   useDocumentTitle('Reset Password');
@@ -15,8 +15,13 @@ function PasswordResetPage() {
   const [token, setToken] = useState(null);
 
   useEffect(() => {
-    // Get token from URL
-    const resetToken = searchParams.get('token');
+    // Tokens arrive in the URL fragment (not sent to servers/logs); keep the
+    // query-param fallback for links sent before the fragment migration.
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const resetToken = hashParams.get('token') || searchParams.get('token');
+    if (resetToken && window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
     if (!resetToken) {
       // No token provided, redirect to home
       console.error('No reset token provided');

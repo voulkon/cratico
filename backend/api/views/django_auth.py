@@ -11,7 +11,6 @@ Useful for:
 These endpoints coexist with Clerk - users can authenticate via either method.
 """
 
-import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -30,13 +29,41 @@ from rest_framework.response import Response
 
 from api.authentication import invalidate_user_token_cache
 from api.utils.auth_rate_limit import check_auth_rate_limit
+from api.utils.email_verification import is_email_verification_required
+from users.tokens import generate_token, hash_token, is_valid_token_format
 
 User = get_user_model()
 
 
 def _verification_required() -> bool:
     """Whether Django-registered accounts must verify their email."""
-    return bool(getattr(settings, "DJANGO_EMAIL_VERIFICATION_REQUIRED", False))
+    return is_email_verification_required()
+
+
+def _token_expired(expires) -> bool:
+    """Tokens without an expiry are treated as expired, never eternal."""
+    return expires is None or expires <= timezone.now()
+
+
+def _set_verification_token(user) -> str:
+    """Store a fresh hashed verification token and return the raw token."""
+    raw_token = generate_token()
+    user.email_verification_token = hash_token(raw_token)
+    user.email_verification_token_expires = timezone.now() + timedelta(hours=24)
+    return raw_token
+
+
+def _request_token(request, header_name: str):
+    """Read a one-time token from the POST body or a request header."""
+    data = request.data if isinstance(request.data, dict) else {}
+    token = data.get("token")
+    if not token:
+        token = request.headers.get(header_name)
+    return token
+
+
+def _find_user_by_token(field: str, raw_token: str):
+    return User.objects.filter(**{field: hash_token(raw_token)}).first()
 
 
 def _password_validation_response(password, user=None):
@@ -50,15 +77,15 @@ def _password_validation_response(password, user=None):
     return None
 
 
-def _send_verification_email(user) -> bool:
-    """(Re)send the verification email for a pending account."""
+def _send_verification_email(user, verification_token: str) -> bool:
+    """Send the verification email for a pending account."""
     try:
         from core.email_service import RegistrationEmailService
 
         return RegistrationEmailService.send_verification_email(
             user_email=user.email,
             username=user.username,
-            verification_token=str(user.email_verification_token),
+            verification_token=verification_token,
         )
     except Exception as e:
         logger.error(f"Error sending verification email: {e}", exc_info=True)
@@ -142,10 +169,8 @@ def register(request):
                 is_active=False,  # User cannot login until email is verified
             )
 
-            # Generate verification token
-            verification_token = uuid.uuid4()
-            user.email_verification_token = verification_token
-            user.email_verification_token_expires = timezone.now() + timedelta(hours=24)
+            # Generate verification token (stored hashed; raw only in email).
+            verification_token = _set_verification_token(user)
             user.save()
         else:
             # No verification needed: user is immediately usable.
@@ -161,7 +186,7 @@ def register(request):
         # Send verification email only when verification is actually required.
         email_sent = False
         if verification_required:
-            email_sent = _send_verification_email(user)
+            email_sent = _send_verification_email(user, verification_token)
             if email_sent:
                 logger.debug(f"Verification email sent to: {user.email}")
             else:
@@ -337,16 +362,14 @@ def logout(request):
 
 
 @csrf_exempt
-@api_view(["POST", "GET"])
+@api_view(["POST"])
 @permission_classes([AllowAny])
 def verify_email(request):
     """
-    Verify user's email address using the token sent via email.
+    Verify user's email address using the one-time token sent via email.
 
-    Supports both GET (from email link) and POST (from frontend form).
-
-    GET: /auth/verify-email/?token=uuid-token-from-email
-    POST: {"token": "uuid-token-from-email"}
+    The token is accepted in the POST body (``{"token": "..."}``) or the
+    ``X-Verification-Token`` header — never in a GET query string.
 
     Response:
     {
@@ -355,15 +378,17 @@ def verify_email(request):
         "token": "drf_token_here"
     }
     """
-    # Support both GET and POST
-    if request.method == "GET":
-        verification_token = request.query_params.get("token")
-    else:
-        verification_token = request.data.get("token")
+    verification_token = _request_token(request, "X-Verification-Token")
 
     if not verification_token:
         return Response(
             {"error": "Verification token is required"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
+    if not is_valid_token_format(verification_token):
+        return Response(
+            {"error": "Invalid verification token"},
             status=status.HTTP_400_BAD_REQUEST,
         )
 
@@ -372,14 +397,16 @@ def verify_email(request):
         return throttled
 
     try:
-        # Find user with this verification token
-        user = User.objects.get(email_verification_token=verification_token)
+        # Find user with this verification token (lookup by SHA-256 hash)
+        user = _find_user_by_token("email_verification_token", verification_token)
+        if user is None:
+            return Response(
+                {"error": "Invalid verification token"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # Check if token has expired
-        if (
-            user.email_verification_token_expires
-            and user.email_verification_token_expires < timezone.now()
-        ):
+        # Expiry is mandatory: missing or past expiry both reject.
+        if _token_expired(user.email_verification_token_expires):
             return Response(
                 {"error": "Verification token has expired. Please request a new one."},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -387,6 +414,14 @@ def verify_email(request):
 
         # Check if already verified
         if user.email_verified and user.is_active:
+            user.email_verification_token = None
+            user.email_verification_token_expires = None
+            user.save(
+                update_fields=[
+                    "email_verification_token",
+                    "email_verification_token_expires",
+                ]
+            )
             return Response(
                 {"message": "Email already verified. You can log in now."},
                 status=status.HTTP_200_OK,
@@ -395,9 +430,16 @@ def verify_email(request):
         # Verify the user
         user.email_verified = True
         user.is_active = True  # Allow login
-        user.email_verification_token = None  # Clear the token
+        user.email_verification_token = None  # Clear the token (single-use)
         user.email_verification_token_expires = None
-        user.save()
+        user.save(
+            update_fields=[
+                "email_verified",
+                "is_active",
+                "email_verification_token",
+                "email_verification_token_expires",
+            ]
+        )
 
         # Create DRF token for automatic login
         token, _ = Token.objects.get_or_create(user=user)
@@ -427,10 +469,6 @@ def verify_email(request):
             status=status.HTTP_200_OK,
         )
 
-    except User.DoesNotExist:
-        return Response(
-            {"error": "Invalid verification token"}, status=status.HTTP_400_BAD_REQUEST
-        )
     except Exception as e:
         logger.error(f"Error verifying email: {e}", exc_info=True)
         return Response(
@@ -484,24 +522,17 @@ def request_password_reset(request):
             logger.debug(f"Password reset attempted for Clerk user: {email}")
         elif _verification_required() and not user.email_verified:
             # Unverified accounts cannot log in, so a reset link would be
-            # useless. Resend verification instead; the generic "check your
-            # email" message stays true and no account state is leaked.
-            if (
-                not user.email_verification_token
-                or not user.email_verification_token_expires
-                or user.email_verification_token_expires < timezone.now()
-            ):
-                user.email_verification_token = uuid.uuid4()
-                user.email_verification_token_expires = timezone.now() + timedelta(
-                    hours=24
-                )
-                user.save(
-                    update_fields=[
-                        "email_verification_token",
-                        "email_verification_token_expires",
-                    ]
-                )
-            email_sent = _send_verification_email(user)
+            # useless. Rotate and resend the verification email instead; the
+            # generic "check your email" message stays true and no account
+            # state is leaked.
+            verification_token = _set_verification_token(user)
+            user.save(
+                update_fields=[
+                    "email_verification_token",
+                    "email_verification_token_expires",
+                ]
+            )
+            email_sent = _send_verification_email(user, verification_token)
             logger.debug(
                 f"Resent verification email instead of reset for: {email} "
                 f"(sent={email_sent})"
@@ -509,13 +540,18 @@ def request_password_reset(request):
         elif not user.is_active:
             logger.debug(f"Password reset requested for inactive account: {email}")
         else:
-            # Generate password reset token
-            reset_token = uuid.uuid4()
-            user.password_reset_token = reset_token
+            # Generate password reset token (stored hashed; raw only in email)
+            reset_token = generate_token()
+            user.password_reset_token = hash_token(reset_token)
             user.password_reset_token_expires = timezone.now() + timedelta(
                 hours=1
             )  # 1 hour expiry
-            user.save()
+            user.save(
+                update_fields=[
+                    "password_reset_token",
+                    "password_reset_token_expires",
+                ]
+            )
 
             try:
                 from core.email_service import PasswordResetEmailService
@@ -523,7 +559,7 @@ def request_password_reset(request):
                 email_sent = PasswordResetEmailService.send_password_reset_email(
                     user_email=user.email,
                     username=user.username,
-                    reset_token=str(reset_token),
+                    reset_token=reset_token,
                 )
                 if email_sent:
                     logger.debug(f"Password reset email sent to: {user.email}")
@@ -557,7 +593,7 @@ def reset_password(request):
 
     Request:
     {
-        "token": "uuid-token-from-email",
+        "token": "reset-token-from-email",
         "new_password": "new_secure_password"
     }
 
@@ -568,7 +604,7 @@ def reset_password(request):
         "token": "drf_token_here"
     }
     """
-    reset_token = request.data.get("token")
+    reset_token = _request_token(request, "X-Reset-Token")
     new_password = request.data.get("new_password")
 
     if not reset_token or not new_password:
@@ -577,19 +613,27 @@ def reset_password(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
+    if not is_valid_token_format(reset_token):
+        return Response(
+            {"error": "Invalid or expired reset token"},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+
     throttled = check_auth_rate_limit(request, "reset_password", token=reset_token)
     if throttled:
         return throttled
 
     try:
-        # Find user with this reset token
-        user = User.objects.get(password_reset_token=reset_token)
+        # Find user with this reset token (lookup by SHA-256 hash)
+        user = _find_user_by_token("password_reset_token", reset_token)
+        if user is None:
+            return Response(
+                {"error": "Invalid or expired reset token"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # Check if token has expired
-        if (
-            user.password_reset_token_expires
-            and user.password_reset_token_expires < timezone.now()
-        ):
+        # Expiry is mandatory: missing or past expiry both reject.
+        if _token_expired(user.password_reset_token_expires):
             return Response(
                 {
                     "error": "Password reset token has expired. Please request a new one."
@@ -601,11 +645,17 @@ def reset_password(request):
         if password_error:
             return password_error
 
-        # Reset the password
+        # Reset the password and consume the single-use reset token
         user.set_password(new_password)
-        user.password_reset_token = None  # Clear the token
+        user.password_reset_token = None
         user.password_reset_token_expires = None
-        user.save()
+        user.save(
+            update_fields=[
+                "password",
+                "password_reset_token",
+                "password_reset_token_expires",
+            ]
+        )
 
         # Send confirmation email
         if (
@@ -642,11 +692,6 @@ def reset_password(request):
             status=status.HTTP_200_OK,
         )
 
-    except User.DoesNotExist:
-        return Response(
-            {"error": "Invalid or expired reset token"},
-            status=status.HTTP_400_BAD_REQUEST,
-        )
     except Exception as e:
         logger.error(f"Error resetting password: {e}", exc_info=True)
         return Response(
@@ -662,12 +707,12 @@ def verify_reset_token(request):
     """
     Verify if a password reset token is valid (without resetting the password).
 
-    Useful for the frontend to check if the token in the URL is valid
-    before showing the password reset form.
+    Useful for the frontend to check if the token in the URL fragment is
+    valid before showing the password reset form.
 
-    Request:
+    Request (body or ``X-Reset-Token`` header):
     {
-        "token": "uuid-token-from-email"
+        "token": "reset-token-from-email"
     }
 
     Response:
@@ -676,26 +721,28 @@ def verify_reset_token(request):
         "email": "us***@example.com"  // Masked email
     }
     """
-    reset_token = request.data.get("token")
+    reset_token = _request_token(request, "X-Reset-Token")
 
     if not reset_token:
         return Response(
             {"error": "Token is required"}, status=status.HTTP_400_BAD_REQUEST
         )
 
+    if not is_valid_token_format(reset_token):
+        return Response({"valid": False, "error": "Invalid token"})
+
     throttled = check_auth_rate_limit(request, "verify_reset_token", token=reset_token)
     if throttled:
         return throttled
 
     try:
-        # Find user with this reset token
-        user = User.objects.get(password_reset_token=reset_token)
+        # Find user with this reset token (lookup by SHA-256 hash)
+        user = _find_user_by_token("password_reset_token", reset_token)
+        if user is None:
+            return Response({"valid": False, "error": "Invalid token"})
 
-        # Check if token has expired
-        if (
-            user.password_reset_token_expires
-            and user.password_reset_token_expires < timezone.now()
-        ):
+        # Expiry is mandatory: missing or past expiry both reject.
+        if _token_expired(user.password_reset_token_expires):
             return Response({"valid": False, "error": "Token has expired"})
 
         # Mask the email address for security
@@ -707,8 +754,6 @@ def verify_reset_token(request):
 
         return Response({"valid": True, "email": masked_email})
 
-    except User.DoesNotExist:
-        return Response({"valid": False, "error": "Invalid token"})
     except Exception as e:
         logger.error(f"Error verifying reset token: {e}", exc_info=True)
         return Response(

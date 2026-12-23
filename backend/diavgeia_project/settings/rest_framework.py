@@ -22,7 +22,7 @@ AUTH_CLASSES = [
     "api.authentication.CachedTokenAuthentication",
     # CSRF-exempt session auth: fallback for browsable API / same-origin requests
     "api.authentication.CsrfExemptSessionAuthentication",
-    "rest_framework.authentication.BasicAuthentication",
+    "api.authentication.EmailVerifiedBasicAuthentication",
 ]
 
 # Add Clerk authentication only when the feature flag is explicitly on

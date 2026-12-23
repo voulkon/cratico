@@ -20,7 +20,14 @@ function VerifyEmailPage() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const token = searchParams.get('token');
+    // Tokens arrive in the URL fragment (not sent to servers/logs); keep the
+    // query-param fallback for links sent before the fragment migration.
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const token = hashParams.get('token') || searchParams.get('token');
+
+    if (token && window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
 
     if (!token) {
       setStatus('error');

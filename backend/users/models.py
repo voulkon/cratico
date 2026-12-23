@@ -44,16 +44,22 @@ class CustomUser(AbstractUser):
     email_verified = models.BooleanField(
         default=False, help_text="Whether email has been verified"
     )
-    email_verification_token = models.UUIDField(
-        null=True, blank=True, help_text="Token for email verification"
+    email_verification_token = models.CharField(
+        max_length=64,
+        null=True,
+        blank=True,
+        help_text="SHA-256 hash of the email verification token",
     )
     email_verification_token_expires = models.DateTimeField(
         null=True, blank=True, help_text="Expiry time for verification token"
     )
 
     # Password reset for Django-registered users
-    password_reset_token = models.UUIDField(
-        null=True, blank=True, help_text="Token for password reset"
+    password_reset_token = models.CharField(
+        max_length=64,
+        null=True,
+        blank=True,
+        help_text="SHA-256 hash of the password reset token",
     )
     password_reset_token_expires = models.DateTimeField(
         null=True, blank=True, help_text="Expiry time for password reset token"

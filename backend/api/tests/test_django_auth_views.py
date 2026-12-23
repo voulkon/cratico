@@ -12,14 +12,19 @@ Run explicitly (api/tests is not in pytest.ini testpaths):
 
 import secrets
 import string
-import uuid
 from unittest.mock import patch
 
 import pytest
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.authtoken.models import Token
+from rest_framework.exceptions import AuthenticationFailed
+from rest_framework.test import APIRequestFactory
+
+from api.authentication import CachedTokenAuthentication
+from users.tokens import hash_token
 
 User = get_user_model()
 
@@ -78,9 +83,9 @@ VERIFY_RESET_TOKEN_URL = "/api/auth/verify-reset-token/"
 FF_PATH = "core.services.feature_flag_service.feature_flags.is_enabled"
 
 
-def _post(api_client, url, payload):
+def _post(api_client, url, payload, **kwargs):
     with patch(FF_PATH, side_effect=lambda _name: False):
-        return api_client.post(url, payload, format="json")
+        return api_client.post(url, payload, format="json", **kwargs)
 
 
 def _get(api_client, url):
@@ -91,6 +96,16 @@ def _get(api_client, url):
 def _get_with_query(api_client, url, query):
     with patch(FF_PATH, side_effect=lambda _name: False):
         return api_client.get(f"{url}?{query}")
+
+
+def _store_reset_token(user, raw_token, expires=None):
+    user.password_reset_token = hash_token(raw_token)
+    user.password_reset_token_expires = (
+        expires
+        if expires is not None
+        else timezone.now() + timezone.timedelta(hours=1)
+    )
+    user.save(update_fields=["password_reset_token", "password_reset_token_expires"])
 
 
 # ---------------------------------------------------------------------------
@@ -128,21 +143,27 @@ class TestRegister:
 
     @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
     def test_register_with_verification_creates_inactive_user(self, api_client):
-        response = _post(
-            api_client,
-            REGISTER_URL,
-            {"email": "verifyme@example.com", "password": STRONG_PASSWORD},
-        )
+        with patch(
+            "core.email_service.RegistrationEmailService.send_verification_email",
+            return_value=True,
+        ) as mock_send:
+            response = _post(
+                api_client,
+                REGISTER_URL,
+                {"email": "verifyme@example.com", "password": STRONG_PASSWORD},
+            )
         assert response.status_code == 201
         payload = response.json()
         assert payload["verification_required"] is True
-        # No mocked mailer: the real email service runs (console backend in
-        # tests) and reports success — assert on the outcome, not on "no send".
         assert payload["email_sent"] is True
         assert "token" not in payload
+        raw_token = mock_send.call_args.kwargs["verification_token"]
         user = User.objects.get(email="verifyme@example.com")
         assert user.is_active is False
-        assert user.email_verification_token is not None
+        assert user.email_verified is False
+        assert user.email_verification_token == hash_token(raw_token)
+        assert user.email_verification_token != raw_token
+        assert user.email_verification_token_expires is not None
 
     def test_register_missing_fields_400(self, api_client):
         assert (
@@ -325,7 +346,7 @@ class TestLogin:
             password=STRONG_PASSWORD,
             is_active=False,
             email_verified=False,
-            email_verification_token=uuid.uuid4(),
+            email_verification_token=hash_token("pending-token"),
         )
         with patch("api.views.django_auth.authenticate", return_value=user):
             response = _post(
@@ -370,7 +391,7 @@ class TestLogin:
             is_active=True,
         )
         user.email_verified = False
-        user.email_verification_token = uuid.uuid4()
+        user.email_verification_token = hash_token("pending-token")
         user.save()
 
         response = _post(
@@ -416,75 +437,116 @@ class TestLogoutAndMe:
 
 @pytest.mark.django_db
 class TestVerifyEmail:
-    def test_verify_email_via_get_activates_user(self, api_client):
-        token_uuid = uuid.uuid4()
-        User.objects.create(
-            username="verifyget",
-            email="verifyget@example.com",
+    def _create_pending(self, email, raw_token, expires=None):
+        return User.objects.create(
+            username=email,
+            email=email,
             password="x",
             is_active=False,
             email_verified=False,
-            email_verification_token=token_uuid,
+            email_verification_token=hash_token(raw_token),
+            email_verification_token_expires=(
+                expires
+                if expires is not None
+                else timezone.now() + timezone.timedelta(hours=24)
+            ),
         )
-        response = _get_with_query(api_client, VERIFY_EMAIL_URL, f"token={token_uuid}")
-        assert response.status_code == 200
+
+    def test_verify_email_get_query_string_is_rejected(self, api_client):
+        raw_token = "query-token"
+        self._create_pending("verifyget@example.com", raw_token)
+        response = _get_with_query(
+            api_client, VERIFY_EMAIL_URL, f"token={raw_token}"
+        )
+        assert response.status_code == 405
         user = User.objects.get(email="verifyget@example.com")
+        assert user.is_active is False
+        assert user.email_verified is False
+
+    def test_verify_email_via_post_activates_user(self, api_client):
+        raw_token = "post-token"
+        self._create_pending("verifypost@example.com", raw_token)
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        assert response.status_code == 200
+        assert response.json()["token"]
+        user = User.objects.get(email="verifypost@example.com")
         assert user.is_active is True
         assert user.email_verified is True
         assert user.email_verification_token is None
+        assert user.email_verification_token_expires is None
 
-    def test_verify_email_via_post_returns_token(self, api_client):
-        token_uuid = uuid.uuid4()
-        User.objects.create(
-            username="verifypost",
-            email="verifypost@example.com",
-            password="x",
-            is_active=False,
-            email_verified=False,
-            email_verification_token=token_uuid,
+    def test_verify_email_via_header_activates_user(self, api_client):
+        raw_token = "header-token"
+        self._create_pending("verifyheader@example.com", raw_token)
+        response = _post(
+            api_client, VERIFY_EMAIL_URL, {}, HTTP_X_VERIFICATION_TOKEN=raw_token
         )
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": str(token_uuid)})
         assert response.status_code == 200
-        assert response.json()["token"]
+        user = User.objects.get(email="verifyheader@example.com")
+        assert user.email_verified is True
 
     def test_verify_email_missing_token_400(self, api_client):
         assert _post(api_client, VERIFY_EMAIL_URL, {}).status_code == 400
 
     def test_verify_email_invalid_token_400(self, api_client):
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": str(uuid.uuid4())})
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": "not-a-real-token"})
         assert response.status_code == 400
 
     def test_verify_email_expired_token_400(self, api_client):
-        from django.utils import timezone
-
-        token_uuid = uuid.uuid4()
-        User.objects.create(
-            username="expired",
-            email="expired@example.com",
-            password="x",
-            is_active=False,
-            email_verified=False,
-            email_verification_token=token_uuid,
-            email_verification_token_expires=timezone.now()
-            - timezone.timedelta(hours=1),
+        raw_token = "expired-token"
+        self._create_pending(
+            "expired@example.com",
+            raw_token,
+            expires=timezone.now() - timezone.timedelta(hours=1),
         )
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": str(token_uuid)})
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
         assert response.status_code == 400
         assert "expired" in response.json()["error"]
 
+    def test_verify_email_missing_expiry_rejected(self, api_client):
+        raw_token = "no-expiry-token"
+        user = self._create_pending("noexpiry@example.com", raw_token)
+        user.email_verification_token_expires = None
+        user.save(update_fields=["email_verification_token_expires"])
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        assert response.status_code == 400
+        assert "expired" in response.json()["error"]
+        user.refresh_from_db()
+        assert user.email_verified is False
+
+    def test_verify_email_token_is_single_use(self, api_client):
+        raw_token = "single-use-token"
+        self._create_pending("singleuse@example.com", raw_token)
+        first = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        assert first.status_code == 200
+        second = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        assert second.status_code == 400
+
+    @override_settings(AUTH_THROTTLE_RATES={"verify_email": "2/5m"})
+    def test_verify_email_is_throttled(self, api_client):
+        for _ in range(2):
+            response = _post(api_client, VERIFY_EMAIL_URL, {"token": "bad-token"})
+            assert response.status_code == 400
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": "bad-token"})
+        assert response.status_code == 429
+
     def test_verify_email_already_verified_200(self, api_client):
-        token_uuid = uuid.uuid4()
+        raw_token = "already-token"
         User.objects.create(
             username="already",
             email="already@example.com",
             password="x",
             is_active=True,
             email_verified=True,
-            email_verification_token=token_uuid,
+            email_verification_token=hash_token(raw_token),
+            email_verification_token_expires=timezone.now()
+            + timezone.timedelta(hours=1),
         )
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": str(token_uuid)})
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
         assert response.status_code == 200
         assert "already verified" in response.json()["message"]
+        user = User.objects.get(email="already@example.com")
+        assert user.email_verification_token is None
 
 
 # ---------------------------------------------------------------------------
@@ -504,8 +566,11 @@ class TestPasswordReset:
             response = _post(api_client, REQUEST_RESET_URL, {"email": user.email})
         assert response.status_code == 200
         assert mock_send.called
+        raw_token = mock_send.call_args.kwargs["reset_token"]
         user.refresh_from_db()
-        assert user.password_reset_token is not None
+        assert user.password_reset_token == hash_token(raw_token)
+        assert user.password_reset_token != raw_token
+        assert user.password_reset_token_expires is not None
 
     def test_request_password_reset_never_reveals_unknown_email(self, api_client):
         response = _post(api_client, REQUEST_RESET_URL, {"email": "ghost@example.com"})
@@ -589,7 +654,8 @@ class TestPasswordReset:
             is_active=False,
         )
         user.email_verified = False
-        user.email_verification_token = uuid.uuid4()
+        old_raw = "old-verification-token"
+        user.email_verification_token = hash_token(old_raw)
         user.email_verification_token_expires = timezone.now() + timezone.timedelta(
             hours=1
         )
@@ -604,8 +670,35 @@ class TestPasswordReset:
         assert response.status_code == 200
         assert mock_send.called
         user.refresh_from_db()
-        # No reset token is issued for an account that cannot log in yet.
+        # No reset token is issued for an account that cannot log in yet, and
+        # the verification token was rotated (stored hash changed).
         assert user.password_reset_token is None
+        assert user.email_verification_token != hash_token(old_raw)
+        assert user.email_verification_token == hash_token(
+            mock_send.call_args.kwargs["verification_token"]
+        )
+
+    @override_settings(
+        DJANGO_EMAIL_VERIFICATION_REQUIRED=True,
+        AUTH_THROTTLE_RATES={"password_reset": "2/5m"},
+    )
+    def test_resend_verification_is_throttled(self, api_client):
+        email = "resend-throttle@example.com"
+        User.objects.create_user(
+            username=email,
+            email=email,
+            password=STRONG_PASSWORD,
+            is_active=False,
+        )
+        with patch(
+            "core.email_service.RegistrationEmailService.send_verification_email",
+            return_value=True,
+        ):
+            for _ in range(2):
+                response = _post(api_client, REQUEST_RESET_URL, {"email": email})
+                assert response.status_code == 200
+            response = _post(api_client, REQUEST_RESET_URL, {"email": email})
+        assert response.status_code == 429
 
     @override_settings(DEBUG=False)
     def test_request_password_reset_hides_delivery_status_outside_debug(
@@ -622,38 +715,33 @@ class TestPasswordReset:
         assert "email_sent" not in response.json()
 
     def test_reset_password_success(self, api_client, user):
-        from django.utils import timezone
-
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
-        user.save()
+        raw_token = "reset-success-token"
+        _store_reset_token(user, raw_token)
 
         response = _post(
             api_client,
             RESET_PASSWORD_URL,
-            {"token": str(user.password_reset_token), "new_password": STRONG_PASSWORD},
+            {"token": raw_token, "new_password": STRONG_PASSWORD},
         )
         assert response.status_code == 200
         user.refresh_from_db()
         assert user.check_password(STRONG_PASSWORD)
         assert user.password_reset_token is None
+        assert user.password_reset_token_expires is None
 
     def test_reset_password_missing_fields_400(self, api_client):
         assert _post(api_client, RESET_PASSWORD_URL, {"token": "t"}).status_code == 400
 
     def test_reset_password_too_short_400(self, api_client, user):
-        from django.utils import timezone
-
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
-        user.save()
+        raw_token = "short-password-token"
+        _store_reset_token(user, raw_token)
         original_password = user.password
         min_length = settings.MIN_PASSWORD_LENGTH
         response = _post(
             api_client,
             RESET_PASSWORD_URL,
             {
-                "token": str(user.password_reset_token),
+                "token": raw_token,
                 "new_password": generate_short_password(),
             },
         )
@@ -663,16 +751,13 @@ class TestPasswordReset:
         assert user.password == original_password
 
     def test_reset_password_rejects_common_and_numeric(self, api_client, user):
-        from django.utils import timezone
-
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
-        user.save()
+        raw_token = "weak-password-token"
+        _store_reset_token(user, raw_token)
 
         common = _post(
             api_client,
             RESET_PASSWORD_URL,
-            {"token": str(user.password_reset_token), "new_password": COMMON_PASSWORD},
+            {"token": raw_token, "new_password": COMMON_PASSWORD},
         )
         assert common.status_code == 400
         assert "too common" in common.json()["error"]
@@ -681,7 +766,7 @@ class TestPasswordReset:
             api_client,
             RESET_PASSWORD_URL,
             {
-                "token": str(user.password_reset_token),
+                "token": raw_token,
                 "new_password": generate_numeric_password(),
             },
         )
@@ -692,34 +777,85 @@ class TestPasswordReset:
         response = _post(
             api_client,
             RESET_PASSWORD_URL,
-            {"token": str(uuid.uuid4()), "new_password": STRONG_PASSWORD},
+            {"token": "not-a-real-token", "new_password": STRONG_PASSWORD},
         )
         assert response.status_code == 400
 
     def test_reset_password_expired_token_400(self, api_client, user):
-        from django.utils import timezone
-
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() - timezone.timedelta(hours=1)
-        user.save()
+        raw_token = "expired-reset-token"
+        _store_reset_token(
+            user,
+            raw_token,
+            expires=timezone.now() - timezone.timedelta(hours=1),
+        )
         response = _post(
             api_client,
             RESET_PASSWORD_URL,
-            {"token": str(user.password_reset_token), "new_password": STRONG_PASSWORD},
+            {"token": raw_token, "new_password": STRONG_PASSWORD},
         )
         assert response.status_code == 400
         assert "expired" in response.json()["error"]
 
-    def test_verify_reset_token_valid_returns_masked_email(self, api_client, user):
-        from django.utils import timezone
+    def test_reset_password_missing_expiry_rejected(self, api_client, user):
+        raw_token = "no-expiry-reset-token"
+        _store_reset_token(user, raw_token)
+        user.password_reset_token_expires = None
+        user.save(update_fields=["password_reset_token_expires"])
+        response = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {"token": raw_token, "new_password": STRONG_PASSWORD},
+        )
+        assert response.status_code == 400
+        assert "expired" in response.json()["error"]
+        user.refresh_from_db()
+        assert not user.check_password(STRONG_PASSWORD)
 
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() + timezone.timedelta(hours=1)
+    def test_reset_password_token_is_single_use(self, api_client, user):
+        raw_token = "single-use-reset-token"
+        _store_reset_token(user, raw_token)
+        first = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {"token": raw_token, "new_password": STRONG_PASSWORD},
+        )
+        assert first.status_code == 200
+        second = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {"token": raw_token, "new_password": WRONG_PASSWORD},
+        )
+        assert second.status_code == 400
+
+    def test_request_password_reset_rotates_token(self, api_client, user):
+        user.email_verified = True
         user.save()
+        with patch(
+            "core.email_service.PasswordResetEmailService.send_password_reset_email",
+            return_value=True,
+        ) as mock_send:
+            _post(api_client, REQUEST_RESET_URL, {"email": user.email})
+            first_raw = mock_send.call_args.kwargs["reset_token"]
+            _post(api_client, REQUEST_RESET_URL, {"email": user.email})
+            second_raw = mock_send.call_args.kwargs["reset_token"]
+
+        assert first_raw != second_raw
+        user.refresh_from_db()
+        assert user.password_reset_token == hash_token(second_raw)
+        response = _post(
+            api_client,
+            RESET_PASSWORD_URL,
+            {"token": first_raw, "new_password": STRONG_PASSWORD},
+        )
+        assert response.status_code == 400
+
+    def test_verify_reset_token_valid_returns_masked_email(self, api_client, user):
+        raw_token = "verify-reset-token"
+        _store_reset_token(user, raw_token)
         response = _post(
             api_client,
             VERIFY_RESET_TOKEN_URL,
-            {"token": str(user.password_reset_token)},
+            {"token": raw_token},
         )
         assert response.status_code == 200
         payload = response.json()
@@ -732,20 +868,72 @@ class TestPasswordReset:
 
     def test_verify_reset_token_invalid_token(self, api_client):
         response = _post(
-            api_client, VERIFY_RESET_TOKEN_URL, {"token": str(uuid.uuid4())}
+            api_client, VERIFY_RESET_TOKEN_URL, {"token": "not-a-real-token"}
         )
         assert response.status_code == 200
         assert response.json()["valid"] is False
 
     def test_verify_reset_token_expired_token(self, api_client, user):
-        from django.utils import timezone
-
-        user.password_reset_token = uuid.uuid4()
-        user.password_reset_token_expires = timezone.now() - timezone.timedelta(hours=1)
-        user.save()
+        raw_token = "expired-verify-reset-token"
+        _store_reset_token(
+            user,
+            raw_token,
+            expires=timezone.now() - timezone.timedelta(hours=1),
+        )
         response = _post(
             api_client,
             VERIFY_RESET_TOKEN_URL,
-            {"token": str(user.password_reset_token)},
+            {"token": raw_token},
         )
         assert response.json()["valid"] is False
+
+    def test_verify_reset_token_missing_expiry_invalid(self, api_client, user):
+        raw_token = "no-expiry-verify-reset-token"
+        _store_reset_token(user, raw_token)
+        user.password_reset_token_expires = None
+        user.save(update_fields=["password_reset_token_expires"])
+        response = _post(
+            api_client,
+            VERIFY_RESET_TOKEN_URL,
+            {"token": raw_token},
+        )
+        assert response.json()["valid"] is False
+
+
+# ---------------------------------------------------------------------------
+# Verification gating of protected endpoints
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestUnverifiedEnforcement:
+    AI_SETTINGS_URL = "/api/ai/settings/"
+
+    def _token_request(self, token):
+        return APIRequestFactory().get(
+            self.AI_SETTINGS_URL, HTTP_AUTHORIZATION=f"Token {token.key}"
+        )
+
+    @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
+    def test_unverified_token_cannot_authenticate(self, user):
+        user.email_verified = False
+        user.save(update_fields=["email_verified"])
+        token = Token.objects.create(user=user)
+        with pytest.raises(AuthenticationFailed):
+            CachedTokenAuthentication().authenticate(self._token_request(token))
+
+    @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
+    def test_unverified_user_cannot_use_protected_ai_endpoint(self, api_client, user):
+        user.email_verified = False
+        user.save(update_fields=["email_verified"])
+        token = Token.objects.create(user=user)
+        api_client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = _get(api_client, self.AI_SETTINGS_URL)
+        assert response.status_code in (401, 403)
+
+    def test_unverified_user_allowed_when_verification_off(self, user):
+        user.email_verified = False
+        user.save(update_fields=["email_verified"])
+        token = Token.objects.create(user=user)
+        result = CachedTokenAuthentication().authenticate(self._token_request(token))
+        assert result is not None
