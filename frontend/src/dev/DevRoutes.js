@@ -10,6 +10,7 @@ import CounterpartsPreviewPage from './CounterpartsPreviewPage';
 import EntityDetailPreviewPage from './EntityDetailPreviewPage';
 import AFMEntityDetailPreviewPage from './AFMEntityDetailPreviewPage';
 import RelationshipDetailPreviewPage from './RelationshipDetailPreviewPage';
+import DevFontInspector from './DevFontInspector';
 
 const DEV_ROUTES = [
   {
@@ -69,13 +70,16 @@ const DEV_ROUTES = [
 ];
 
 const DevRoutes = () => (
-  <Routes>
-    <Route index element={<DevIndexPage routes={DEV_ROUTES} />} />
-    {DEV_ROUTES.map((route) => (
-      <Route key={route.path} path={route.path} element={route.element} />
-    ))}
-    <Route path="*" element={<Navigate to="/dev" replace />} />
-  </Routes>
+  <>
+    <Routes>
+      <Route index element={<DevIndexPage routes={DEV_ROUTES} />} />
+      {DEV_ROUTES.map((route) => (
+        <Route key={route.path} path={route.path} element={route.element} />
+      ))}
+      <Route path="*" element={<Navigate to="/dev" replace />} />
+    </Routes>
+    <DevFontInspector />
+  </>
 );
 
 export default DevRoutes;
