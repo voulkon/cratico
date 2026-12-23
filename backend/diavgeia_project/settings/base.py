@@ -8,6 +8,8 @@ import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+from django.core.exceptions import ImproperlyConfigured
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
@@ -17,18 +19,39 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 default_unsafe_secret_key = "django-insecure-_qy*f$4zd#u_)lt_v%2t*29g9f$rr0=u!-g=t#+6g+z0)u6zsi"  # nosec: B105 - Default key for development only, overridden in production
-SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", default_unsafe_secret_key)
-
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG_ENV = os.getenv("DEBUG", "False")  # Get it as a string
 DEBUG = DEBUG_ENV.lower() in ("true", "1", "t")  # Convert to boolean
 
+# The test settings module imports this module first and flips DEBUG=True
+# afterwards, so tests would otherwise look like a production boot here.
+_running_test_settings = os.getenv("DJANGO_SETTINGS_MODULE", "").endswith(
+    ("autodetect_test_settings", "test_settings", "pg_test_settings")
+)
+
+_secret_key_env = os.getenv("DJANGO_SECRET_KEY")
+if not DEBUG and not _running_test_settings:
+    if not _secret_key_env:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set when DEBUG is false. "
+            "Generate one with: openssl rand -hex 50"
+        )
+    if _secret_key_env == default_unsafe_secret_key:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must not use the committed development fallback "
+            "when DEBUG is false."
+        )
+
+SECRET_KEY = _secret_key_env or default_unsafe_secret_key
+
 # Anonymous (unauthenticated) per-IP daily API request limit applied by
 # RateLimitMiddleware (backend/api/middleware/rate_limit.py).
 from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
 
-ANON_API_DAILY_LIMIT = int(os.getenv("ANON_API_DAILY_LIMIT", str(DEFAULT_ANON_API_DAILY_LIMIT)))
+ANON_API_DAILY_LIMIT = int(
+    os.getenv("ANON_API_DAILY_LIMIT", str(DEFAULT_ANON_API_DAILY_LIMIT))
+)
 
 # When True, /api/system/config/auth/ includes a read-only "throttle" block
 # (anon limit + live security thresholds) for the throttling/auto-ban E2E

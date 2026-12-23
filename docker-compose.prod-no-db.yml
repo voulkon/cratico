@@ -186,22 +186,53 @@ services:
       - JAEGER_PORT=${JAEGER_PORT:-4317}
       - REDIS_HOST=${REDIS_HOST:-redis}
       - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_DB=${REDIS_DB:-1}
       - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
       - DEBUG=${DEBUG:-false}
+      - ENABLE_SSL=${ENABLE_SSL:-true}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS}
       # Canonical first, then legacy: https://crati.co,https://preview-test.crati.co
       # Feeds ALLOWED_HOSTS (via FRONTEND_HOSTNAMES), CORS/CSRF/CSP, and the
       # canonical base URL used in notification emails (frontend_base_url()).
-      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS}
+      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}
+      - HAVE_AFM_FETCH_JOB=${HAVE_AFM_FETCH_JOB:-true}
+      - EXTRACT_THE_DOCS_FROM_PDFS=${EXTRACT_THE_DOCS_FROM_PDFS:-true}
+      - TRANSMIT_TO_JAEGER=${TRANSMIT_TO_JAEGER:-false}
+      - ENABLE_SILK=${ENABLE_SILK:-false}
       - GEMI_API_KEY=${GEMI_API_KEY}
       - STEALTH_MODE=${STEALTH_MODE:-false}
       - STEALTH_ALLOWLIST=${STEALTH_ALLOWLIST:-false}
+      - USE_JSON_LOGGING=${USE_JSON_LOGGING:-false}
+      - DJANGO_LOG_LEVEL=${BACKEND_LOG_LEVEL:-INFO}
+      - DB_LOG_LEVEL=${DB_LOG_LEVEL:-WARNING}
       # Clerk: backend owns all three Clerk values; the frontend receives the
       # publishable key at runtime via /api/system/config/auth/
+      - USE_CLERK_AUTH=${USE_CLERK_AUTH:-false}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-}
+      - CLERK_JWT_PUBLIC_KEY=${CLERK_JWT_PUBLIC_KEY:-}
+      - CLERK_JWT_AUDIENCE=${CLERK_JWT_AUDIENCE:-}
       - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      # AI
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_API_BASE=${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}
+      - AI_SECRETS_KEY=${AI_SECRETS_KEY:-}
+      - AI_DEFAULT_MODEL=${AI_DEFAULT_MODEL:-deepseek/deepseek-v4-flash}
+      - SYSTEM_AI_MONTHLY_CAP=${SYSTEM_AI_MONTHLY_CAP:-0}
+      # AWS (S3 backups + SES email)
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
       - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-crati-backups}
+      - AWS_S3_REGION_NAME=${AWS_S3_REGION_NAME:-eu-north-1}
+      - AWS_SES_ACCESS_KEY_ID=${AWS_SES_ACCESS_KEY_ID:-}
+      - AWS_SES_SECRET_ACCESS_KEY=${AWS_SES_SECRET_ACCESS_KEY:-}
+      - AWS_SES_REGION_NAME=${AWS_SES_REGION_NAME:-eu-north-1}
+      - DEFAULT_FROM_EMAIL=${DEFAULT_FROM_EMAIL:-noreply@crati.co}
+      # Django admin superuser bootstrap (entrypoint skips when password unset)
+      - DJANGO_SUPERUSER_USERNAME=${DJANGO_SUPERUSER_USERNAME:-admin}
+      - DJANGO_SUPERUSER_EMAIL=${DJANGO_SUPERUSER_EMAIL:-admin@example.com}
+      - DJANGO_SUPERUSER_PASSWORD=${DJANGO_SUPERUSER_PASSWORD:-}
+      - DJANGO_SUPERUSER_AUTO_UPDATE=${DJANGO_SUPERUSER_AUTO_UPDATE:-false}
     networks:
       # Alias exists ONLY on the internal network. Nginx proxies to
       # 'backend-internal', a name that can never resolve on the shared
@@ -247,10 +278,40 @@ services:
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
       - JAEGER_HOST=${JAEGER_HOST:-jaeger}
       - JAEGER_PORT=${JAEGER_PORT:-4317}
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_DB=${REDIS_DB:-1}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
+      - DEBUG=${DEBUG:-false}
+      - ENABLE_SSL=${ENABLE_SSL:-true}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS}
+      - HAVE_AFM_FETCH_JOB=${HAVE_AFM_FETCH_JOB:-true}
+      - EXTRACT_THE_DOCS_FROM_PDFS=${EXTRACT_THE_DOCS_FROM_PDFS:-true}
+      - TRANSMIT_TO_JAEGER=${TRANSMIT_TO_JAEGER:-false}
       - GEMI_API_KEY=${GEMI_API_KEY}
       # Needed so worker-generated notification emails link to the canonical host.
-      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS}
+      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}
       - LIGHT_WORKER=${LIGHT_WORKER:-false}
+      - USE_JSON_LOGGING=${USE_JSON_LOGGING:-false}
+      - DJANGO_LOG_LEVEL=${WORKER_LOG_LEVEL:-INFO}
+      - CELERY_LOG_LEVEL=${WORKER_LOG_LEVEL:-INFO}
+      - DB_LOG_LEVEL=${DB_LOG_LEVEL:-WARNING}
+      - CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-2}
+      - CELERY_WORKER_MAX_MEMORY_PER_CHILD=${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000}
+      - CELERY_WORKER_MAX_TASKS_PER_CHILD=${CELERY_WORKER_MAX_TASKS_PER_CHILD:-100}
+      # Clerk
+      - USE_CLERK_AUTH=${USE_CLERK_AUTH:-false}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-}
+      - CLERK_JWT_PUBLIC_KEY=${CLERK_JWT_PUBLIC_KEY:-}
+      - CLERK_JWT_AUDIENCE=${CLERK_JWT_AUDIENCE:-}
+      - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
+      # AI
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - OPENROUTER_API_BASE=${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}
+      - AI_SECRETS_KEY=${AI_SECRETS_KEY:-}
+      - AI_DEFAULT_MODEL=${AI_DEFAULT_MODEL:-deepseek/deepseek-v4-flash}
+      - SYSTEM_AI_MONTHLY_CAP=${SYSTEM_AI_MONTHLY_CAP:-0}
       # One core per Tesseract process; global OCR concurrency is capped in code.
       - OMP_THREAD_LIMIT=1
       - OCR_MAX_CONCURRENT=${OCR_MAX_CONCURRENT:-2}
@@ -261,9 +322,14 @@ services:
       - OCR_MAX_PIXELS=${OCR_MAX_PIXELS:-12000000}
       - OCR_MAX_NATIVE_CHARS=${OCR_MAX_NATIVE_CHARS:-50000}
       - OCR_COMPUTE_CONFIDENCE=${OCR_COMPUTE_CONFIDENCE:-false}
-      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
-      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
       - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-crati-backups}
+      - AWS_S3_REGION_NAME=${AWS_S3_REGION_NAME:-eu-north-1}
+      - AWS_SES_ACCESS_KEY_ID=${AWS_SES_ACCESS_KEY_ID:-}
+      - AWS_SES_SECRET_ACCESS_KEY=${AWS_SES_SECRET_ACCESS_KEY:-}
+      - AWS_SES_REGION_NAME=${AWS_SES_REGION_NAME:-eu-north-1}
+      - DEFAULT_FROM_EMAIL=${DEFAULT_FROM_EMAIL:-noreply@crati.co}
     # `restart: always` does NOT restart an unhealthy container.  The ping
     # fails exactly when the consumer is dead (the 2026-11-10 failure mode);
     # autoheal below watches the label.
@@ -292,9 +358,33 @@ services:
     environment:
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_DB=${REDIS_DB:-1}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
+      - DEBUG=${DEBUG:-false}
+      - ENABLE_SSL=${ENABLE_SSL:-true}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS}
       - GEMI_API_KEY=${GEMI_API_KEY}
       # Needed so beat-scheduled notification emails link to the canonical host.
-      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS}
+      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}
+      - USE_JSON_LOGGING=${USE_JSON_LOGGING:-false}
+      - DJANGO_LOG_LEVEL=${BACKEND_LOG_LEVEL:-INFO}
+      - DB_LOG_LEVEL=${DB_LOG_LEVEL:-WARNING}
+      - USE_CLERK_AUTH=${USE_CLERK_AUTH:-false}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-}
+      - CLERK_JWT_PUBLIC_KEY=${CLERK_JWT_PUBLIC_KEY:-}
+      - CLERK_JWT_AUDIENCE=${CLERK_JWT_AUDIENCE:-}
+      - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - AI_SECRETS_KEY=${AI_SECRETS_KEY:-}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_STORAGE_BUCKET_NAME=${AWS_STORAGE_BUCKET_NAME:-crati-backups}
+      - AWS_SES_ACCESS_KEY_ID=${AWS_SES_ACCESS_KEY_ID:-}
+      - AWS_SES_SECRET_ACCESS_KEY=${AWS_SES_SECRET_ACCESS_KEY:-}
+      - AWS_SES_REGION_NAME=${AWS_SES_REGION_NAME:-eu-north-1}
 
   flower:
     build:
@@ -313,6 +403,27 @@ services:
     environment:
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
       - FLOWER_BASIC_AUTH=${FLOWER_BASIC_AUTH}
+      - REDIS_HOST=${REDIS_HOST:-redis}
+      - REDIS_PORT=${REDIS_PORT:-6379}
+      - REDIS_DB=${REDIS_DB:-1}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}
+      - DEBUG=${DEBUG:-false}
+      - ENABLE_SSL=${ENABLE_SSL:-true}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS}
+      - FRONTEND_DOMAINS=${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}
+      - USE_JSON_LOGGING=${USE_JSON_LOGGING:-false}
+      - USE_CLERK_AUTH=${USE_CLERK_AUTH:-false}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-}
+      - CLERK_JWT_PUBLIC_KEY=${CLERK_JWT_PUBLIC_KEY:-}
+      - CLERK_JWT_AUDIENCE=${CLERK_JWT_AUDIENCE:-}
+      - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
+      - AI_SECRETS_KEY=${AI_SECRETS_KEY:-}
+      - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID:-}
+      - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY:-}
+      - AWS_SES_ACCESS_KEY_ID=${AWS_SES_ACCESS_KEY_ID:-}
+      - AWS_SES_SECRET_ACCESS_KEY=${AWS_SES_SECRET_ACCESS_KEY:-}
 
   # ─────────────────── Autoheal (unhealthy) ──────────────────
   # `restart: always` never restarts an unhealthy container.  autoheal

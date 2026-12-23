@@ -45,10 +45,15 @@ This document provides a comprehensive reference for all environment variables u
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `DJANGO_SECRET_KEY` | Yes | - | Django secret key for cryptographic signing |
+| `DJANGO_SECRET_KEY` | Yes (when `DEBUG=false`) | dev-only fallback in `DEBUG=true` | Django secret key for cryptographic signing. Startup fails with `ImproperlyConfigured` when unset or equal to the committed fallback in non-debug mode. Generate with `openssl rand -hex 50`. |
 | `DEBUG` | No | `false` | Enable Django debug mode (`true`/`false`) |
 | `ALLOWED_HOSTS` | Production | `localhost,127.0.0.1` | Comma-separated list of allowed hostnames |
-| `FRONTEND_DOMAINS` | No | - | Comma-separated list of frontend domains for CORS |
+| `FRONTEND_DOMAINS` | Yes (production) | `http://localhost:3000` | Comma-separated list of frontend domains for CORS/CSRF/CSP and canonical URLs |
+| `ENABLE_SSL` | Production | `false` in settings; `true` in prod compose | Enable HTTPS redirect, secure session/CSRF cookies, and HSTS behind an SSL-terminating proxy |
+| `SECURE_HSTS_SECONDS` | No | `31536000` | HSTS max-age used when `ENABLE_SSL=true` |
+| `ENABLE_SILK` | No | `false` | Enable Django Silk profiling UI/middleware. Keep off in production |
+| `USE_JSON_LOGGING` | No | `false` | Emit structured JSON logs |
+| `BACKEND_LOG_LEVEL` | No | `INFO` | Maps to `DJANGO_LOG_LEVEL` for backend and beat (worker uses `WORKER_LOG_LEVEL`) |
 
 ### Django Admin Superuser
 
@@ -146,13 +151,16 @@ methods and the publishable key at runtime via `GET /api/system/config/auth/`
 |----------|----------|---------|-------------|
 | `USE_CLERK_AUTH` | No | `false` | Feature flag enabling Clerk authentication |
 | `CLERK_JWT_PUBLIC_KEY` | When Clerk enabled | - | Public key for JWT verification (PEM format) |
-| `CLERK_SECRET_KEY` | When Clerk enabled | - | Clerk secret key |
-| `CLERK_PUBLISHABLE_KEY` | When Clerk enabled | - | Clerk publishable key (backend-owned, delivered to the frontend at runtime) |
+| `CLERK_SECRET_KEY` | When Clerk enabled | - | Clerk **secret** key, `sk_test_...` or `sk_live_...` (never `pk_...`) |
+| `CLERK_PUBLISHABLE_KEY` | When Clerk enabled | - | Clerk publishable key (`pk_test_...` / `pk_live_...`; backend-owned, delivered to the frontend at runtime) |
 | `CLERK_JWT_AUDIENCE` | Production | - | JWT audience claim (your Clerk instance URL) |
 
 Clerk is only advertised to the frontend when `USE_CLERK_AUTH=true` **and** all
 three Clerk keys are set; otherwise the app runs Django-only with a single
-backend warning.
+backend warning. All three values must come from the same Clerk instance. A
+publishable `pk_...` key pasted into `CLERK_SECRET_KEY` is a misconfiguration —
+put it in `CLERK_PUBLISHABLE_KEY` and copy the instance's `sk_...` key into
+`CLERK_SECRET_KEY` (or set `USE_CLERK_AUTH=false`).
 
 ### Basic Authentication
 
@@ -204,6 +212,25 @@ backend warning.
 | `HAVE_AFM_FETCH_JOB` | No | `true` | Enable/disable automatic company data fetching |
 
 **Note**: Only required if you want to fetch company data from GEMI.
+
+### AWS SES (Email)
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AWS_SES_ACCESS_KEY_ID` | Yes (email) | placeholder | IAM access key for SES |
+| `AWS_SES_SECRET_ACCESS_KEY` | Yes (email) | placeholder | IAM secret key for SES |
+| `AWS_SES_REGION_NAME` | No | `eu-north-1` | SES region |
+| `DEFAULT_FROM_EMAIL` | No | `noreply@crati.co` | From address for notification emails |
+
+### AI / OpenRouter
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `OPENROUTER_API_KEY` | Optional | - | System OpenRouter key used when no user key is stored |
+| `OPENROUTER_API_BASE` | No | `https://openrouter.ai/api/v1` | OpenRouter API base URL |
+| `AI_SECRETS_KEY` | When AI keys stored | - | Fernet key encrypting user AI keys at rest. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+| `AI_DEFAULT_MODEL` | No | `deepseek/deepseek-v4-flash` | Default OpenRouter model |
+| `SYSTEM_AI_MONTHLY_CAP` | No | `0` | Monthly USD cap on system-billed AI spend (`0` = uncapped) |
 
 ---
 
@@ -293,8 +320,9 @@ EXTRACT_THE_DOCS_FROM_PDFS=false
 DATABASE_URL=postgresql://user:pass@db-server.com:5432/dbname
 
 # Django
-DJANGO_SECRET_KEY=strong_random_secret_key
+DJANGO_SECRET_KEY=$(openssl rand -hex 50)
 DEBUG=false
+ENABLE_SSL=true
 ALLOWED_HOSTS=app.example.com,www.app.example.com
 FRONTEND_DOMAINS=https://app.example.com
 
@@ -315,14 +343,23 @@ TRANSMIT_TO_JAEGER=true
 GRAFANA_ADMIN_PASSWORD=strong_grafana_password
 
 # Clerk Authentication
+USE_CLERK_AUTH=true
 CLERK_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
 CLERK_SECRET_KEY=sk_live_...
+CLERK_PUBLISHABLE_KEY=pk_live_...
 CLERK_JWT_AUDIENCE=https://your-app.clerk.accounts.dev
 
 # AWS
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
 AWS_STORAGE_BUCKET_NAME=your-backup-bucket
+AWS_SES_ACCESS_KEY_ID=AKIA...
+AWS_SES_SECRET_ACCESS_KEY=...
+AWS_SES_REGION_NAME=eu-north-1
+
+# AI
+OPENROUTER_API_KEY=sk-or-...
+AI_SECRETS_KEY=your_fernet_key
 
 # GEMI
 GEMI_API_KEY=your_gemi_api_key
@@ -344,6 +381,23 @@ FLOWER_BASIC_AUTH=admin:strong_password
 1. **Environment variables** from `.env` files take precedence
 2. **Docker Compose** `environment:` section overrides `.env` files
 3. **Defaults** in application code apply when nothing is set
+
+The production compose files (`docker-compose.prod.yml`,
+`docker-compose.prod-no-db.yml`) pass every runtime variable explicitly to
+backend, worker, beat, and flower. They rely on compose interpolation from the
+`--env-file` (or Coolify's generated environment file) rather than an
+`env_file:` mount, so values must be present in the compose project environment.
+`DJANGO_SECRET_KEY` and `FRONTEND_DOMAINS` use `${VAR:?required}` and fail
+compose startup when missing.
+
+## Per-Service Variables
+
+| Service | Required variables beyond connection URLs |
+|---------|-------------------------------------------|
+| backend | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `ALLOWED_HOSTS`, Clerk (`USE_CLERK_AUTH` + `CLERK_*` when enabled), `OPENROUTER_API_KEY`, `AI_SECRETS_KEY`, `AWS_*` / `AWS_SES_*`, `ENABLE_SSL`, `ENABLE_SILK`, `DJANGO_SUPERUSER_*` (optional bootstrap) |
+| worker | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, `OPENSEARCH_URL`, Clerk/AI/AWS SES vars |
+| beat | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, Clerk/AI/AWS SES vars |
+| flower | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, `FLOWER_BASIC_AUTH`, Clerk/AI vars |
 
 ---
 

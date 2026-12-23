@@ -181,10 +181,14 @@ DB_HOST=db
 DB_PORT=5432
 
 # Django
+# Required outside DEBUG; startup fails closed if unset or equal to the
+# committed development fallback.
 DJANGO_SECRET_KEY=$(openssl rand -hex 50)
 DEBUG=false
+ENABLE_SSL=true
 ALLOWED_HOSTS=app.example.com,www.app.example.com
 FRONTEND_DOMAINS=https://app.example.com
+ENABLE_SILK=false
 
 # Django admin superuser (optional — omit to create no superuser on boot)
 # Use a strong unique password; the create_superuser command refuses to run
@@ -210,14 +214,28 @@ TRANSMIT_TO_JAEGER=true
 GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 32)
 
 # Authentication (get from Clerk dashboard)
+# Set USE_CLERK_AUTH=false to run Django-only auth.
+USE_CLERK_AUTH=true
 CLERK_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...\n-----END PUBLIC KEY-----"
-CLERK_SECRET_KEY=sk_live_...
+CLERK_SECRET_KEY=sk_live_...      # secret key — never the pk_... publishable key
+CLERK_PUBLISHABLE_KEY=pk_live_... # browser key, delivered at runtime by the backend
 CLERK_JWT_AUDIENCE=https://your-app.clerk.accounts.dev
 
-# AWS (optional, for backups)
+# AWS (S3 backups + SES email)
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
 AWS_STORAGE_BUCKET_NAME=crati-prod-backups
+AWS_S3_REGION_NAME=eu-north-1
+AWS_SES_ACCESS_KEY_ID=AKIA...
+AWS_SES_SECRET_ACCESS_KEY=...
+AWS_SES_REGION_NAME=eu-north-1
+DEFAULT_FROM_EMAIL=noreply@crati.co
+
+# AI (OpenRouter)
+OPENROUTER_API_KEY=sk-or-...
+AI_SECRETS_KEY=$(python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+AI_DEFAULT_MODEL=deepseek/deepseek-v4-flash
+SYSTEM_AI_MONTHLY_CAP=0
 
 # GEMI API (optional)
 GEMI_API_KEY=your_gemi_api_key
@@ -230,7 +248,19 @@ LIGHT_WORKER=false
 # Security
 STEALTH_MODE=true
 FLOWER_BASIC_AUTH=admin:$(openssl rand -base64 16)
+
+# Logging
+USE_JSON_LOGGING=true
+BACKEND_LOG_LEVEL=INFO
+WORKER_LOG_LEVEL=INFO
 ```
+
+The production compose files pass these values into backend, worker, beat, and
+flower explicitly, from the `--env-file` environment. If you deploy through
+Coolify, set them in the application's Environment Variables UI (Coolify
+generates its own `.env` at deploy time; `.env_files/` is not in the build).
+`docker-compose.prod.yml` fails to render if `DJANGO_SECRET_KEY` or
+`FRONTEND_DOMAINS` is missing.
 
 #### 3. Deploy
 
