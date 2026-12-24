@@ -113,8 +113,42 @@ class TestRequestOneLinerEndpoint:
         assert resp.status_code == 202
         assert resp.data["status"] == "dispatched"
         assert resp.data["force"] is False
+        assert resp.data["one_liner_id"] is None
         mock_delay.assert_called_once_with(
-            decision_id=decision.id, user_id=user.id, force=False,
+            decision_id=decision.id,
+            user_id=user.id,
+            force=False,
+            pending_one_liner_id=None,
+        )
+
+    def test_dispatches_precreates_pending_attempt(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        user.ai_system_key_accepted = True
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
+        extraction = DocumentExtractionFactory(
+            decision=decision, raw_text="x" * 200
+        )
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decision_one_liner.delay"
+        ) as mock_delay:
+            resp = self._post(authenticated_client, decision)
+
+        assert resp.status_code == 202
+        row = DecisionOneLiner.objects.get(decision=decision)
+        assert row.status == OneLinerStatus.PENDING
+        assert row.extraction_id == extraction.id
+        assert row.attempt == 1
+        assert resp.data["one_liner_id"] == row.id
+        mock_delay.assert_called_once_with(
+            decision_id=decision.id,
+            user_id=user.id,
+            force=False,
+            pending_one_liner_id=row.id,
         )
 
     def test_force_always_dispatches(self, authenticated_client, user, decision, decision_type):
@@ -135,6 +169,36 @@ class TestRequestOneLinerEndpoint:
         assert resp.data["force"] is True
         mock_delay.assert_called_once()
 
+    def test_force_precreates_pending_attempt_alongside_completed(
+        self, authenticated_client, user, decision, decision_type
+    ):
+        from conftest import DocumentExtractionFactory
+
+        user.ai_system_key_accepted = True
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
+        extraction = DocumentExtractionFactory(
+            decision=decision, raw_text="x" * 200
+        )
+        _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decision_one_liner.delay"
+        ) as mock_delay:
+            resp = self._post(authenticated_client, decision, {"force": True})
+
+        assert resp.status_code == 202
+        pending = DecisionOneLiner.objects.get(
+            decision=decision, status=OneLinerStatus.PENDING
+        )
+        assert resp.data["one_liner_id"] == pending.id
+        mock_delay.assert_called_once_with(
+            decision_id=decision.id,
+            user_id=user.id,
+            force=True,
+            pending_one_liner_id=pending.id,
+        )
+
     def test_unknown_decision_404(self, authenticated_client):
         resp = authenticated_client.post("/api/ai/decisions/999999/one-liner/", {}, format="json")
         assert resp.status_code == 404
@@ -142,3 +206,78 @@ class TestRequestOneLinerEndpoint:
     def test_requires_authentication(self, api_client, decision):
         resp = api_client.post(f"/api/ai/decisions/{decision.id}/one-liner/", {}, format="json")
         assert resp.status_code in (401, 403)
+
+
+class TestDecisionStatusEndpoint:
+    def test_reports_attempts_in_flight_and_default(
+        self, api_client, decision, decision_type
+    ):
+        from conftest import DocumentExtractionFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        done = _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.PENDING,
+            attempt=2,
+            config=done.config,
+        )
+
+        resp = api_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        assert resp.status_code == 200
+        assert resp.data["one_liner_in_flight"] is True
+        assert resp.data["default_one_liner_id"] == done.id
+        statuses = {row["status"] for row in resp.data["one_liners"]}
+        assert statuses == {"COMPLETED", "PENDING"}
+        assert all("one_liner" not in row for row in resp.data["one_liners"])
+
+    def test_reports_running_and_failed_attempts(
+        self, api_client, decision, decision_type
+    ):
+        from conftest import DocumentExtractionFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        done = _add_attempt(
+            decision, extraction, text="Έτοιμο.", completed=True, attempt=1
+        )
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.FAILED,
+            attempt=2,
+            config=done.config,
+            error="quota",
+        )
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.RUNNING,
+            attempt=3,
+            config=done.config,
+        )
+
+        resp = api_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        assert resp.status_code == 200
+        assert resp.data["one_liner_in_flight"] is True
+        assert resp.data["default_one_liner_id"] == done.id
+        assert [row["attempt"] for row in resp.data["one_liners"]] == [3, 2, 1]
+        assert [row["status"] for row in resp.data["one_liners"]] == [
+            "RUNNING",
+            "FAILED",
+            "COMPLETED",
+        ]
+
+    def test_idle_when_nothing_in_flight(self, api_client, decision):
+        resp = api_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        assert resp.status_code == 200
+        assert resp.data["one_liner_in_flight"] is False
+        assert resp.data["one_liners"] == []
+        assert resp.data["default_one_liner_id"] is None
+
+    def test_unknown_decision_404(self, api_client):
+        resp = api_client.get("/api/ai/decisions/999999/status/")
+        assert resp.status_code == 404

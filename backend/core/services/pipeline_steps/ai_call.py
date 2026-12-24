@@ -234,6 +234,36 @@ class AICallStep:
     # ------------------------------------------------------------------
     # One-liner cache helpers (map mode + ``cache_one_liners`` flag only)
     # ------------------------------------------------------------------
+    @classmethod
+    def resolve_one_liner_config(cls, user, step_config):
+        """Resolve the ``OneLinerConfig`` row for a one-liner AI_CALL step
+        without running a pipeline.
+
+        Mirrors the model/max-tokens resolution in ``execute()`` so callers
+        such as the explicit one-liner endpoint can pre-create the lineage's
+        PENDING attempt row that the worker later claims.
+        """
+        from core.models.one_liner_config import OneLinerConfig
+
+        config = step_config or {}
+        helper = cls()
+        context = PipelineContext(decisions=[], user=user)
+        provider_name = config.get("provider", "OPENROUTER")
+        model_name = helper._resolve_model(context, config.get("model", ""))
+        prompt_template = config.get("prompt_template", "Summarize: {{ text }}")
+        system_prompt = config.get("system_prompt", "")
+        temperature = config.get("temperature", 0.3)
+        max_tokens = helper._resolve_max_tokens(context, config)
+        return OneLinerConfig.get_or_create_for(
+            prompt_kind=config.get("prompt_kind") or BATCH_ONE_LINER_PROMPT_KIND,
+            system_prompt=system_prompt,
+            prompt_template=prompt_template,
+            provider=provider_name,
+            model=model_name,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+
     def _one_liner_config(
         self, config, prompt_template, system_prompt,
         provider_name, model_name, temperature, max_tokens,

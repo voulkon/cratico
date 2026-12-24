@@ -4,6 +4,7 @@ Unit tests for the one-liner cache models: ``OneLinerConfig`` and
 """
 
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from django.db import transaction
@@ -23,6 +24,38 @@ CONFIG_KWARGS = dict(
     temperature=0.3,
     max_tokens=3000,
 )
+
+
+def _cache_step_config():
+    return {
+        "provider": "OPENROUTER",
+        "model": "test/model",
+        "system_prompt": "Be brief.",
+        "prompt_template": "Summarize: {{ text }}",
+        "map_over_items": True,
+        "cache_one_liners": True,
+        "prompt_kind": "batch_one_liner",
+    }
+
+
+class _FakeSteps:
+    def __init__(self, step):
+        self._step = step
+
+    def filter(self, *args, **kwargs):
+        return self
+
+    def order_by(self, *args, **kwargs):
+        return self
+
+    def first(self):
+        return self._step
+
+
+def _fake_pipeline(step_config):
+    return SimpleNamespace(
+        steps=_FakeSteps(SimpleNamespace(config=step_config))
+    )
 
 
 class TestOneLinerConfig:
@@ -251,6 +284,68 @@ class TestDecisionOneLiner:
             )
             is None
         )
+
+    def test_ensure_pending_creates_and_reuses_pending_row(
+        self, user, decision_type
+    ):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+        from core.services.pipeline_steps.ai_call import DEFAULT_MAX_TOKENS
+
+        decision = DecisionFactory(ada="ADA_ENS1", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        pipeline_def = _fake_pipeline(_cache_step_config())
+
+        first = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        assert first.status == OneLinerStatus.PENDING
+        assert first.extraction_id == extraction.id
+        assert first.attempt == 1
+        expected_config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=DEFAULT_MAX_TOKENS,
+        )
+        assert first.config_id == expected_config.id
+
+        second = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        assert second.pk == first.pk
+        assert DecisionOneLiner.objects.filter(decision=decision).count() == 1
+
+    def test_ensure_pending_returns_none_without_cache_flag(self, user, decision_type):
+        from conftest import DecisionFactory
+
+        decision = DecisionFactory(ada="ADA_ENS2", decision_type=decision_type)
+        pipeline_def = _fake_pipeline(
+            dict(_cache_step_config(), cache_one_liners=False)
+        )
+
+        assert DecisionOneLiner.ensure_pending(decision, user, pipeline_def) is None
+        assert not DecisionOneLiner.objects.filter(decision=decision).exists()
+
+    def test_ensure_pending_returns_none_for_non_dict_config(self, user, decision):
+        pipeline_def = _fake_pipeline(None)
+
+        assert DecisionOneLiner.ensure_pending(decision, user, pipeline_def) is None
+
+    def test_ensure_pending_mints_next_attempt_after_completed(
+        self, user, decision_type
+    ):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        decision = DecisionFactory(ada="ADA_ENS3", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        pipeline_def = _fake_pipeline(_cache_step_config())
+        completed = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        completed.status = OneLinerStatus.COMPLETED
+        completed.save(update_fields=["status"])
+
+        pending = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        assert pending.pk != completed.pk
+        assert pending.status == OneLinerStatus.PENDING
+        assert pending.attempt == 2
 
     def test_nulls_distinct_constraint(self, decision_type):
         """Subject-fallback lineage (extraction NULL): with
