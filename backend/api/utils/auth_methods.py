@@ -21,12 +21,14 @@ def _validate_clerk_config(
     jwt_public_key: str,
     secret_key: str,
     publishable_key: str,
+    jwt_audience: str,
 ) -> tuple[str | None, tuple[str, ...]]:
     formatted_public_key, issues = validate_clerk_config(
         use_clerk_auth=use_clerk_auth,
         jwt_public_key=jwt_public_key or None,
         secret_key=secret_key or None,
         publishable_key=publishable_key or None,
+        jwt_audience=jwt_audience or None,
     )
     if not use_clerk_auth:
         return formatted_public_key, tuple(issues)
@@ -45,8 +47,14 @@ def get_clerk_config() -> tuple[str | None, list[str]]:
         getattr(settings, "CLERK_JWT_PUBLIC_KEY", None) or "",
         getattr(settings, "CLERK_SECRET_KEY", None) or "",
         getattr(settings, "CLERK_PUBLISHABLE_KEY", None) or "",
+        getattr(settings, "CLERK_JWT_AUDIENCE", None) or "",
     )
     return formatted_public_key, list(issues)
+
+
+def get_clerk_expected_issuer() -> str:
+    """Configured Clerk Frontend API URL (the ``iss`` claim), normalized."""
+    return (getattr(settings, "CLERK_JWT_AUDIENCE", None) or "").strip().rstrip("/")
 
 
 def clerk_config_issues() -> list[str]:

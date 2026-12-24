@@ -6,9 +6,6 @@ Contains configuration for the DecisionPipelineOrchestrator and related settings
 
 import os
 
-# Import from base module for FRONTEND_HOSTNAMES and DEBUG
-from .base import DEBUG, FRONTEND_HOSTNAMES
-
 # ============================================================================
 # Pipeline Orchestrator Settings
 # ============================================================================
@@ -57,11 +54,8 @@ CLERK_PUBLISHABLE_KEY = os.getenv("CLERK_PUBLISHABLE_KEY", "")
 # for it and misconfiguration is reported with the exact reason when needed.
 CLERK_JWT_PUBLIC_KEY = os.getenv("CLERK_JWT_PUBLIC_KEY") if USE_CLERK_AUTH else None
 
-# Use the first frontend hostname, or localhost:3000 in debug
-# Auto-derive from frontend domains
-if FRONTEND_HOSTNAMES:
-    default_clerk_audience = FRONTEND_HOSTNAMES[0]
-else:
-    default_clerk_audience = "localhost:3000" if DEBUG else "your-domain.com"
-
-CLERK_JWT_AUDIENCE = os.getenv("CLERK_JWT_AUDIENCE", default_clerk_audience)
+# Clerk Frontend API URL for this instance (e.g.
+# https://your-app.clerk.accounts.dev). Validated against the JWT `iss` claim;
+# required when Clerk auth is enabled so tokens from another instance cannot be
+# accepted. Historic name kept for deployment compatibility.
+CLERK_JWT_AUDIENCE = os.getenv("CLERK_JWT_AUDIENCE", "").strip()

@@ -116,6 +116,7 @@ def validate_clerk_config(
     jwt_public_key: str | None,
     secret_key: str | None,
     publishable_key: str | None,
+    jwt_audience: str | None,
 ) -> tuple[str | None, list[str]]:
     """
     Validate Clerk settings and explain every reason Clerk cannot be enabled.
@@ -151,6 +152,12 @@ def validate_clerk_config(
     elif not publishable_key.startswith("pk_"):
         issues.append(
             "CLERK_PUBLISHABLE_KEY must be a Clerk publishable key starting with 'pk_'"
+        )
+
+    if not (jwt_audience or "").strip():
+        issues.append(
+            "CLERK_JWT_AUDIENCE is not set (expected Clerk Frontend API URL, "
+            "matched against the JWT issuer)"
         )
 
     return formatted_public_key, issues
