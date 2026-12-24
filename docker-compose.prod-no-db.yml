@@ -192,6 +192,7 @@ services:
       - DEBUG=${DEBUG:-false}
       - ENABLE_SSL=${ENABLE_SSL:-true}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS}
+      - TRUSTED_PROXY_CIDRS=${TRUSTED_PROXY_CIDRS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10}
       # Canonical first, then legacy: https://crati.co,https://preview-test.crati.co
       # Feeds ALLOWED_HOSTS (via FRONTEND_HOSTNAMES), CORS/CSRF/CSP, and the
       # canonical base URL used in notification emails (frontend_base_url()).

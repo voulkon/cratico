@@ -1,5 +1,18 @@
 DEFAULT_ANON_API_DAILY_LIMIT = 300
 
+# Reverse proxies whose forwarding headers (X-Forwarded-For, X-Real-IP, ...)
+# are believed by api.utils.ip. Loopback + private ranges cover local Docker
+# and Coolify bridge networks; narrow this with TRUSTED_PROXY_CIDRS in prod.
+DEFAULT_TRUSTED_PROXY_CIDRS = (
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+)
+
 # Auth endpoint throttles: requests/window, applied per IP and per normalized
 # email/account (or token). Window units: s, m, h, d.
 DEFAULT_AUTH_THROTTLE_RATES = {

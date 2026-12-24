@@ -171,6 +171,33 @@ class TestInfraGatewayExempt:
 
 
 # ---------------------------------------------------------------------------
+# 2b. Spoofed forwarding headers from an untrusted peer have no effect
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestHeaderSpoofingDoesNotBypassLimit:
+    @override_settings(**ENFORCED_LIMIT_3)
+    def test_spoofed_loopback_headers_do_not_exempt_public_peer(self):
+        """A public TCP peer cannot fake X-Real-IP / X-Forwarded-For /
+        CF-Connecting-IP as loopback to dodge the limiter."""
+        client = Client(REMOTE_ADDR=PUBLIC_CLIENT_A)
+        limit = ENFORCED_LIMIT_3["ANON_API_DAILY_LIMIT"]
+        spoofed = {
+            "HTTP_X_REAL_IP": "127.0.0.1",
+            "HTTP_X_FORWARDED_FOR": "127.0.0.1",
+            "HTTP_CF_CONNECTING_IP": "127.0.0.1",
+        }
+
+        for i in range(1, limit + 1):
+            response = client.get(API_PATH, **spoofed)
+            assert response.status_code == 200, f"request {i} should be allowed"
+            assert int(response["X-RateLimit-Remaining"]) == limit - i
+
+        assert client.get(API_PATH, **spoofed).status_code == 429
+
+
+# ---------------------------------------------------------------------------
 # 3. Public client behind the gateway IS enforced
 # ---------------------------------------------------------------------------
 

@@ -13,9 +13,10 @@
  * the production default) the whole file skips cleanly.
  *
  * Synthetic per-test client IP via X-Forwarded-For (NOT CF-Connecting-IP:
- * Cloudflare strips client-set values at the edge). The E2E stacks are
- * non-Cloudflare compose, where nginx appends the gateway to whatever the
- * client sent; get_client_ip() returns the leftmost non-infrastructure entry.
+ * Cloudflare strips client-set values at the edge). The E2E stacks are a
+ * non-Cloudflare local compose stack: nginx trusts the Docker host gateway
+ * and resolves the supplied X-Forwarded-For into a single $remote_addr, which
+ * it forwards to Django as the sole forwarding header.
  *
  * NOTE on IP choice: the plan doc suggested RFC 5737 198.51.100.x, but
  * Python's ipaddress marks TEST-NET ranges is_private=True, so the backend's

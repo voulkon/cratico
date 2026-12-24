@@ -48,6 +48,7 @@ This document provides a comprehensive reference for all environment variables u
 | `DJANGO_SECRET_KEY` | Yes (when `DEBUG=false`) | dev-only fallback in `DEBUG=true` | Django secret key for cryptographic signing. Startup fails with `ImproperlyConfigured` when unset or equal to the committed fallback in non-debug mode. Generate with `openssl rand -hex 50`. |
 | `DEBUG` | No | `false` | Enable Django debug mode (`true`/`false`) |
 | `ALLOWED_HOSTS` | Production | `localhost,127.0.0.1` | Comma-separated list of allowed hostnames |
+| `TRUSTED_PROXY_CIDRS` | No | loopback + private ranges (`127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10`) | Comma-separated CIDRs of reverse proxies whose forwarding headers (`X-Forwarded-For`, `X-Real-IP`) are trusted. Headers from any other peer are ignored. Cloudflare edge ranges are always trusted for `CF-Connecting-IP` / `True-Client-IP`. |
 | `FRONTEND_DOMAINS` | Yes (production) | `http://localhost:3000` | Comma-separated list of frontend domains for CORS/CSRF/CSP and canonical URLs |
 | `ENABLE_SSL` | Production | `false` in settings; `true` in prod compose | Enable HTTPS redirect, secure session/CSRF cookies, and HSTS behind an SSL-terminating proxy |
 | `SECURE_HSTS_SECONDS` | No | `31536000` | HSTS max-age used when `ENABLE_SSL=true` |
