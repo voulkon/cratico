@@ -74,11 +74,14 @@ export function useDecisionOneLiner({
       return response?.data;
     } catch (err) {
       stopAwaiting();
+      const code = err?.response?.data?.error || null;
       const detail =
         err?.response?.data?.detail ||
         err?.response?.data?.error ||
         (typeof err === 'string' ? err : null);
-      alert(detail || errorMessage);
+      window.dispatchEvent(new CustomEvent('appAlert', {
+        detail: { code, message: detail || errorMessage }
+      }));
       return undefined;
     } finally {
       setRequesting(false);
