@@ -50,6 +50,18 @@ IMPORT_JOB_QUEUE_SETTINGS = (
 
 # Default expiration times (in seconds)
 STATS_EXPIRE = 60 * 60 * 24 * 30  # 30 days
+
+# Bounds for Redis analytics structures (prevent unauthenticated growth)
+STATS_MAX_UNIQUE_IPS = 10_000
+STATS_MAX_IPS_PER_ENDPOINT = 5_000
+STATS_MAX_ENDPOINTS_PER_IP = 200
+STATS_MAX_USER_AGENTS = 200
+STATS_USER_AGENT_MAX_LENGTH = 256
+STATS_HOURLY_RETENTION_HOURS = 24 * 30  # 30 days of hourly buckets
+STATS_DAILY_RETENTION_DAYS = 30
+STATS_QUERY_LOGS_MAX_ENTRIES = 1_000
+STATS_QUERY_LOG_MAX_PARAMS = 50
+STATS_QUERY_LOG_MAX_VALUE_LENGTH = 256
 RATELIMIT_EXPIRE = 60 * 60 * 24  # 24 hours
 IMPORT_CHUNKS_EXPIRE = (
     60 * 60 * 24 * 3
@@ -145,6 +157,16 @@ FEATURE_FLAG_PREFIX = "feature_flag"
 TOKEN_AUTH_NS = "auth"
 TOKEN_AUTH_TOKEN_PREFIX = f"{TOKEN_AUTH_NS}:token:"  # auth:token:<sha256>
 TOKEN_AUTH_CACHE_TTL = 60  # seconds; short so is_active/deletions stay bounded
+
+# Legal documents API (cached defaults/responses)
+LEGAL_DOCS_CACHE_NS = "legal_docs"
+LEGAL_DOCS_CACHE_TTL = 60 * 5
+
+
+def get_legal_docs_cache_key(language: str, doc_type: str = "") -> str:
+    """Redis key for a cached legal-documents response."""
+    return f"{LEGAL_DOCS_CACHE_NS}:{language}:{doc_type or 'list'}"
+
 
 # Browse API (alphabetical entity browsing)
 BROWSE_NS = "browse"
