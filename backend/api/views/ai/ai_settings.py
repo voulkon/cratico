@@ -25,6 +25,8 @@ from core.models.user_ai_model_preference import UserAIModelPreference
 from core.models.user_ai_settings import UserAISettings
 from core.services.ai_guard import (
     AICallGuardError,
+    ai_allow_all_models,
+    allowed_models,
     clamp_max_tokens,
     system_key_allowance_status,
     validate_ai_model,
@@ -218,6 +220,14 @@ def test_key(request):
     return Response(result)
 
 
+def _visible_models(models: list[dict]) -> list[dict]:
+    """Filter the catalogue down to models the AI guard will accept."""
+    if ai_allow_all_models():
+        return models
+    allow = allowed_models()
+    return [m for m in models if m.get("id") in allow]
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def list_models(request):
@@ -225,11 +235,12 @@ def list_models(request):
 
     Public endpoint — no authentication required.  When an authenticated user
     has a BYOK key, their key is used to fetch the catalogue; otherwise the
-    system key is used.
+    system key is used.  The response is filtered by the AI model allowlist so
+    the picker never offers models the guard would reject.
     """
     cached = cache.get(_MODELS_CACHE_KEY)
     if cached is not None:
-        return Response({"models": cached, "cached": True})
+        return Response({"models": _visible_models(cached), "cached": True})
 
     try:
         # Use the user's key if available, else system key
@@ -241,7 +252,7 @@ def list_models(request):
         api_key = obj.get_api_key() if obj and obj.has_own_key else None
         models = OpenRouterProvider.list_models(api_key=api_key)
         cache.set(_MODELS_CACHE_KEY, models, _MODELS_CACHE_TTL)
-        return Response({"models": models, "cached": False})
+        return Response({"models": _visible_models(models), "cached": False})
     except Exception as exc:
         return Response(
             {"error": f"Failed to fetch models: {exc}"},

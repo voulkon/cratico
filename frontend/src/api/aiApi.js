@@ -49,17 +49,16 @@ export const deleteAISettingsRow = async (id) => {
 // Models
 // ---------------------------------------------------------------------------
 
-// Client-side cache: models rarely change, so avoid redundant fetches on
-// every page navigation.  The list is fetched from 3 places (AI settings,
-// decision detail, and once per DecisionCard), so we need to dedupe both
-// concurrent callers and full page reloads.
+// Client-side cache: the catalogue rarely changes, but the server filters it
+// by the runtime AI model allowlist on every response, so keep the TTL short
+// so allowlist edits surface quickly.
 //
 // - `_modelsPromise` dedupes in-flight requests: N components mounting at the
 //   same time (e.g. a list of decision cards) share ONE network request.
 // - `sessionStorage` survives full page reloads (per tab).
-// - TTL matches the backend cache (1h).
-const _MODELS_CACHE_KEY = 'ai_models_cache_v1';
-const _MODELS_CACHE_TTL_MS = 60 * 60 * 1000; // 1h (matches backend)
+// - Versioned key: bumping it invalidates older cached payloads.
+const _MODELS_CACHE_KEY = 'ai_models_cache_v2';
+const _MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5m — shorter than backend's 1h catalogue cache
 let _modelsPromise = null; // in-flight request, shared by concurrent callers
 
 const _readModelsCache = () => {
