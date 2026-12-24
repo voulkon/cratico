@@ -156,19 +156,19 @@ export const groupEntityRelationships = (relationships) => {
 };
 
 /**
- * Extract counterpart entities from preloaded decision data.
- * Excludes the "org" role and merges rows for the same entity across roles,
- * sorted by amount descending.
- * @param {Object} decision - The decision object with preloaded entities array
- * @returns {Array|null} Counterpart entities or null
+ * Group entity relationships into counterpart rows:
+ * excludes the "org" role, merges the same entity across roles by AFM,
+ * and sorts by total amount descending.
+ * @param {Array} relationships - Entity relationship rows
+ * @returns {Array} Counterpart entities
  */
-export const getCounterpartEntities = (decision) => {
-  if (!decision?.entities || !Array.isArray(decision.entities)) return null;
+export const groupCounterpartRelationships = (relationships) => {
+  if (!Array.isArray(relationships) || relationships.length === 0) return [];
 
   const grouped = new Map();
 
-  decision.entities.forEach((entry) => {
-    if (entry.role?.toLowerCase() === 'org') return;
+  relationships.forEach((entry) => {
+    if ((entry.role || '').toLowerCase() === 'org') return;
 
     const key = entry.entity?.afm || `${entry.entity?.name || ''}-${entry.role || ''}`;
     const existing = grouped.get(key);
@@ -189,6 +189,16 @@ export const getCounterpartEntities = (decision) => {
   return Array.from(grouped.values()).sort(
     (a, b) => (b.total_amount || 0) - (a.total_amount || 0)
   );
+};
+
+/**
+ * Extract counterpart entities from preloaded decision data.
+ * @param {Object} decision - The decision object with preloaded entities array
+ * @returns {Array|null} Counterpart entities or null
+ */
+export const getCounterpartEntities = (decision) => {
+  if (!decision?.entities || !Array.isArray(decision.entities)) return null;
+  return groupCounterpartRelationships(decision.entities);
 };
 
 /**

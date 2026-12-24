@@ -99,7 +99,7 @@
 }
 
 .info-value.mono {
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .info-link {

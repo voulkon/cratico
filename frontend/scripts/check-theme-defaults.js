@@ -100,6 +100,18 @@ for (const entry of DEFAULTS.palettes) {
 if (!paletteIds.includes(DEFAULTS.defaultPalette)) {
   failures.push(`theme.json: defaultPalette "${DEFAULTS.defaultPalette}" is not in palettes`);
 }
+const fontIds = DEFAULTS.fonts.map((entry) => entry.id);
+if (new Set(fontIds).size !== fontIds.length) {
+  failures.push('theme.json: fonts contains duplicate ids');
+}
+for (const entry of DEFAULTS.fonts) {
+  for (const field of ['id', 'name', 'description']) {
+    if (!entry[field]) failures.push(`theme.json: font "${entry.id}" is missing "${field}"`);
+  }
+}
+if (!fontIds.includes(DEFAULTS.defaultFont)) {
+  failures.push(`theme.json: defaultFont "${DEFAULTS.defaultFont}" is not in fonts`);
+}
 for (const [from, to] of Object.entries(DEFAULTS.darkCounterpart)) {
   if (!DEFAULTS.concreteThemeIds.includes(from) || !DEFAULTS.concreteThemeIds.includes(to)) {
     failures.push(`theme.json: darkCounterpart "${from}" -> "${to}" uses a non-concrete theme`);
@@ -133,12 +145,18 @@ check(
   JSON.stringify(extractInlineArray('PALETTE_IDS')),
   JSON.stringify(paletteIds)
 );
+check(
+  'inline FONT_IDS',
+  JSON.stringify(extractInlineArray('FONT_IDS')),
+  JSON.stringify(fontIds)
+);
 
 // ── No stored preference ─────────────────────────────────────────────────
 {
   const { attrs } = runInlineScript();
   check('default theme', attrs['data-theme'], DEFAULTS.defaultTheme);
   check('default palette', attrs['data-palette'], DEFAULTS.defaultPalette);
+  check('default font', attrs['data-font'], DEFAULTS.defaultFont);
 }
 
 // ── Every concrete theme id is accepted verbatim ─────────────────────────
@@ -159,6 +177,9 @@ for (const id of DEFAULTS.concreteThemeIds) {
 
   const invalidPalette = runInlineScript({ storage: { palette: 'neon' } });
   check('invalid palette', invalidPalette.attrs['data-palette'], DEFAULTS.defaultPalette);
+
+  const invalidFont = runInlineScript({ storage: { 'font-preset': 'comic-sans' } });
+  check('invalid font', invalidFont.attrs['data-font'], DEFAULTS.defaultFont);
 }
 
 // ── "system" follows the OS preference within the captured family ────────
@@ -220,6 +241,12 @@ for (const id of paletteIds) {
   check(`palette=${id}`, attrs['data-palette'], id);
 }
 
+// ── Every font id is accepted verbatim ───────────────────────────────────
+for (const id of fontIds) {
+  const { attrs } = runInlineScript({ storage: { 'font-preset': id } });
+  check(`font=${id}`, attrs['data-font'], id);
+}
+
 if (failures.length > 0) {
   console.error('Theme defaults drifted between public/index.html and src/constants/theme.json:');
   for (const failure of failures) console.error(`  - ${failure}`);
@@ -227,5 +254,5 @@ if (failures.length > 0) {
 }
 
 console.log(
-  `Theme defaults OK (theme: ${DEFAULTS.defaultTheme}, palette: ${DEFAULTS.defaultPalette}).`
+  `Theme defaults OK (theme: ${DEFAULTS.defaultTheme}, palette: ${DEFAULTS.defaultPalette}, font: ${DEFAULTS.defaultFont}).`
 );

@@ -87,7 +87,7 @@
 .afm-badge {
   background-color: var(--palette-primary);
   color: white;
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .entity-type-badge {
@@ -127,7 +127,7 @@
 }
 
 .activity-date {
-  font-family: monospace;
+  font-family: var(--font-mono);
   background: var(--hover-bg);
   padding: var(--spacing-xs) var(--spacing-sm);
   border-radius: var(--radius-sm);

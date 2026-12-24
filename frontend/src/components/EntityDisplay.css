@@ -108,7 +108,7 @@
 }
 
 .entity-afm {
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .entity-recovered-badge {

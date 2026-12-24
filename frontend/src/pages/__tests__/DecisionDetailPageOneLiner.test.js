@@ -9,6 +9,11 @@ import { ViewportProvider } from '../../contexts/ViewportContext';
 import DecisionDetailPage from '../DecisionDetailPage';
 import { PREVIEW_DECISION_DETAIL } from '../../dev/previewData';
 
+jest.mock('../../contexts/AuthContext', () => ({
+  AuthProvider: ({ children }) => children,
+  useAuth: () => ({ isLoaded: true, isSignedIn: true }),
+}));
+
 jest.mock('../../api/client', () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn() },
@@ -97,7 +102,7 @@ describe('DecisionDetailPage one-liner status polling', () => {
       }
       if (url.includes('/ai/model-preference/')) {
         return Promise.resolve({
-          data: { preferred_model: null, skip_ai_confirmation: true },
+          data: { preferred_model: null },
         });
       }
       if (url.includes('/ai/decisions/') && url.includes('/status/')) {

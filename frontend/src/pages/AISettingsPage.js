@@ -44,7 +44,6 @@ const AISettingsPage = () => {
   const [preferredModel, setPreferredModel] = useState(null); // user's model choice (independent of key)
   const [maxTokens, setMaxTokens] = useState(null);           // user's output-token budget (independent of key)
   const [maxTokensDraft, setMaxTokensDraft] = useState('');   // draft value for the token input
-  const [skipAiConfirmation, setSkipAiConfirmation] = useState(false);
   const [systemKeyBudget, setSystemKeyBudget] = useState(null);
   const [systemKeySpent, setSystemKeySpent] = useState(null);
   const [systemKeyRemaining, setSystemKeyRemaining] = useState(null);
@@ -79,7 +78,6 @@ const AISettingsPage = () => {
         setPreferredModel(pref.preferred_model || null);
         setMaxTokens(pref.max_tokens ?? null);
         setMaxTokensDraft(pref.max_tokens ?? '');
-        setSkipAiConfirmation(!!pref.skip_ai_confirmation);
       } catch {
         // non-critical — model preference might not be available yet
       }
@@ -99,6 +97,7 @@ const AISettingsPage = () => {
 
   useEffect(() => {
     Promise.all([loadAll(), loadModels()]).finally(() => setLoading(false));
+    // eslint-disable-next-line no-restricted-syntax
   }, [loadAll, loadModels]);
 
   // ---------- helpers ----------
@@ -146,21 +145,6 @@ const AISettingsPage = () => {
       await updateModelPreference(preferredModel || null, parsed);
       setMaxTokens(parsed);
       setMaxTokensDraft(parsed ?? '');
-      setSuccess(t('aiSettings.saved'));
-    } catch (err) {
-      setError(err.response?.data?.error || t('aiSettings.saveError'));
-    }
-  };
-  const handleToggleSkipAiConfirmation = async () => {
-    clearMessages();
-    const next = !skipAiConfirmation;
-    try {
-      await updateModelPreference(
-        preferredModel || null,
-        maxTokens ?? undefined,
-        next
-      );
-      setSkipAiConfirmation(next);
       setSuccess(t('aiSettings.saved'));
     } catch (err) {
       setError(err.response?.data?.error || t('aiSettings.saveError'));
@@ -374,26 +358,6 @@ const AISettingsPage = () => {
             />
           </div>
           <p className="ai-card-desc">{t('aiSettings.maxTokensDesc')}</p>
-          <div className="ai-model-preference-row ai-confirm-preference-row">
-            <div className="ai-confirm-preference-text">
-              <div className="ai-max-tokens-label">
-                {t('aiSettings.skipAiConfirmation')}
-              </div>
-              <p className="ai-card-desc">
-                {t('aiSettings.skipAiConfirmationDesc')}
-              </p>
-            </div>
-            <label className="ai-toggle">
-              <input
-                type="checkbox"
-                checked={skipAiConfirmation}
-                onChange={handleToggleSkipAiConfirmation}
-                disabled={disabled}
-                aria-label={t('aiSettings.skipAiConfirmation')}
-              />
-              <span className="ai-toggle-slider" />
-            </label>
-          </div>
         </div>
 
         {/* ================================================================ */}

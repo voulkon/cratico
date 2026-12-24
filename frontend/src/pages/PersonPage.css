@@ -176,7 +176,7 @@
 .person-role-dates {
   font-size: var(--font-xs);
   color: var(--muted-text);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .repr-badges {

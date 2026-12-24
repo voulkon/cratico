@@ -129,7 +129,7 @@
 
 .dev-fonts__stack {
   overflow: hidden;
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: var(--font-xs);
   color: var(--muted-text);
   text-overflow: ellipsis;

@@ -5,6 +5,10 @@ import { TranslationProvider } from '../../contexts/TranslationContext';
 import { ViewportProvider } from '../../contexts/ViewportContext';
 import RelationshipDetailPage from '../RelationshipDetailPage';
 
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: () => ({ isLoaded: true, isSignedIn: false }),
+}));
+
 // The page pulls entity/organization from the first decision, so a single
 // mocked response drives the whole render.
 jest.mock('../../api/client', () => ({

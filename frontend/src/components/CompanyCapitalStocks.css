@@ -57,7 +57,7 @@
   font-size: var(--font-xl);
   font-weight: var(--font-bold);
   color: var(--accent-text, var(--palette-primary));
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 .stocks-section {
@@ -98,5 +98,5 @@
 
 .stock-amount,
 .stock-price {
-  font-family: monospace;
+  font-family: var(--font-mono);
 }

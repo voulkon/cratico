@@ -60,7 +60,7 @@
 }
 
 .dev-index__path {
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-xs);
   color: var(--muted-text);
 }

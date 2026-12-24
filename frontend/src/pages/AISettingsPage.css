@@ -287,7 +287,7 @@
 }
 
 .ai-key-masked {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
@@ -463,16 +463,6 @@
 
 .ai-max-tokens-row {
   margin-top: var(--spacing-md);
-}
-
-.ai-confirm-preference-row {
-  margin-top: var(--spacing-md);
-  justify-content: space-between;
-}
-
-.ai-confirm-preference-text {
-  flex: 1;
-  min-width: 0;
 }
 
 .ai-max-tokens-label {

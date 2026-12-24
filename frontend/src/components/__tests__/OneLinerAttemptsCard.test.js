@@ -16,42 +16,33 @@ const renderCard = (props = {}) =>
 
 beforeEach(() => {
   localStorage.setItem('preferred-language', 'en');
-  window.confirm = jest.fn(() => false);
 });
 
-test('asks for confirmation before creating a one-liner', () => {
+test('runs the create action immediately without a confirmation dialog', () => {
   const onRegenerate = jest.fn();
   renderCard({ onRegenerate });
 
   fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
 
-  expect(window.confirm).toHaveBeenCalledWith(
-    'Generate an AI summary for this decision? This uses AI credits.'
-  );
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(onRegenerate).toHaveBeenCalledTimes(1);
+});
+
+test('prompts sign-in instead of running the action when auth is required', () => {
+  const onRegenerate = jest.fn();
+  const handler = jest.fn();
+  window.addEventListener('authRequired', handler);
+  renderCard({ onRegenerate, requiresAuth: true });
+
+  fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
+
+  expect(handler).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
   expect(onRegenerate).not.toHaveBeenCalled();
+  window.removeEventListener('authRequired', handler);
 });
 
-test('runs the action when confirmation is accepted', () => {
-  const onRegenerate = jest.fn();
-  window.confirm = jest.fn(() => true);
-  renderCard({ onRegenerate });
-
-  fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
-
-  expect(onRegenerate).toHaveBeenCalledTimes(1);
-});
-
-test('skips confirmation when the preference is enabled', () => {
-  const onRegenerate = jest.fn();
-  renderCard({ onRegenerate, skipConfirmation: true });
-
-  fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
-
-  expect(window.confirm).not.toHaveBeenCalled();
-  expect(onRegenerate).toHaveBeenCalledTimes(1);
-});
-
-test('asks for confirmation before regenerating', () => {
+test('runs the regenerate action immediately', () => {
   const onRegenerate = jest.fn();
   renderCard({
     onRegenerate,
@@ -60,8 +51,5 @@ test('asks for confirmation before regenerating', () => {
 
   fireEvent.click(screen.getByRole('button', { name: /regenerate one-liner/i }));
 
-  expect(window.confirm).toHaveBeenCalledWith(
-    'Regenerate this AI summary? This uses AI credits.'
-  );
-  expect(onRegenerate).not.toHaveBeenCalled();
+  expect(onRegenerate).toHaveBeenCalledTimes(1);
 });
