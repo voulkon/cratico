@@ -4,7 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
 import apiClient from '../api/client';
-import { getAIModels } from '../api/aiApi';
+import { getAIModels, getModelPreference } from '../api/aiApi';
 import ModelDropdown from './ModelDropdown';
 import CollapsibleCard from './CollapsibleCard';
 import DecisionCounterparts from './DecisionCounterparts';
@@ -38,6 +38,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   // Model selection for requesting a new summary
   const [models, setModels] = useState([]);
   const [selectedModel, setSelectedModel] = useState('');
+  const [skipAiConfirmation, setSkipAiConfirmation] = useState(null);
 
   // Detail/content are fetched only when their collapsible section opens.
   const [detailLoaded, setDetailLoaded] = useState(false);
@@ -145,8 +146,24 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
     || decision.main_recipient !== undefined
     || decision.entities !== undefined;
 
- // Request AI summary with optional model
+  // Request AI summary with optional model
   const handleRequestAISummary = async (model = null) => {
+    let skipConfirmation = skipAiConfirmation;
+    if (skipConfirmation === null) {
+      try {
+        const pref = await getModelPreference();
+        skipConfirmation = !!pref?.skip_ai_confirmation;
+      } catch {
+        skipConfirmation = false;
+      }
+      setSkipAiConfirmation(skipConfirmation);
+    }
+    if (
+      !skipConfirmation &&
+      !window.confirm(t('decisionCard.confirmRequestAISummary'))
+    ) {
+      return;
+    }
     try {
       setAiRequesting(true);
       const payload = {};
@@ -154,8 +171,9 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
       await apiClient.post(`/ai/decisions/${decision.id}/summarize/`, payload);
       // Refresh immediately to pick up the new RUNNING analysis
       fetchAIAnalyses();
-    } catch {
-      // silently fail — polling will pick up any status change
+    } catch (err) {
+      const detail = err?.response?.data?.detail;
+      alert(detail || t('decisionCard.aiSummaryFailed'));
     } finally {
       setAiRequesting(false);
     }

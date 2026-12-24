@@ -3,6 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
+import { getModelPreference } from '../api/aiApi';
 import OneLinerAttemptsCard from '../components/OneLinerAttemptsCard';
 import AnnotatedText from '../components/AnnotatedText';
 import TopBarSlot from '../components/TopBarSlot';
@@ -163,6 +164,19 @@ const DecisionDetailPage = () => {
   } = useTextProcesses(id, fetchDocumentContent);
 
   const [oneLinerRequesting, setOneLinerRequesting] = useState(false);
+  const [skipAiConfirmation, setSkipAiConfirmation] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    getModelPreference()
+      .then((pref) => {
+        if (!cancelled) setSkipAiConfirmation(!!pref?.skip_ai_confirmation);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // AI summary / one-liner polling while anything is RUNNING
   useEffect(() => {
@@ -477,6 +491,7 @@ const DecisionDetailPage = () => {
           defaultOneLinerId={decision.default_one_liner?.id}
           onRegenerate={() => handleRequestOneLiner(true)}
           requesting={oneLinerRequesting}
+          skipConfirmation={skipAiConfirmation}
         />
 
         {hasDocumentActions && (
@@ -942,6 +957,7 @@ const DecisionDetailPage = () => {
         defaultOneLinerId={decision.default_one_liner?.id}
         onRegenerate={() => handleRequestOneLiner(true)}
         requesting={oneLinerRequesting}
+        skipConfirmation={skipAiConfirmation}
       />
 
       {/* Organizational Context — stat cards (Organization / Signers / Units) */}

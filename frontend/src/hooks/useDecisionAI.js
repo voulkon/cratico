@@ -24,7 +24,7 @@ export function useDecisionAI(decision, onRefresh) {
       }
       return response.data;
     } catch (err) {
-      throw err.response?.data?.error || err;
+      throw err.response?.data?.detail || err.response?.data?.error || err;
     }
   }, [id, onRefresh]);
 
@@ -41,7 +41,7 @@ export function useDecisionAI(decision, onRefresh) {
       }
       return response.data;
     } catch (err) {
-      throw err.response?.data?.error || err;
+      throw err.response?.data?.detail || err.response?.data?.error || err;
     }
   }, [id, onRefresh]);
 
@@ -54,7 +54,7 @@ export function useDecisionAI(decision, onRefresh) {
       );
       return response.data;
     } catch (err) {
-      throw err.response?.data?.error || err;
+      throw err.response?.data?.detail || err.response?.data?.error || err;
     }
   }, [id]);
 
@@ -73,7 +73,7 @@ export function useDecisionAI(decision, onRefresh) {
       }
       return response.data;
     } catch (err) {
-      throw err.response?.data?.error || err;
+      throw err.response?.data?.detail || err.response?.data?.error || err;
     }
   }, [id, onRefresh]);
 
