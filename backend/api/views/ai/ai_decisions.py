@@ -15,37 +15,16 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.utils.ai_preflight import preflight_ai_request
 from api.utils.decision_refs import resolve_decision
 from core.models.decision_ai_analysis import AnalysisStatus, DecisionAIAnalysis
 from core.models.decision_one_liner import DecisionOneLiner
 from core.models.decisions import Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
-from core.models.user_ai_model_preference import UserAIModelPreference
-from core.services.ai_guard import AICallGuardError, guard_ai_call
 
 
 def _preflight_ai_request(request, model):
-    """Reject blocked/unconsented/over-budget requests before queueing work."""
-    from django.conf import settings
-
-    resolved_model = (
-        model
-        or UserAIModelPreference.get_preferred_model(request.user)
-        or getattr(settings, "AI_DEFAULT_MODEL", "")
-    )
-    try:
-        guard_ai_call(request.user, model=resolved_model or None)
-    except AICallGuardError as exc:
-        http_status = (
-            status.HTTP_400_BAD_REQUEST
-            if exc.code == "model_not_allowed"
-            else status.HTTP_403_FORBIDDEN
-        )
-        return Response(
-            {"error": exc.code, "detail": str(exc)},
-            status=http_status,
-        )
-    return None
+    return preflight_ai_request(request.user, model)
 
 
 @api_view(["POST"])

@@ -285,6 +285,7 @@ def model_preference(request):
         return Response({
             "preferred_model": pref.preferred_model,
             "max_tokens": pref.max_tokens,
+            "skip_ai_confirmation": pref.skip_ai_confirmation,
         })
 
     # PUT
@@ -315,9 +316,13 @@ def model_preference(request):
                     status=400,
                 )
         update_fields.append("max_tokens")
+    if "skip_ai_confirmation" in request.data:
+        pref.skip_ai_confirmation = bool(request.data.get("skip_ai_confirmation"))
+        update_fields.append("skip_ai_confirmation")
 
     pref.save(update_fields=update_fields)
     return Response({
         "preferred_model": pref.preferred_model,
         "max_tokens": pref.max_tokens,
+        "skip_ai_confirmation": pref.skip_ai_confirmation,
     })

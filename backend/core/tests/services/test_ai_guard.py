@@ -76,11 +76,12 @@ class TestUserConsentAndKeys:
         assert exc.value.code == "ai_disabled"
 
     @override_settings(OPENROUTER_API_KEY="system-key")
-    def test_declined_consent_rejected(self):
+    def test_unaccepted_consent_allows_system_key(self):
         user = _user(consent=False)
-        with pytest.raises(AICallGuardError, match="consented") as exc:
-            guard_ai_call(user, model="qwen/qwen3.7-flash")
-        assert exc.value.code == "consent_required"
+        access = guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert access.api_key == "system-key"
+        assert access.billed_to == "SYSTEM"
+        assert access.is_system_key is True
 
     @override_settings(OPENROUTER_API_KEY="system-key")
     def test_unverified_user_rejected_for_system_key(self):
@@ -126,15 +127,15 @@ class TestUserConsentAndKeys:
         assert access.is_system_key is False
 
     @override_settings(OPENROUTER_API_KEY="system-key")
-    def test_effective_api_key_requires_consent(self):
+    def test_effective_api_key_allows_system_key_without_consent(self):
         user = _user(consent=False)
         row = UserAISettings.objects.create(user=user)
-        assert row.effective_api_key == ""
-
-        user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
-        row.refresh_from_db()
         assert row.effective_api_key == "system-key"
+
+        user.ai_enabled = False
+        user.save(update_fields=["ai_enabled"])
+        row.refresh_from_db()
+        assert row.effective_api_key == ""
 
     def test_unauthenticated_call_rejected(self):
         with pytest.raises(AICallGuardError, match="authenticated") as exc:
@@ -339,7 +340,7 @@ class TestSystemKeyMissing:
 
 class TestAdminBypass:
     @override_settings(AI_USER_DAILY_BUDGET_USD=0.01)
-    def test_admin_bypasses_consent_verification_budgets_and_allowance(self):
+    def test_admin_bypasses_verification_budgets_and_allowance(self):
         user = _user(consent=False, verified=False)
         user.is_staff = True
         user.is_superuser = True

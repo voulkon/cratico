@@ -161,18 +161,14 @@ class UserAISettings(models.Model):
         """
         Return the key that should be used for AI calls.
 
-        Precedence: user key → system fallback key (only when the user is
-        AI-enabled and has explicitly accepted system-key usage).
+        Precedence: user key → system fallback key (when the user is
+        AI-enabled).
         """
         own = self.get_api_key()
         if own and self.is_active:
             return own
         user = self.user if self.user_id else None
-        if (
-            user is not None
-            and getattr(user, "ai_enabled", False)
-            and getattr(user, "ai_system_key_accepted", False)
-        ):
+        if user is not None and getattr(user, "ai_enabled", False):
             return getattr(settings, "OPENROUTER_API_KEY", "") or ""
         return ""
 

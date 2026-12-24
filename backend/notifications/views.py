@@ -98,6 +98,13 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+
         try:
             subscription = serializer.save()
         except (IntegrityError, ValidationError) as e:
@@ -132,6 +139,15 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
             instance, data=request.data, partial=partial
         )
         serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
         serializer.save()
         return Response(serializer.data)
 
@@ -1016,6 +1032,40 @@ class NotificationPreferenceViewSet(viewsets.ModelViewSet):
         return NotificationPreference.objects.filter(
             user=self.request.user
         ).select_related("user")
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_update(serializer)
+        return Response(serializer.data)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

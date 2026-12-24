@@ -2,7 +2,7 @@
 
 All user-triggered and background AI calls must pass through ``guard_ai_call``
 before a provider is constructed.  The guard enforces the kill switch, model
-allowlist, token ceiling, user opt-in/consent, per-user monthly/daily budgets,
+allowlist, token ceiling, user AI enablement, per-user monthly/daily budgets,
 and the global system-key monthly cap.
 """
 
@@ -390,14 +390,6 @@ def guard_ai_call(
         is_system_key = False
     else:
         if not is_admin:
-            if not getattr(user, "ai_system_key_accepted", False):
-                logger.warning(
-                    f"AI call blocked: user {user.pk} has not accepted system key usage"
-                )
-                raise AICallGuardError(
-                    "User has not consented to using the system AI key",
-                    code="consent_required",
-                )
             if not getattr(user, "email_verified", False):
                 logger.warning(
                     f"AI call blocked: user {user.pk} is not email-verified for system key"
