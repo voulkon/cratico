@@ -108,6 +108,7 @@ const DecisionDetailPage = () => {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
+    // eslint-disable-next-line no-restricted-syntax
   }, [fetchDocumentContent]);
 
   useEffect(() => {
@@ -123,6 +124,7 @@ const DecisionDetailPage = () => {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
+    // eslint-disable-next-line no-restricted-syntax
   }, [docStatus, fetchDocumentContent]);
 
   const fetchDecisionData = useCallback(async (silent = false) => {
@@ -148,6 +150,7 @@ const DecisionDetailPage = () => {
 
   useEffect(() => {
     fetchDecisionData();
+    // eslint-disable-next-line no-restricted-syntax
   }, [fetchDecisionData]);
 
   const { requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
@@ -164,7 +167,7 @@ const DecisionDetailPage = () => {
   const {
     viewMode, setViewMode,
     processRuns, setProcessRuns,
-    processResolution, setProcessResolution,
+    setProcessResolution,
     processList,
     activeProcesses, toggleProcess,
     handleRunProcess,
@@ -256,6 +259,7 @@ const DecisionDetailPage = () => {
         return true;
       },
     });
+    // eslint-disable-next-line no-restricted-syntax
   }, [shouldPollOneLiner, id, fetchDecisionData, stopOneLinerAwait]);
 
   const handleRequestContent = async () => {

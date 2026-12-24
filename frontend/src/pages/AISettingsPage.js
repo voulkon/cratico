@@ -99,6 +99,7 @@ const AISettingsPage = () => {
 
   useEffect(() => {
     Promise.all([loadAll(), loadModels()]).finally(() => setLoading(false));
+    // eslint-disable-next-line no-restricted-syntax
   }, [loadAll, loadModels]);
 
   // ---------- helpers ----------

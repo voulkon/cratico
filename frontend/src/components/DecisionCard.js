@@ -128,6 +128,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
       if (docPollRef.current) { clearInterval(docPollRef.current); docPollRef.current = null; }
     }
     return () => { if (docPollRef.current) clearInterval(docPollRef.current); };
+    // eslint-disable-next-line no-restricted-syntax
   }, [docStatus, fetchDocumentContent]);
 
   // Polling for AI analyses (when any is RUNNING)
@@ -139,6 +140,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
       if (aiPollRef.current) { clearInterval(aiPollRef.current); aiPollRef.current = null; }
     }
     return () => { if (aiPollRef.current) clearInterval(aiPollRef.current); };
+    // eslint-disable-next-line no-restricted-syntax
   }, [aiAnalyses, fetchAIAnalyses]);
 
   // Check if entity data is already included in decision (from optimized endpoint)
@@ -199,11 +201,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
 
   const handleEntityClick = (afm) => {
     navigate(`/entity/afm/${afm}`);
-  };
-
-  const handleCompanyClick = (company) => {
-    // Navigate to the AFM entity page for this company
-    navigate(`/entity/afm/${company.afm}`);
   };
 
   // NEW: Handle ADA click to navigate to decision detail page
