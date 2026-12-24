@@ -1,4 +1,4 @@
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.auth.admin import UserAdmin
 
 
@@ -26,7 +26,7 @@ class CustomUserAdmin(UserAdmin):
                 "fields": (
                     "subscription",
                     "subscription_expires",
-                    "api_key",
+                    "masked_api_key",
                     "usage_this_month",
                 )
             },
@@ -45,7 +45,19 @@ class CustomUserAdmin(UserAdmin):
         ),
         ("Important dates", {"fields": ("last_login", "date_joined")}),
     )
-    readonly_fields = ("usage_this_month",)
+    readonly_fields = ("usage_this_month", "masked_api_key")
+    actions = ["rotate_api_keys"]
+
+    @admin.action(description="Rotate API key (new key shown once)")
+    def rotate_api_keys(self, request, queryset):
+        for user in queryset:
+            raw_key = user.rotate_api_key()
+            self.message_user(
+                request,
+                f"New API key for {user.username}: {raw_key} "
+                "(copy it now; it cannot be shown again)",
+                level=messages.WARNING,
+            )
 
 
 class SubscriptionAdmin(admin.ModelAdmin):

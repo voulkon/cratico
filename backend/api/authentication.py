@@ -17,6 +17,7 @@ from api.utils.auth_methods import (
 from api.utils.email_verification import user_requires_email_verification
 from diavgeia_project.security_tracing import get_client_ip, security_tracer
 from users.models import CustomUser
+from users.tokens import hash_api_key
 
 
 def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
@@ -357,15 +358,57 @@ class ClerkAuthentication(authentication.BaseAuthentication):
 
 
 class ApiKeyAuthentication(authentication.BaseAuthentication):
+    """Authenticate with an API key supplied in a request header.
+
+    Accepted headers: ``X-API-Key: <key>`` and
+    ``Authorization: Api-Key <key>`` (also ``Bearer <key>``). Keys in the
+    query string are ignored so they cannot leak into logs or browser history.
+    """
+
+    AUTHORIZATION_SCHEMES = frozenset({"api-key", "api_key", "apikey", "bearer"})
+
+    @classmethod
+    def _extract_api_key(cls, request):
+        header_key = (request.META.get("HTTP_X_API_KEY") or "").strip()
+        if header_key:
+            return header_key
+
+        auth_header = (request.META.get("HTTP_AUTHORIZATION") or "").strip()
+        if not auth_header:
+            return None
+        parts = auth_header.split(None, 1)
+        if len(parts) != 2:
+            return None
+        scheme, credential = parts[0].lower(), parts[1].strip()
+        if scheme in cls.AUTHORIZATION_SCHEMES and credential:
+            return credential
+        return None
+
     def authenticate(self, request):
-        api_key = request.META.get("HTTP_X_API_KEY") or request.query_params.get(
-            "api_key"
-        )
+        api_key = self._extract_api_key(request)
         if not api_key:
+            if "api_key" in request.GET:
+                security_tracer.log_security_event(
+                    "authentication.api_key.query_param_rejected",
+                    {"path": getattr(request, "path", "")},
+                    ip=get_client_ip(request),
+                    severity="WARNING",
+                )
             return None
 
+        key_fingerprint = hash_api_key(api_key)[:12]
         try:
-            user = CustomUser.objects.get(api_key=api_key)
+            user = CustomUser.objects.get(api_key_hash=hash_api_key(api_key))
+
+            if not user.is_active:
+                security_tracer.log_security_event(
+                    "authentication.api_key.inactive",
+                    {"api_key_fingerprint": key_fingerprint},
+                    user=user,
+                    ip=get_client_ip(request),
+                    severity="WARNING",
+                )
+                raise exceptions.AuthenticationFailed("User inactive or deleted.")
 
             if user_requires_email_verification(user):
                 raise exceptions.AuthenticationFailed("Email not verified.")
@@ -374,7 +417,7 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
             if not user.has_active_subscription:
                 security_tracer.log_security_event(
                     "authentication.api_key.expired_subscription",
-                    {"api_key_preview": api_key[:5] + "..."},
+                    {"api_key_fingerprint": key_fingerprint},
                     user=user,
                     ip=get_client_ip(request),
                     severity="WARNING",
@@ -384,7 +427,7 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
             # Log successful API key authentication
             security_tracer.log_security_event(
                 "authentication.api_key.success",
-                {},
+                {"api_key_prefix": user.api_key_prefix},
                 user=user,
                 ip=get_client_ip(request),
             )
@@ -393,7 +436,7 @@ class ApiKeyAuthentication(authentication.BaseAuthentication):
         except CustomUser.DoesNotExist:
             security_tracer.log_security_event(
                 "authentication.api_key.invalid",
-                {"api_key_preview": api_key[:5] + "..."},
+                {"api_key_fingerprint": key_fingerprint},
                 ip=get_client_ip(request),
                 severity="WARNING",
             )

@@ -2,10 +2,13 @@ from django.contrib.auth.models import AbstractUser
 from django.db import models
 from django.utils import timezone
 
+from users.tokens import api_key_prefix, generate_api_key, hash_api_key
+
 
 def _generate_public_slug():
     """Generate a short unique slug for public sharing."""
     import uuid
+
     return uuid.uuid4().hex[:12]
 
 
@@ -30,7 +33,19 @@ class CustomUser(AbstractUser):
         Subscription, null=True, blank=True, on_delete=models.SET_NULL
     )
     subscription_expires = models.DateTimeField(null=True, blank=True)
-    api_key = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    api_key_hash = models.CharField(
+        max_length=64,
+        unique=True,
+        null=True,
+        blank=True,
+        help_text="SHA-256 hash of the API key (the raw key is never stored).",
+    )
+    api_key_prefix = models.CharField(
+        max_length=16,
+        blank=True,
+        default="",
+        help_text="Non-secret display prefix of the API key.",
+    )
     usage_this_month = models.IntegerField(default=0)
 
     # Admin-set override: if set, this replaces the subscription-based daily limit.
@@ -92,6 +107,30 @@ class CustomUser(AbstractUser):
         default=False,
         help_text="User has acknowledged using the platform system key for AI.",
     )
+
+    @property
+    def masked_api_key(self):
+        if not self.api_key_hash or not self.api_key_prefix:
+            return ""
+        return f"{self.api_key_prefix}..."
+
+    def set_api_key(self, raw_key: str) -> None:
+        self.api_key_hash = hash_api_key(raw_key)
+        self.api_key_prefix = api_key_prefix(raw_key)
+
+    def rotate_api_key(self, save: bool = True) -> str:
+        """Generate and store a new API key, returning the raw key once."""
+        raw_key = generate_api_key()
+        self.set_api_key(raw_key)
+        if save:
+            self.save(update_fields=["api_key_hash", "api_key_prefix"])
+        return raw_key
+
+    def clear_api_key(self, save: bool = True) -> None:
+        self.api_key_hash = None
+        self.api_key_prefix = ""
+        if save:
+            self.save(update_fields=["api_key_hash", "api_key_prefix"])
 
     @property
     def has_active_subscription(self):
