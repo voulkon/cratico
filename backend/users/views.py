@@ -1,11 +1,48 @@
 from api.permissions import AuthenticatedOrDebug
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from users.models import Bookmark, BookmarkFolder, SearchHistory, _generate_public_slug
+
+
+def _parse_bool(value, field_name):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ("true", "false"):
+            return lowered == "true"
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise ValidationError({field_name: "Must be a boolean."})
+
+
+def _get_owned_folder(user, folder_id):
+    if folder_id in (None, "", "null"):
+        return None
+    try:
+        return BookmarkFolder.objects.get(pk=folder_id, user=user)
+    except (BookmarkFolder.DoesNotExist, ValueError, TypeError):
+        raise Http404
+
+
+def _check_parent_not_cycle(folder, parent):
+    if parent is None:
+        return
+    current = parent
+    seen = set()
+    while current is not None and current.pk not in seen:
+        if current.pk == folder.pk:
+            raise ValidationError(
+                {"parent_id": "A folder cannot be parented under itself or its descendants."}
+            )
+        seen.add(current.pk)
+        current = current.parent
 
 
 class UserDataViewSet(viewsets.ViewSet):
@@ -41,13 +78,14 @@ class UserDataViewSet(viewsets.ViewSet):
 
         elif request.method == "POST":
             data = request.data
+            parent = _get_owned_folder(request.user, data.get("parent_id"))
             folder = BookmarkFolder.objects.create(
                 user=request.user,
                 name=data["name"],
                 description=data.get("description", ""),
                 color=data.get("color", "#3b82f6"),
                 icon=data.get("icon", ""),
-                parent_id=data.get("parent_id"),
+                parent=parent,
             )
             return Response(
                 {
@@ -79,10 +117,12 @@ class UserDataViewSet(viewsets.ViewSet):
             if "icon" in data:
                 folder.icon = data["icon"]
             if "parent_id" in data:
-                folder.parent_id = data["parent_id"]
+                parent = _get_owned_folder(request.user, data["parent_id"])
+                _check_parent_not_cycle(folder, parent)
+                folder.parent = parent
             if "is_public" in data:
                 was_public = folder.is_public
-                folder.is_public = data["is_public"]
+                folder.is_public = _parse_bool(data["is_public"], "is_public")
                 if folder.is_public and not was_public:
                     folder.public_created_at = timezone.now()
                     if not folder.public_slug:
@@ -153,15 +193,21 @@ class UserDataViewSet(viewsets.ViewSet):
                 )
 
             data = request.data
+            folder = _get_owned_folder(request.user, data.get("folder_id"))
+            is_favorite = (
+                _parse_bool(data["is_favorite"], "is_favorite")
+                if "is_favorite" in data
+                else False
+            )
             bookmark = Bookmark.objects.create(
                 user=request.user,
                 title=data["title"],
                 url=data["url"],
                 notes=data.get("notes", ""),
-                folder_id=data.get("folder_id"),
+                folder=folder,
                 view_type=data.get("view_type", ""),
                 preview_data=data.get("preview_data"),
-                is_favorite=data.get("is_favorite", False),
+                is_favorite=is_favorite,
             )
 
             return Response(
@@ -208,16 +254,16 @@ class UserDataViewSet(viewsets.ViewSet):
             if "notes" in data:
                 bookmark.notes = data["notes"]
             if "folder_id" in data:
-                bookmark.folder_id = data["folder_id"]
+                bookmark.folder = _get_owned_folder(request.user, data["folder_id"])
             if "view_type" in data:
                 bookmark.view_type = data["view_type"]
             if "preview_data" in data:
                 bookmark.preview_data = data["preview_data"]
             if "is_favorite" in data:
-                bookmark.is_favorite = data["is_favorite"]
+                bookmark.is_favorite = _parse_bool(data["is_favorite"], "is_favorite")
             if "is_public" in data:
                 was_public = bookmark.is_public
-                bookmark.is_public = data["is_public"]
+                bookmark.is_public = _parse_bool(data["is_public"], "is_public")
                 if bookmark.is_public and not was_public:
                     bookmark.public_created_at = timezone.now()
                     if not bookmark.public_slug:
@@ -237,13 +283,15 @@ class UserDataViewSet(viewsets.ViewSet):
     def bulk_move_bookmarks(self, request):
         """Move multiple bookmarks to a folder"""
         bookmark_ids = request.data.get("bookmark_ids", [])
-        folder_id = request.data.get("folder_id")
+        if not isinstance(bookmark_ids, list):
+            raise ValidationError({"bookmark_ids": "Must be a list of bookmark ids."})
 
-        Bookmark.objects.filter(id__in=bookmark_ids, user=request.user).update(
-            folder_id=folder_id
+        folder = _get_owned_folder(request.user, request.data.get("folder_id"))
+        moved = Bookmark.objects.filter(id__in=bookmark_ids, user=request.user).update(
+            folder=folder
         )
 
-        return Response({"moved": len(bookmark_ids)})
+        return Response({"moved": moved})
 
     # ============ SEARCH HISTORY ============
 

@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import viewsets
 from rest_framework.decorators import action
+from api.utils.request_bounds import parse_page_size
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -111,7 +112,7 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
         )
 
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
         page_ids = [nbd.decision_id for nbd in page] if page is not None else []
         context = build_decision_card_context(page_ids)

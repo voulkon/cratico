@@ -50,6 +50,18 @@ IMPORT_JOB_QUEUE_SETTINGS = (
 
 # Default expiration times (in seconds)
 STATS_EXPIRE = 60 * 60 * 24 * 30  # 30 days
+
+# Bounds for Redis analytics structures (prevent unauthenticated growth)
+STATS_MAX_UNIQUE_IPS = 10_000
+STATS_MAX_IPS_PER_ENDPOINT = 5_000
+STATS_MAX_ENDPOINTS_PER_IP = 200
+STATS_MAX_USER_AGENTS = 200
+STATS_USER_AGENT_MAX_LENGTH = 256
+STATS_HOURLY_RETENTION_HOURS = 24 * 30  # 30 days of hourly buckets
+STATS_DAILY_RETENTION_DAYS = 30
+STATS_QUERY_LOGS_MAX_ENTRIES = 1_000
+STATS_QUERY_LOG_MAX_PARAMS = 50
+STATS_QUERY_LOG_MAX_VALUE_LENGTH = 256
 RATELIMIT_EXPIRE = 60 * 60 * 24  # 24 hours
 IMPORT_CHUNKS_EXPIRE = (
     60 * 60 * 24 * 3
@@ -91,7 +103,10 @@ SEARCH_HISTORY_NS = "search_history"
 SEARCH_HISTORY_USER_PREFIX = (
     f"{SEARCH_HISTORY_NS}:user:"  # search_history:user:<user_id>
 )
-SEARCH_HISTORY_IP_PREFIX = f"{SEARCH_HISTORY_NS}:ip:"  # search_history:ip:<ip_address>
+SEARCH_HISTORY_ANON_PREFIX = (
+    f"{SEARCH_HISTORY_NS}:anon:"  # search_history:anon:<sha256(anon_id)>
+)
+SEARCH_HISTORY_IP_PREFIX = f"{SEARCH_HISTORY_NS}:ip:"  # legacy, read-only cleanup
 SEARCH_HISTORY_EXPIRE = 60 * 60 * 24 * 90  # 90 days (recent searches)
 
 PREREQUISITE_CHECK_CACHE_PREFIX = "prerequisite:postgres_fts"
@@ -142,6 +157,16 @@ FEATURE_FLAG_PREFIX = "feature_flag"
 TOKEN_AUTH_NS = "auth"
 TOKEN_AUTH_TOKEN_PREFIX = f"{TOKEN_AUTH_NS}:token:"  # auth:token:<sha256>
 TOKEN_AUTH_CACHE_TTL = 60  # seconds; short so is_active/deletions stay bounded
+
+# Legal documents API (cached defaults/responses)
+LEGAL_DOCS_CACHE_NS = "legal_docs"
+LEGAL_DOCS_CACHE_TTL = 60 * 5
+
+
+def get_legal_docs_cache_key(language: str, doc_type: str = "") -> str:
+    """Redis key for a cached legal-documents response."""
+    return f"{LEGAL_DOCS_CACHE_NS}:{language}:{doc_type or 'list'}"
+
 
 # Browse API (alphabetical entity browsing)
 BROWSE_NS = "browse"
@@ -269,8 +294,14 @@ def get_user_search_history_key(user_id: int) -> str:
     return f"{SEARCH_HISTORY_USER_PREFIX}{user_id}"
 
 
+def get_anon_search_history_key(anon_id: str) -> str:
+    """Generate Redis key for a signed anonymous search-history session."""
+    digest = hashlib.sha256(anon_id.encode("utf-8")).hexdigest()
+    return f"{SEARCH_HISTORY_ANON_PREFIX}{digest}"
+
+
 def get_ip_search_history_key(ip_address: str) -> str:
-    """Generate Redis key for storing IP's search history"""
+    """Legacy key helper retained for cleanup of old IP-scoped buckets."""
     return f"{SEARCH_HISTORY_IP_PREFIX}{ip_address}"
 
 

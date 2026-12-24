@@ -22,6 +22,11 @@ from decimal import Decimal
 from core.ai_services.factory import get_provider
 from core.ai_services.summary_prompts import BATCH_ONE_LINER_PROMPT_KIND
 from core.models.pipeline import PipelineStepRun, RunStatus
+from core.services.ai_guard import (
+    MAX_TOKENS_CEILING,
+    clamp_max_tokens,
+    guard_ai_call,
+)
 from core.services.cost_ledger_service import CostLedgerService
 from core.services.pipeline_engine import PipelineContext
 from django.utils import timezone
@@ -37,11 +42,9 @@ SHAREABLE_ONE_LINER_KINDS = {"batch_one_liner"}
 # them is a code change, not a data migration.
 DEFAULT_MAX_TOKENS = 3000
 
-# Hard ceiling applied to *user-supplied* budgets (per-run override or the
-# per-user preference).  Reasoning models bill "thinking" tokens at completion
-# rates, so a typo like 500000 would be expensive.  Operator-set step config is
-# trusted and left unclamped.
-MAX_USER_MAX_TOKENS = 16000
+# Hard ceiling applied to token budgets.  Reasoning models bill "thinking"
+# tokens at completion rates, so a typo like 500000 would be expensive.
+MAX_USER_MAX_TOKENS = MAX_TOKENS_CEILING
 
 # Jinja2 sandboxed environment for prompt rendering
 try:
@@ -69,10 +72,23 @@ class AICallStep:
         max_tokens = self._resolve_max_tokens(context, config)
         map_over_items = config.get("map_over_items", True)
 
-        # Resolve API key from user's AI settings
-        api_key = self._resolve_api_key(context.user)
+        provider = None
+        access = None
 
-        provider = get_provider(provider_name, model_name, api_key=api_key)
+        def _provider_for_call():
+            nonlocal provider, access
+            if provider is None:
+                access = guard_ai_call(
+                    context.user,
+                    provider=provider_name,
+                    model=model_name,
+                    max_tokens=max_tokens,
+                    trigger=getattr(run, "trigger", None),
+                )
+                provider = get_provider(
+                    provider_name, model_name, api_key=access.api_key
+                )
+            return provider, access.max_tokens
 
         total_input = 0
         total_output = 0
@@ -148,11 +164,12 @@ class AICallStep:
                 if cacheable:
                     ol_stats["misses"] += 1
 
-                result = provider.invoke(
+                call_provider, call_max_tokens = _provider_for_call()
+                result = call_provider.invoke(
                     text=rendered_prompt,
                     prompt=system_prompt,
                     temperature=temperature,
-                    max_tokens=max_tokens,
+                    max_tokens=call_max_tokens,
                 )
                 self._log_interaction(result, context, run, step_run, item_id=item_id)
 
@@ -181,11 +198,12 @@ class AICallStep:
             )
             rendered_prompt = self._render_prompt(prompt_template, text, context, step)
             rendered_prompts.append(rendered_prompt)
-            result = provider.invoke(
+            call_provider, call_max_tokens = _provider_for_call()
+            result = call_provider.invoke(
                 text=rendered_prompt,
                 prompt=system_prompt,
                 temperature=temperature,
-                max_tokens=max_tokens,
+                max_tokens=call_max_tokens,
             )
             self._log_interaction(result, context, run, step_run)
 
@@ -216,6 +234,36 @@ class AICallStep:
     # ------------------------------------------------------------------
     # One-liner cache helpers (map mode + ``cache_one_liners`` flag only)
     # ------------------------------------------------------------------
+    @classmethod
+    def resolve_one_liner_config(cls, user, step_config):
+        """Resolve the ``OneLinerConfig`` row for a one-liner AI_CALL step
+        without running a pipeline.
+
+        Mirrors the model/max-tokens resolution in ``execute()`` so callers
+        such as the explicit one-liner endpoint can pre-create the lineage's
+        PENDING attempt row that the worker later claims.
+        """
+        from core.models.one_liner_config import OneLinerConfig
+
+        config = step_config or {}
+        helper = cls()
+        context = PipelineContext(decisions=[], user=user)
+        provider_name = config.get("provider", "OPENROUTER")
+        model_name = helper._resolve_model(context, config.get("model", ""))
+        prompt_template = config.get("prompt_template", "Summarize: {{ text }}")
+        system_prompt = config.get("system_prompt", "")
+        temperature = config.get("temperature", 0.3)
+        max_tokens = helper._resolve_max_tokens(context, config)
+        return OneLinerConfig.get_or_create_for(
+            prompt_kind=config.get("prompt_kind") or BATCH_ONE_LINER_PROMPT_KIND,
+            system_prompt=system_prompt,
+            prompt_template=prompt_template,
+            provider=provider_name,
+            model=model_name,
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+
     def _one_liner_config(
         self, config, prompt_template, system_prompt,
         provider_name, model_name, temperature, max_tokens,
@@ -406,15 +454,15 @@ class AICallStep:
         # 0. Explicit per-run override
         override = context.metadata.get("max_tokens_override")
         if override:
-            return min(int(override), MAX_USER_MAX_TOKENS)
+            return clamp_max_tokens(override)
 
         # 1. Per-user preference (if set)
         user_tokens = self._resolve_user_max_tokens(context.user)
         if user_tokens:
-            return min(int(user_tokens), MAX_USER_MAX_TOKENS)
+            return clamp_max_tokens(user_tokens)
 
         # 2. Per-step persisted override, else code default
-        return config.get("max_tokens") or DEFAULT_MAX_TOKENS
+        return clamp_max_tokens(config.get("max_tokens") or DEFAULT_MAX_TOKENS)
 
     def _resolve_user_max_tokens(self, user) -> int | None:
         """Return the user's preferred ``max_tokens``, or ``None`` if unset."""

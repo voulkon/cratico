@@ -613,7 +613,7 @@ const SuperSearch = ({
 
     // Track the selection (fire and forget - don't wait for response)
     if (query && item.type && item.id) {
-      trackSearchSelection(query, item.type, item.id, itemName, itemUrl).catch(err => {
+      trackSearchSelection(query, item.type, String(item.id), itemName, itemUrl).catch(err => {
         // Silently fail - tracking shouldn't break UX
         console.debug('Selection tracking failed:', err);
       });

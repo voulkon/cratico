@@ -45,9 +45,13 @@ class StealthModeMiddleware:
         # APIClient.force_authenticate() in tests). The _force_auth_user flag
         # means the test client has explicitly declared this request as
         # authenticated — we should trust it and skip all stealth checks.
-        force_auth_user = getattr(request, '_force_auth_user', None)
+        force_auth_user = getattr(request, "_force_auth_user", None)
 
-        if stealth_mode and request.path.startswith("/api/") and force_auth_user is None:
+        if (
+            stealth_mode
+            and request.path.startswith("/api/")
+            and force_auth_user is None
+        ):
             # Get all exempt prefixes (defaults + feature flag configured)
             # This automatically includes: health, admin, docs, auth, and any additional configured
             exempt_prefixes = get_all_exempt_prefixes()
@@ -73,7 +77,6 @@ class StealthModeMiddleware:
 
                 # Attach authenticated user to request for downstream use
                 request.user = user
-                request._dont_enforce_csrf_checks = True
 
                 # If allowlist is enabled, check if user is allowed
                 # Note: Superusers and staff are always allowed regardless of allowlist

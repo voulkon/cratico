@@ -318,8 +318,10 @@ class TestRegistrationEmailService:
         assert result is True
         sent = mail.outbox[0]
         assert "Verify your" in sent.subject
-        assert TEST_USERNAME in _get_html_alternative(sent)
-        assert "abc123-token" in _get_html_alternative(sent)
+        html = _get_html_alternative(sent)
+        assert TEST_USERNAME in html
+        assert "/verify-email#token=abc123-token" in html
+        assert "/verify-email?token=" not in html
 
     def test_send_welcome_email(self):
         from core.email_service import RegistrationEmailService
@@ -356,7 +358,8 @@ class TestPasswordResetEmailService:
         sent = mail.outbox[0]
         assert "Reset your" in sent.subject
         html = _get_html_alternative(sent)
-        assert "reset-token-456" in html
+        assert "/reset-password#token=reset-token-456" in html
+        assert "/reset-password?token=" not in html
 
     def test_send_password_changed_notification(self):
         from core.email_service import PasswordResetEmailService

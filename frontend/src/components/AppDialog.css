@@ -1,0 +1,80 @@
+.app-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay-backdrop);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: var(--z-modal);
+  padding: var(--spacing-xl);
+}
+
+.app-dialog {
+  background: var(--card-bg);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--card-shadow);
+  max-width: 420px;
+  width: 100%;
+  padding: var(--spacing-xxl);
+}
+
+.app-dialog-title {
+  margin: 0 0 var(--spacing-md);
+  font-size: var(--font-lg, 1.125rem);
+  font-weight: 600;
+  text-align: center;
+}
+
+.app-dialog-body {
+  color: var(--text-color);
+  text-align: center;
+}
+
+.app-dialog-message {
+  margin: 0;
+  color: var(--muted-text);
+  line-height: 1.5;
+}
+
+.app-dialog-actions {
+  display: flex;
+  gap: var(--spacing-md);
+  justify-content: center;
+  margin-top: var(--spacing-xl);
+}
+
+.app-dialog-btn {
+  padding: var(--spacing-sm) var(--spacing-xl);
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--font-md, 0.95rem);
+  font-weight: 500;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.app-dialog-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.app-dialog-btn-primary {
+  background: var(--palette-primary);
+  color: var(--palette-primary-contrast);
+}
+
+.app-dialog-btn-primary:hover:not(:disabled) {
+  background: var(--palette-secondary);
+}
+
+.app-dialog-btn-outline {
+  background: transparent;
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+
+.app-dialog-btn-outline:hover:not(:disabled) {
+  background: var(--hover-bg);
+}

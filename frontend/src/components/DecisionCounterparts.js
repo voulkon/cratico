@@ -11,28 +11,35 @@ const DecisionCounterparts = ({
   mainRecipient,
   onEntityClick,
   formatAmount,
+  totalAmount = null,
+  hideAmounts = false,
 }) => {
   const { t } = useTranslation();
   const [showAll, setShowAll] = useState(false);
 
   const counterpartEntities = entities || [];
   const hasCounterpartList = counterpartEntities.length > 0;
+  const summaryName = viewedCounterpart?.entity?.name;
 
-  if (!hasCounterpartList && counterpartAmount == null) {
-    if (!mainRecipient) return null;
-
-    return (
-      <div className="recipient-display">
-        <span className="recipient-arrow">→</span>
-        <button
-          className="recipient-name"
-          onClick={() => onEntityClick(mainRecipient.entity.afm)}
-          title={t('decisionCard.viewEntityDetails')}
-        >
-          {mainRecipient.entity.name}
-        </button>
-      </div>
-    );
+  if (
+    !hasCounterpartList &&
+    (counterpartAmount == null || (hideAmounts && !summaryName))
+  ) {
+    if (mainRecipient) {
+      return (
+        <div className="recipient-display">
+          <span className="recipient-arrow">→</span>
+          <button
+            className="recipient-name"
+            onClick={() => onEntityClick(mainRecipient.entity.afm)}
+            title={t('decisionCard.viewEntityDetails')}
+          >
+            {mainRecipient.entity.name}
+          </button>
+        </div>
+      );
+    }
+    if (!summaryName) return null;
   }
 
   const visibleCounterparts = showAll
@@ -43,10 +50,22 @@ const DecisionCounterparts = ({
     <div className="counterpart-amount-display">
       {hasCounterpartList ? (
         <>
+          {totalAmount != null && formatAmount(totalAmount) && (
+            <div className="counterpart-total-row">
+              <span
+                className="counterpart-total-amount"
+                aria-label={`${t('decisionCard.decisionTotal')}: ${formatAmount(totalAmount)}`}
+              >
+                {formatAmount(totalAmount)}
+              </span>
+            </div>
+          )}
           {visibleCounterparts.map((ent, idx) => (
             <button
               key={`${ent.entity.afm}-${idx}`}
-              className="counterpart-entity-item"
+              className={`counterpart-entity-item${
+                counterpartEntities.length === 1 ? ' counterpart-entity-item--single' : ''
+              }`}
               onClick={() => onEntityClick(ent.entity.afm)}
               title={t('decisionCard.viewEntityDetails')}
             >
@@ -56,7 +75,7 @@ const DecisionCounterparts = ({
                   <span className="counterpart-occurrences"> ×{ent.occurrences}</span>
                 )}
               </span>
-              {ent.total_amount > 0 && (
+              {!hideAmounts && ent.total_amount > 0 && (
                 <span className="counterpart-entity-amount">
                   {formatAmount(ent.total_amount)}
                 </span>
@@ -76,8 +95,8 @@ const DecisionCounterparts = ({
         </>
       ) : (
         <div className="counterpart-summary">
-          {formatAmount(counterpartAmount)}
-          {viewedCounterpart?.entity?.name && (
+          {!hideAmounts && formatAmount(counterpartAmount)}
+          {summaryName && (
             <>
               <span className="recipient-arrow">→</span>
               <button
@@ -85,7 +104,7 @@ const DecisionCounterparts = ({
                 onClick={() => onEntityClick(viewedCounterpart.entity.afm)}
                 title={t('decisionCard.viewEntityDetails')}
               >
-                {viewedCounterpart.entity.name}
+                {summaryName}
               </button>
             </>
           )}

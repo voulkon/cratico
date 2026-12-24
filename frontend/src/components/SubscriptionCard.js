@@ -217,7 +217,9 @@ export default function SubscriptionCard({
             onSubscriptionUpdated?.(subscription.id, patch);
         } catch (error) {
             console.error('Failed to toggle AI summary:', error);
-            alert(t('notifications.failedToUpdateSubscription'));
+            const detail =
+                error?.response?.data?.detail || error?.response?.data?.error;
+            alert(detail || t('notifications.failedToUpdateSubscription'));
         } finally {
             setIsActionLoading(false);
         }

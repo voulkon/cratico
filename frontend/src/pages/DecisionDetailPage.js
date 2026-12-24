@@ -13,9 +13,15 @@ import '../components/StatCard.css';
 import '../components/StatisticsGrid.css';
 import EntityDisplay from '../components/EntityDisplay';
 import { formatAmount, formatDate } from '../utils/dateUtils';
-import { getHeroAmount, showInvalidAmountHero } from '../utils/decisionUtils';
+import {
+  getHeroAmount,
+  groupCounterpartRelationships,
+  showInvalidAmountHero,
+} from '../utils/decisionUtils';
 import { useDecisionAI } from '../hooks/useDecisionAI';
+import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
 import { useTextProcesses } from '../hooks/useTextProcesses';
+import { useAuth } from '../contexts/AuthContext';
 import CollapsibleCard from '../components/CollapsibleCard';
 import {
   CalendarIcon,
@@ -60,7 +66,6 @@ const DecisionDetailPage = () => {
   const [docLoading, setDocLoading] = useState(false);       // fetching content
   const [docRequesting, setDocRequesting] = useState(false); // requesting extraction
   const pollRef = useRef(null);
-  const aiPollRef = useRef(null);
 
   const fetchDocumentContent = useCallback(async () => {
     try {
@@ -103,6 +108,7 @@ const DecisionDetailPage = () => {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
+    // eslint-disable-next-line no-restricted-syntax
   }, [fetchDocumentContent]);
 
   useEffect(() => {
@@ -118,6 +124,7 @@ const DecisionDetailPage = () => {
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
+    // eslint-disable-next-line no-restricted-syntax
   }, [docStatus, fetchDocumentContent]);
 
   const fetchDecisionData = useCallback(async (silent = false) => {
@@ -143,44 +150,34 @@ const DecisionDetailPage = () => {
 
   useEffect(() => {
     fetchDecisionData();
+    // eslint-disable-next-line no-restricted-syntax
   }, [fetchDecisionData]);
 
-  const { aiAnalyses, requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
+  const { requestExtraction, requestAmountVerification } = useDecisionAI(decision, fetchDecisionData);
 
   // One-liner attempts history (all attempts, newest first)
   const oneLinerAttempts = useMemo(
     () => decision?.one_liners || [],
     [decision]
   );
+  const refreshOneLiner = useCallback(() => fetchDecisionData(true), [fetchDecisionData]);
+  const { isLoaded, isSignedIn } = useAuth();
+  const { requesting: oneLinerRequesting, requestOneLiner } = useDecisionOneLiner({
+    decisionRef: id,
+    requestRef: decision?.id ?? id,
+    attempts: oneLinerAttempts,
+    refresh: refreshOneLiner,
+    errorMessage: t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε'),
+  });
 
   const {
     viewMode, setViewMode,
     processRuns, setProcessRuns,
-    processResolution, setProcessResolution,
+    setProcessResolution,
     processList,
     activeProcesses, toggleProcess,
     handleRunProcess,
   } = useTextProcesses(id, fetchDocumentContent);
-
-  const [oneLinerRequesting, setOneLinerRequesting] = useState(false);
-
-  // AI summary / one-liner polling while anything is RUNNING
-  useEffect(() => {
-    const hasRunning = aiAnalyses.some(a => a.status === 'RUNNING')
-      || oneLinerAttempts.some(a => a.status === 'RUNNING' || a.status === 'PENDING');
-    if (hasRunning) {
-      if (aiPollRef.current) clearInterval(aiPollRef.current);
-      aiPollRef.current = setInterval(fetchDecisionData, 4000);
-    } else {
-      if (aiPollRef.current) {
-        clearInterval(aiPollRef.current);
-        aiPollRef.current = null;
-      }
-    }
-    return () => {
-      if (aiPollRef.current) clearInterval(aiPollRef.current);
-    };
-  }, [aiAnalyses, oneLinerAttempts, fetchDecisionData]);
 
   const handleRequestContent = async () => {
     try {
@@ -189,22 +186,13 @@ const DecisionDetailPage = () => {
       // Immediately poll — the backend just queued the task
       setDocStatus('PENDING');
     } catch (err) {
-      alert(typeof err === 'string' ? err : t('decisionDetail.extractionFailed'));
+      window.dispatchEvent(new CustomEvent('appAlert', {
+        detail: {
+          message: typeof err === 'string' ? err : t('decisionDetail.extractionFailed')
+        }
+      }));
     } finally {
       setDocRequesting(false);
-    }
-  };
-
-  const handleRequestOneLiner = async (force = false) => {
-    try {
-      setOneLinerRequesting(true);
-      await requestOneLiner(force);
-      // Refresh immediately to pick up the new RUNNING attempt
-      fetchDecisionData();
-    } catch (err) {
-      alert(typeof err === 'string' ? err : t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε'));
-    } finally {
-      setOneLinerRequesting(false);
     }
   };
 
@@ -240,37 +228,20 @@ const DecisionDetailPage = () => {
       }, 2500);
     } catch (err) {
       setVerifyingAmount(false);
-      alert(typeof err === 'string' ? err : 'Amount verification failed');
+      window.dispatchEvent(new CustomEvent('appAlert', {
+        detail: {
+          message: typeof err === 'string' ? err : t('decisionDetail.amountVerifyFailed', 'Amount verification failed')
+        }
+      }));
     }
   };
 
   // Counterpart entities for the hero stack: merge relationships across roles
   // by AFM, drop the issuing organization (role=org), largest amounts first.
-  const counterpartEntities = useMemo(() => {
-    if (!entityRelationships || !entityRelationships.length) return [];
-
-    const grouped = new Map();
-    entityRelationships.forEach((rel) => {
-      if ((rel.role || '').toLowerCase() === 'org') return;
-      const afm = rel.entity?.afm;
-      const key = afm || `${rel.entity?.name || ''}-${rel.role || ''}`;
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.total_amount = (existing.total_amount || 0) + (rel.total_amount || 0);
-        existing.occurrences = (existing.occurrences || 1) + (rel.occurrences || 1);
-        return;
-      }
-      grouped.set(key, {
-        ...rel,
-        total_amount: rel.total_amount || 0,
-        occurrences: rel.occurrences || 1,
-      });
-    });
-
-    return Array.from(grouped.values()).sort(
-      (a, b) => (b.total_amount || 0) - (a.total_amount || 0)
-    );
-  }, [entityRelationships]);
+  const counterpartEntities = useMemo(
+    () => groupCounterpartRelationships(entityRelationships),
+    [entityRelationships]
+  );
 
   if (loading) {
     return (
@@ -475,8 +446,9 @@ const DecisionDetailPage = () => {
           variant="summary"
           attempts={oneLinerAttempts}
           defaultOneLinerId={decision.default_one_liner?.id}
-          onRegenerate={() => handleRequestOneLiner(true)}
+          onRegenerate={() => requestOneLiner(true)}
           requesting={oneLinerRequesting}
+          requiresAuth={isLoaded && !isSignedIn}
         />
 
         {hasDocumentActions && (
@@ -940,8 +912,9 @@ const DecisionDetailPage = () => {
         variant="history"
         attempts={oneLinerAttempts}
         defaultOneLinerId={decision.default_one_liner?.id}
-        onRegenerate={() => handleRequestOneLiner(true)}
+        onRegenerate={() => requestOneLiner(true)}
         requesting={oneLinerRequesting}
+        requiresAuth={isLoaded && !isSignedIn}
       />
 
       {/* Organizational Context — stat cards (Organization / Signers / Units) */}

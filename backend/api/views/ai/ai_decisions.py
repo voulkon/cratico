@@ -10,16 +10,42 @@ Decision AI API endpoints — user-triggered extraction and AI analysis.
 ``<ref>`` is either the integer PK or the ΑΔΑ (ADA).
 """
 
+from loguru import logger
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from api.permissions import PublicReadOnly
+from api.utils.ai_preflight import preflight_ai_request
 from api.utils.decision_refs import resolve_decision
+from api.utils.task_ownership import register_task_owner
 from core.models.decision_ai_analysis import AnalysisStatus, DecisionAIAnalysis
 from core.models.decision_one_liner import DecisionOneLiner
 from core.models.decisions import Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
+
+
+def _preflight_ai_request(request, model):
+    return preflight_ai_request(request.user, model)
+
+
+def _create_pending_one_liner(decision, user):
+    """Pre-create the PENDING attempt row for an explicit one-liner request.
+
+    The worker claims this row (PENDING → RUNNING) in ``AICallStep`` so the
+    status endpoint can expose in-flight state immediately.  Returns ``None``
+    when the generation circumstances cannot be known yet (e.g. extraction is
+    still missing — the worker will extract and mint its own attempt row).
+    """
+    from core.tasks.tasks_decision_ai import _needs_text_extraction
+    from notifications.tasks.ai_summary_tasks import _get_or_create_default_pipeline
+
+    if _needs_text_extraction(decision):
+        return None
+
+    pipeline_def = _get_or_create_default_pipeline()
+    return DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
 
 
 @api_view(["POST"])
@@ -127,6 +153,10 @@ def request_summary(request, decision_ref: str):
             "status": "already_running",
         }, status=status.HTTP_202_ACCEPTED)
 
+    blocked = _preflight_ai_request(request, model)
+    if blocked is not None:
+        return blocked
+
     # Enqueue via the queue service.
     # Always use force=True to bypass the Redis queue's per-decision completed
     # check — the DB-level check above already confirmed we need a new analysis
@@ -162,7 +192,10 @@ def request_one_liner(request, decision_ref: str):
     requesting user.
     """
     try:
-        decision = resolve_decision(decision_ref)
+        decision = resolve_decision(
+            decision_ref,
+            Decision.objects.select_related("text_extraction"),
+        )
     except Decision.DoesNotExist:
         return Response({"error": "Decision not found"}, status=status.HTTP_404_NOT_FOUND)
 
@@ -182,12 +215,25 @@ def request_one_liner(request, decision_ref: str):
                 "completed_at": default.completed_at,
             })
 
+    blocked = _preflight_ai_request(request, None)
+    if blocked is not None:
+        return blocked
+
+    pending = None
+    try:
+        pending = _create_pending_one_liner(decision, request.user)
+    except Exception:
+        logger.exception(
+            f"Could not pre-create PENDING one-liner for decision {decision.id}"
+        )
+
     from core.tasks.tasks_decision_ai import generate_decision_one_liner
 
     generate_decision_one_liner.delay(
         decision_id=decision.id,
         user_id=request.user.id,
         force=force,
+        pending_one_liner_id=pending.id if pending else None,
     )
 
     return Response(
@@ -195,6 +241,7 @@ def request_one_liner(request, decision_ref: str):
             "decision_id": decision.id,
             "status": "dispatched",
             "force": force,
+            "one_liner_id": pending.id if pending else None,
         },
         status=status.HTTP_202_ACCEPTED,
     )
@@ -229,6 +276,7 @@ def request_amount_verification(request, decision_ref: str):
         dry_run=dry_run,
         read_if_missing=True,
     )
+    register_task_owner(task.id, request.user)
 
     return Response(
         {
@@ -238,6 +286,52 @@ def request_amount_verification(request, decision_ref: str):
             "task_id": task.id,
         },
         status=status.HTTP_202_ACCEPTED,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([PublicReadOnly])
+def get_decision_status(request, decision_ref: str):
+    """Lightweight polling endpoint for one-liner generation state.
+
+    Returns only attempt ids/statuses plus the default completed id — no
+    extraction/config joins or one-liner text — so the frontend can poll while
+    a request is in flight and then fetch the full decision once on completion.
+    """
+    try:
+        decision = resolve_decision(decision_ref)
+    except Decision.DoesNotExist:
+        return Response({"error": "Decision not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    from core.models.decision_one_liner import OneLinerStatus
+
+    rows = list(
+        DecisionOneLiner.objects.filter(decision_id=decision.id)
+        .order_by("-created_at", "-id")
+        .values("id", "attempt", "status")
+    )
+    default_id = (
+        DecisionOneLiner.objects.filter(
+            decision_id=decision.id,
+            status=OneLinerStatus.COMPLETED,
+            one_liner__isnull=False,
+        )
+        .exclude(one_liner__exact="")
+        .order_by("-completed_at", "-attempt", "-id")
+        .values_list("id", flat=True)
+        .first()
+    )
+
+    return Response(
+        {
+            "decision_id": decision.id,
+            "one_liners": rows,
+            "default_one_liner_id": default_id,
+            "one_liner_in_flight": any(
+                row["status"] in (OneLinerStatus.PENDING, OneLinerStatus.RUNNING)
+                for row in rows
+            ),
+        }
     )
 
 

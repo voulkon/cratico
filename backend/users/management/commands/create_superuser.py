@@ -1,8 +1,9 @@
 import os
 
 from core.services.feature_flag_service import feature_flags
+from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 
 User = get_user_model()
 
@@ -30,8 +31,19 @@ class Command(BaseCommand):
             "DJANGO_SUPERUSER_USERNAME", "admin"
         )
         password = options.get("password") or os.environ.get(
-            "DJANGO_SUPERUSER_PASSWORD", "password"
+            "DJANGO_SUPERUSER_PASSWORD"
         )
+
+        if not password:
+            raise CommandError(
+                "No superuser password provided. Set DJANGO_SUPERUSER_PASSWORD "
+                "or pass a password argument."
+            )
+        if password == "password" and not settings.DEBUG:
+            raise CommandError(
+                'Refusing to create a superuser with the default password "password" '
+                "outside DEBUG."
+            )
 
         # Check if we should auto-update existing superuser (default: False for safety)
         auto_update = os.getenv("DJANGO_SUPERUSER_AUTO_UPDATE", "False").lower() in (
@@ -53,6 +65,7 @@ class Command(BaseCommand):
                 existing_superuser.email = email
                 existing_superuser.username = username
                 existing_superuser.set_password(password)
+                existing_superuser.email_verified = True
                 existing_superuser.save()
 
                 self.stdout.write(
@@ -75,6 +88,8 @@ class Command(BaseCommand):
             user = User.objects.create_superuser(
                 username=username, email=email, password=password
             )
+            user.email_verified = True
+            user.save(update_fields=["email_verified"])
 
             self.stdout.write(
                 self.style.SUCCESS(

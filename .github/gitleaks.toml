@@ -1,0 +1,94 @@
+title = "Crati gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Django REST framework tokens are 40 hex chars and have no built-in rule.
+[[rules]]
+id = "django-drf-token"
+description = "Django REST framework auth token"
+regex = '''(?i)authtoken_token[^\n]{0,400}?['"]([0-9a-f]{40})['"]'''
+secretGroup = 1
+keywords = ["authtoken_token"]
+
+[[rules]]
+id = "django-drf-token-header"
+description = "Django REST framework auth token in an Authorization header"
+regex = '''(?i)Authorization\s*[:=]\s*Token\s+([0-9a-f]{40})\b'''
+secretGroup = 1
+keywords = ["authorization"]
+
+[[rules]]
+id = "openrouter-api-key"
+description = "OpenRouter API key"
+regex = '''\bsk-or-v1-[A-Za-z0-9_-]{16,}\b'''
+keywords = ["sk-or-"]
+
+[[rules]]
+id = "postgres-password-uri"
+description = "Password in a PostgreSQL connection URI"
+regex = '''postgres(?:ql)?://[^\s:@/'"]+:([^\s@/'"]+)@'''
+secretGroup = 1
+keywords = ["postgres://", "postgresql://"]
+
+[[rules]]
+id = "hardcoded-ip-address"
+description = "Hard-coded public IPv4 address (server/VM IP leak in docs, logs, or config)"
+regex = '''\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b(?:/(?:3[0-2]|[12]?\d))?'''
+keywords = ["."]
+
+[[rules.allowlists]]
+description = "Private, loopback, documentation, multicast, and CIDR-notated ranges are not VM IPs"
+regexes = [
+  '''^0\.''',
+  '''^10\.''',
+  '''^127\.''',
+  '''^169\.254\.''',
+  '''^172\.(?:1[6-9]|2\d|3[01])\.''',
+  '''^192\.0\.2\.''',
+  '''^192\.168\.''',
+  '''^198\.51\.100\.''',
+  '''^203\.0\.113\.''',
+  '''^(?:22[4-9]|23\d|24\d|25[0-5])\.''',
+  '''/\d{1,2}$''',
+]
+
+[[rules.allowlists]]
+description = "Test fixtures, recorded API payloads, lockfiles, and Diavgeia act-type codes contain IP-shaped non-IPs"
+paths = [
+  '''^backend/(?:.*/)?tests?/''',
+  '''^backend/fixtures/''',
+  '''^backend/poetry\.lock$''',
+  '''^backend/core/constants/act_types\.py$''',
+  '''^frontend/e2e/''',
+]
+
+[allowlist]
+description = "Global allowlist: documented placeholders and known pre-rewrite leak"
+regexes = [
+  '''(?i)^\$\{[A-Z0-9_]+\}$''',
+  '''^sk_test_fake$''',
+  '''^pk_test_fake$''',
+  '''^sk-XXXX+$''',
+  '''^sk_live_xxx$''',
+  '''^sk_live_\.\.\.$''',
+  '''^ci-secret-key$''',
+  '''^ci-admin-password$''',
+  '''^ci_password$''',
+  '''^password$''',
+  '''^pass$''',
+  '''^postgres$''',
+  '''^cratico_password$''',
+  '''^changeme$''',
+  '''^Str0ng-Passw0rd-123$''',
+  '''^default=_EMPTY$''',
+  '''^sk-or-v1-(?:1234567890abcdefghij|bad-key-0+|dummy-replay-key)$''',
+  # Test fixture in test_create_superuser_command.py, removed from HEAD but
+  # still present in commit d8edec7 scanned by full-history runs.
+  '''^s3cure-unique-passphrase$''',
+]
+# TEMP: the DRF token in docs/performance/... was introduced here. Remove this
+# entry after the history rewrite (notes/security/04-*) and delete the log.
+commits = [
+  '''0e0022e6f3fe914cdcdd9d09aebe02e8582fa12b''',
+]

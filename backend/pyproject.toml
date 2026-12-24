@@ -52,6 +52,7 @@ jinja2 = "^3.1.6"  # Sandboxed prompt template rendering for pipeline steps
 PyYAML="^6.0.2"  # For reading OpenSearch config files
 holidayfyi = {version = "^0.1.3", extras = ["holidays"]}
 django-silk = "^5.5.0"
+flower = "^2.2.0"
 
 [tool.poetry.group.worker]
 optional = false  # Always install with worker

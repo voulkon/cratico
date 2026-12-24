@@ -20,9 +20,8 @@ TOKEN_AUTH_CACHE_TTL = int(os.getenv("TOKEN_AUTH_CACHE_TTL", "60"))
 AUTH_CLASSES = [
     # Caches the token -> user lookup for TOKEN_AUTH_CACHE_TTL seconds.
     "api.authentication.CachedTokenAuthentication",
-    # CSRF-exempt session auth: fallback for browsable API / same-origin requests
-    "api.authentication.CsrfExemptSessionAuthentication",
-    "rest_framework.authentication.BasicAuthentication",
+    # CSRF-enforced session auth: fallback for browsable API / same-origin requests
+    "api.authentication.EmailVerifiedSessionAuthentication",
 ]
 
 # Add Clerk authentication only when the feature flag is explicitly on

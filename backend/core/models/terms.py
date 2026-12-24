@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models.signals import post_delete, post_save
+from django.dispatch import receiver
 
 
 class LegalDocument(models.Model):
@@ -66,3 +68,10 @@ class LegalDocument(models.Model):
                 language=language,
                 content=get_default_legal_content(type, "content", language),
             )
+
+
+@receiver([post_save, post_delete], sender=LegalDocument)
+def _invalidate_legal_document_cache(sender, instance, **kwargs):
+    from api.views.system.legal import invalidate_legal_document_cache
+
+    invalidate_legal_document_cache()

@@ -21,8 +21,11 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
     palette,
     themes,
     palettes,
+    font,
+    fonts,
     changeTheme,
     changePalette,
+    changeFont,
     isDark
   } = useTheme();
   const { user, isSignedIn, isClerkAuth, signOut } = useAuth();
@@ -175,6 +178,33 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
               }}
             >
               {paletteOption.id === palette && <span className="palette-check"><Check size={10} /></span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="menu-divider"></div>
+
+      {/* Font Section */}
+      <div className="menu-section">
+        <div className="font-options-row">
+          {fonts.map((fontOption) => (
+            <button
+              key={fontOption.id}
+              type="button"
+              className={`font-option ${fontOption.id === font ? 'active' : ''}`}
+              onClick={() => changeFont(fontOption.id)}
+              title={fontOption.description}
+              aria-pressed={fontOption.id === font}
+            >
+              <span
+                className="font-option-sample"
+                data-font={fontOption.id}
+                aria-hidden="true"
+              >
+                Aa
+              </span>
+              <span className="font-option-name">{fontOption.name}</span>
             </button>
           ))}
         </div>

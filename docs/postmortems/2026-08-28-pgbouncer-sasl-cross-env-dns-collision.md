@@ -68,9 +68,9 @@ dev: <internal-ip>); the collision is on the shared `coolify` (<internal-ip-rang
 ### 5. The beats were cross-wired into the wrong bouncer
 
 - Prod beat error: `connection to "pgbouncer" (<internal-ip>)` → the **dev** bouncer
-  (password `<redacted>`) → prod password rejected.
+  (different password) → prod password rejected.
 - Dev beat error: `connection to "pgbouncer" (<internal-ip>)` → the **prod** bouncer
-  (password `<redacted>`) → dev password rejected.
+  (different password) → dev password rejected.
 
 ### 6. PgBouncer itself was not misconfigured or restarted
 
@@ -158,7 +158,7 @@ prod <internal-ip> <internal-ip>
 $ docker inspect pgbouncer-ossk04… --format 'dev  {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}'
 dev  <internal-ip> <internal-ip>
 
-# Password hashes (byte-identical)
+# Password hashes matched (byte-identical)
 beat DATABASE_URL password   → <redacted>
 pgbouncer userlist password  → <redacted>
 ```

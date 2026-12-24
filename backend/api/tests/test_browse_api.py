@@ -629,12 +629,14 @@ class TestBrowseCache:
         resp = _get(authenticated_client, type="organization", letter="Α")
         assert resp.status_code == 200
 
-        # The cache key should now hold the response.
-        # cache_params=None → only params actually sent are in the key.
+        # The cache key should now hold the response (explicit allowlist).
         cache_key = response_cache.build_key(
             "browse",
             type="organization",
             letter="Α",
+            sort="",
+            offset="",
+            limit="",
         )
         cached = response_cache.get(cache_key)
         assert cached is not None
@@ -655,6 +657,9 @@ class TestBrowseCache:
             "browse",
             type="organization",
             letter="Α",
+            sort="",
+            offset="",
+            limit="",
         )
         assert response_cache.get(cache_key) is not None
 

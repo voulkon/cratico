@@ -54,7 +54,9 @@ class OpenRouterProvider(BaseLLMProvider):
             base_url: API base URL. Falls back to ``settings.OPENROUTER_API_BASE``.
         """
         super().__init__(provider_name, model_name)
-        self.api_key = api_key or getattr(settings, "OPENROUTER_API_KEY", "")
+        if api_key is None:
+            api_key = getattr(settings, "OPENROUTER_API_KEY", "")
+        self.api_key = api_key
         self.base_url = (base_url or getattr(settings, "OPENROUTER_API_BASE", "")).rstrip("/")
 
         if not self.api_key:
@@ -71,7 +73,7 @@ class OpenRouterProvider(BaseLLMProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             # OpenRouter recommends these for analytics:
-            "HTTP-Referer": getattr(settings, "OPENROUTER_REFERER", "") or "https://crati.local",
+            "HTTP-Referer": getattr(settings, "OPENROUTER_REFERER", "") or "https://cratico.local",
             "X-Title": "Crati AI Summarization",
         }
 

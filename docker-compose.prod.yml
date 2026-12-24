@@ -1,3 +1,39 @@
+x-app-env: &app-env
+  DJANGO_SECRET_KEY: "${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be set}"
+  DEBUG: "${DEBUG:-false}"
+  ENABLE_SSL: "${ENABLE_SSL:-true}"
+  ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
+  FRONTEND_DOMAINS: "${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}"
+  USE_JSON_LOGGING: "${USE_JSON_LOGGING:-false}"
+  USE_CLERK_AUTH: "${USE_CLERK_AUTH:-false}"
+  CLERK_SECRET_KEY: "${CLERK_SECRET_KEY:-}"
+  CLERK_JWT_PUBLIC_KEY: "${CLERK_JWT_PUBLIC_KEY:-}"
+  CLERK_JWT_AUDIENCE: "${CLERK_JWT_AUDIENCE:-}"
+  CLERK_PUBLISHABLE_KEY: "${CLERK_PUBLISHABLE_KEY:-}"
+
+x-ai-env: &ai-env
+  OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+  OPENROUTER_API_BASE: "${OPENROUTER_API_BASE:-https://openrouter.ai/api/v1}"
+  AI_SECRETS_KEY: "${AI_SECRETS_KEY:-}"
+  AI_DEFAULT_MODEL: "${AI_DEFAULT_MODEL:-deepseek/deepseek-v4-flash}"
+  SYSTEM_AI_MONTHLY_CAP: "${SYSTEM_AI_MONTHLY_CAP:-0}"
+
+x-aws-env: &aws-env
+  AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+  AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+  AWS_STORAGE_BUCKET_NAME: "${AWS_STORAGE_BUCKET_NAME:-cratico-backups}"
+  AWS_S3_REGION_NAME: "${AWS_S3_REGION_NAME:-eu-north-1}"
+  AWS_SES_ACCESS_KEY_ID: "${AWS_SES_ACCESS_KEY_ID:-}"
+  AWS_SES_SECRET_ACCESS_KEY: "${AWS_SES_SECRET_ACCESS_KEY:-}"
+  AWS_SES_REGION_NAME: "${AWS_SES_REGION_NAME:-eu-north-1}"
+  DEFAULT_FROM_EMAIL: "${DEFAULT_FROM_EMAIL:-noreply@crati.co}"
+
+x-redis-env: &redis-env
+  REDIS_HOST: "${REDIS_HOST:-redis}"
+  REDIS_PORT: "${REDIS_PORT:-6379}"
+  REDIS_DB: "${REDIS_DB:-1}"
+  REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+
 services:
 
   # ───────────────────── Observability ──────────────────────
@@ -150,26 +186,31 @@ services:
     ports:
       - "8977:8001"
     environment:
-      - DB_HOST=${DB_HOST:-db}
-      - DB_PORT=${DB_PORT:-5432}
-      - DB_USER=${POSTGRES_USER:-postgres}
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}
-      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
-      - JAEGER_HOST=${JAEGER_HOST:-jaeger}
-      - JAEGER_PORT=${JAEGER_PORT:-4317}
-      - REDIS_HOST=${REDIS_HOST:-redis}
-      - REDIS_PORT=${REDIS_PORT:-6379}
-      - REDIS_DB=${REDIS_DB:-1}
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
-      - DEBUG=${DEBUG:-false}
-      - ALLOWED_HOSTS=${ALLOWED_HOSTS}
-      - GEMI_API_KEY=${GEMI_API_KEY}
-      - OPENSEARCH_URL=${OPENSEARCH_URL:-http://opensearch:9200}
-      - STEALTH_MODE=${STEALTH_MODE:-false}
-      - STEALTH_ALLOWLIST=${STEALTH_ALLOWLIST:-false}
-      # Clerk: backend owns all three Clerk values; the frontend receives the
-      # publishable key at runtime via /api/system/config/auth/
-      - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
+      <<: [*app-env, *ai-env, *aws-env, *redis-env]
+      DB_HOST: "${DB_HOST:-db}"
+      DB_PORT: "${DB_PORT:-5432}"
+      DB_USER: "${POSTGRES_USER:-postgres}"
+      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
+      JAEGER_PORT: "${JAEGER_PORT:-4317}"
+      TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10}"
+      GEMI_API_KEY: "${GEMI_API_KEY}"
+      OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
+      INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
+      HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
+      EXTRACT_THE_DOCS_FROM_PDFS: "${EXTRACT_THE_DOCS_FROM_PDFS:-true}"
+      TRANSMIT_TO_JAEGER: "${TRANSMIT_TO_JAEGER:-false}"
+      ENABLE_SILK: "${ENABLE_SILK:-false}"
+      STEALTH_MODE: "${STEALTH_MODE:-false}"
+      STEALTH_ALLOWLIST: "${STEALTH_ALLOWLIST:-false}"
+      DJANGO_LOG_LEVEL: "${BACKEND_LOG_LEVEL:-INFO}"
+      DB_LOG_LEVEL: "${DB_LOG_LEVEL:-WARNING}"
+      # Django admin superuser bootstrap (entrypoint skips when password unset)
+      DJANGO_SUPERUSER_USERNAME: "${DJANGO_SUPERUSER_USERNAME:-admin}"
+      DJANGO_SUPERUSER_EMAIL: "${DJANGO_SUPERUSER_EMAIL:-admin@example.com}"
+      DJANGO_SUPERUSER_PASSWORD: "${DJANGO_SUPERUSER_PASSWORD:-}"
+      DJANGO_SUPERUSER_AUTO_UPDATE: "${DJANGO_SUPERUSER_AUTO_UPDATE:-false}"
     networks:
       # Alias exists ONLY on the internal network. Nginx proxies to
       # 'backend-internal', a name that can never resolve on the shared
@@ -207,19 +248,43 @@ services:
       backend:
         condition: service_started
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}
-      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
-      - JAEGER_HOST=${JAEGER_HOST:-jaeger}
-      - JAEGER_PORT=${JAEGER_PORT:-4317}
-      - GEMI_API_KEY=${GEMI_API_KEY}
-      - LIGHT_WORKER=${LIGHT_WORKER:-false}
+      <<: [*app-env, *ai-env, *aws-env, *redis-env]
+      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
+      JAEGER_PORT: "${JAEGER_PORT:-4317}"
+      OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
+      INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
+      HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
+      EXTRACT_THE_DOCS_FROM_PDFS: "${EXTRACT_THE_DOCS_FROM_PDFS:-true}"
+      TRANSMIT_TO_JAEGER: "${TRANSMIT_TO_JAEGER:-false}"
+      GEMI_API_KEY: "${GEMI_API_KEY}"
+      LIGHT_WORKER: "${LIGHT_WORKER:-false}"
+      DJANGO_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
+      CELERY_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
+      DB_LOG_LEVEL: "${DB_LOG_LEVEL:-WARNING}"
+      CELERY_CONCURRENCY: "${CELERY_CONCURRENCY:-2}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000}"
+      CELERY_WORKER_MAX_TASKS_PER_CHILD: "${CELERY_WORKER_MAX_TASKS_PER_CHILD:-100}"
+      # OCR budgets / admission
+      OMP_THREAD_LIMIT: "1"
+      OCR_MAX_CONCURRENT: "${OCR_MAX_CONCURRENT:-2}"
+      OCR_SLOT_TTL_SECONDS: "${OCR_SLOT_TTL_SECONDS:-1800}"
+      OCR_PAGE_TIMEOUT_SECONDS: "${OCR_PAGE_TIMEOUT_SECONDS:-60}"
+      OCR_MAX_SECONDS_PER_DOCUMENT: "${OCR_MAX_SECONDS_PER_DOCUMENT:-300}"
+      OCR_MAX_PAGES: "${OCR_MAX_PAGES:-20}"
+      OCR_MAX_PIXELS: "${OCR_MAX_PIXELS:-12000000}"
+      OCR_MAX_NATIVE_CHARS: "${OCR_MAX_NATIVE_CHARS:-50000}"
+      OCR_COMPUTE_CONFIDENCE: "${OCR_COMPUTE_CONFIDENCE:-false}"
 
   beat:
     build:
       context: .
-      dockerfile: docker/Dockerfile.celery-light
+      dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_beat
-    command: celery -A diavgeia_project beat -l INFO
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh (which
+    # ignores CMD and boots gunicorn), so beat must override the entrypoint.
+    entrypoint: ["/code/beat_entrypoint.sh"]
     networks:
       - diavgeia-net
     volumes:
@@ -232,15 +297,21 @@ services:
       backend:
         condition: service_started
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}
-      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
-      - GEMI_API_KEY=${GEMI_API_KEY}
+      <<: [*app-env, *ai-env, *aws-env, *redis-env]
+      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      GEMI_API_KEY: "${GEMI_API_KEY}"
+      DJANGO_LOG_LEVEL: "${BACKEND_LOG_LEVEL:-INFO}"
+      DB_LOG_LEVEL: "${DB_LOG_LEVEL:-WARNING}"
   flower:
     build:
       context: .
-      dockerfile: docker/Dockerfile.celery-light
+      dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_flower
-    command: celery -A diavgeia_project flower --port=5555 --basic-auth=${FLOWER_BASIC_AUTH}
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
+    # ignores CMD and boots gunicorn. Override it so Flower actually starts.
+    entrypoint: ["celery"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
     networks:
       - diavgeia-net
     expose:
@@ -255,8 +326,9 @@ services:
       backend:
         condition: service_started
     environment:
-      - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
-      - FLOWER_BASIC_AUTH=${FLOWER_BASIC_AUTH}
+      <<: [*app-env, *ai-env, *aws-env, *redis-env]
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      FLOWER_BASIC_AUTH: "${FLOWER_BASIC_AUTH}"
 
   # ───────────────────────── Front end ───────────────────────
   frontend:

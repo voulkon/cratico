@@ -43,6 +43,13 @@ class UserAIModelPreference(models.Model):
         ),
     )
 
+    skip_ai_confirmation = models.BooleanField(
+        default=False,
+        help_text=_(
+            "When enabled, AI actions run without an extra confirmation prompt."
+        ),
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

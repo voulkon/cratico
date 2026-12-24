@@ -41,6 +41,7 @@ import LegalPage from './pages/LegalPage';
 import './index.css';
 import RateLimitModal from './components/RateLimitModal';
 import AuthPromptModal from './components/AuthPromptModal';
+import AlertModal from './components/AlertModal';
 import { setTokenGetter } from './api/client';
 import { useTranslation } from './contexts/TranslationContext';
 import { useAuth } from './contexts/AuthContext';
@@ -267,6 +268,7 @@ function AuthenticatedApp({ controlsLayout }) {
           (components/RateLimitIndicator.js), fed by api/client.js events. */}
       <RateLimitModal />
       <AuthPromptModal />
+      <AlertModal />
     </>
   );
 }

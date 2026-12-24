@@ -182,7 +182,7 @@
 }
 
 .relationship-entities-topbar .entity-card-topbar .entity-id {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 8px;
   line-height: 1.1;
   color: var(--muted-text);
@@ -264,7 +264,7 @@
 }
 
 .entity-id {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.85rem;
   color: var(--muted-text);
 }

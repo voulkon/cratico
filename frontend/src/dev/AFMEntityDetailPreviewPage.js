@@ -63,6 +63,23 @@ const createAfmHandler = (scenario) => ({ method, pathname, query }) => {
     return pending();
   }
 
+  if (matchPath('/entity/afm/:afm/gemi-status', pathname)) {
+    if (scenario === 'loading') return pending();
+    if (scenario === 'error') return failure();
+    const entity = scenario === 'no-company' || scenario === 'gemi-error'
+      ? PREVIEW_AFM_ENTITY_NO_GEMI
+      : PREVIEW_AFM_ENTITY;
+    return {
+      data: {
+        afm: entity.afm,
+        gemi_lookup_attempted: entity.gemi_lookup_attempted,
+        gemi_lookup_success: entity.gemi_lookup_success,
+        gemi_companies_count: entity.gemi_companies_count,
+        queue_status: entity.queue_status,
+      },
+    };
+  }
+
   const getEntityMatch = matchPath('/entity/afm/:afm', pathname);
   if (getEntityMatch) {
     if (scenario === 'loading') return pending();

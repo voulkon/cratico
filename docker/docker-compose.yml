@@ -157,8 +157,12 @@ services:
       - GEMI_API_KEY=${GEMI_API_KEY}
       - STEALTH_MODE=${STEALTH_MODE:-false}
       - STEALTH_ALLOWLIST=${STEALTH_ALLOWLIST:-false}
-      # Clerk: backend owns all three Clerk values; the frontend receives the
+      # Clerk: backend owns all Clerk values; the frontend receives the
       # publishable key at runtime via /api/system/config/auth/
+      - USE_CLERK_AUTH=${USE_CLERK_AUTH:-false}
+      - CLERK_SECRET_KEY=${CLERK_SECRET_KEY:-}
+      - CLERK_JWT_PUBLIC_KEY=${CLERK_JWT_PUBLIC_KEY:-}
+      - CLERK_JWT_AUDIENCE=${CLERK_JWT_AUDIENCE:-}
       - CLERK_PUBLISHABLE_KEY=${CLERK_PUBLISHABLE_KEY:-}
       # Logging controls
       # - USE_JSON_LOGGING=${USE_JSON_LOGGING:-false}
@@ -215,10 +219,12 @@ services:
   beat:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.celery-light
+      dockerfile: docker/Dockerfile.backend
     # Retries via beat_entrypoint.sh: DatabaseScheduler needs
     # django_celery_beat_* tables, created by backend migrations.
-    command: ["/code/beat_entrypoint.sh"]
+    # Dockerfile.backend sets ENTRYPOINT to the backend entrypoint.sh (which
+    # ignores CMD and boots gunicorn), so beat must override the entrypoint.
+    entrypoint: ["/code/beat_entrypoint.sh"]
     networks:
       - diavgeia-net
     volumes:
@@ -240,8 +246,11 @@ services:
   flower:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.celery-light
-    command: celery -A diavgeia_project flower --port=5555  --basic-auth=${FLOWER_BASIC_AUTH}
+      dockerfile: docker/Dockerfile.backend
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
+    # ignores CMD and boots gunicorn. Override it so Flower actually starts.
+    entrypoint: ["celery"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
     networks:
       - diavgeia-net
     ports:

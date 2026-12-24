@@ -192,7 +192,7 @@ class RegistrationEmailService:
 
         app_name = getattr(settings, "APP_NAME", "Crati.Co")
 
-        verification_url = f"{RegistrationEmailService.frontend_url}/verify-email?token={verification_token}"
+        verification_url = f"{RegistrationEmailService.frontend_url}/verify-email#token={verification_token}"
 
         subject = f"Verify your {app_name} email address"
         html_content = f"""
@@ -471,7 +471,7 @@ class PasswordResetEmailService:
         from django.conf import settings
 
         app_name = getattr(settings, "APP_NAME", "Crati.Co")
-        reset_url = f"{PasswordResetEmailService.frontend_url}/reset-password?token={reset_token}"
+        reset_url = f"{PasswordResetEmailService.frontend_url}/reset-password#token={reset_token}"
 
         subject = f"Reset your {app_name} password"
         html_content = f"""

@@ -287,7 +287,7 @@
 }
 
 .ai-key-masked {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
@@ -423,28 +423,22 @@
 /* -------------------------------------------------------------------
    System key section
    ------------------------------------------------------------------- */
-.ai-system-key-prompt {
+.ai-system-key-allowance {
   margin-top: 0.75rem;
 }
 
-.ai-system-key-prompt p {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
-  margin: 0 0 0.75rem;
-}
-
-.ai-system-key-accepted {
-  margin-top: 0.75rem;
-  font-size: 0.85rem;
-  color: var(--success-text);
+.ai-system-key-metrics {
   display: flex;
-  align-items: center;
-  gap: 0.4rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
 }
 
-.ai-check-icon {
-  font-weight: 700;
-  font-size: 1rem;
+.ai-system-key-warning {
+  margin: 0.5rem 0 0;
+  font-size: 0.8rem;
+  color: var(--error-text);
 }
 
 /* ------------------------------------------------------------------ */

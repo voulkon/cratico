@@ -1,21 +1,20 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../api/client';
-import { getAIModels } from '../api/aiApi';
-import ModelDropdown from './ModelDropdown';
+import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
 import CollapsibleCard from './CollapsibleCard';
 import DecisionCounterparts from './DecisionCounterparts';
+import OneLinerAttemptsCard from './OneLinerAttemptsCard';
 import './DecisionCard.css';
 
-import {OrganizationIcon, PenIcon, CalendarIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, LoaderIcon, FileSearchIcon, AlertIcon} from './Icons.js';
+import {PenIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, AlertIcon} from './Icons.js';
 
 import { getMainRecipient, getDecisionTotalAmount, getCounterpartAmount, getCounterpartEntities } from '../utils/decisionUtils';
 import { formatDate } from '../utils/dateUtils';
-
-
 
 const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumentContent }) => {
   const { t } = useTranslation();
@@ -28,29 +27,14 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const [docLoading, setDocLoading] = useState(false);
   const docPollRef = useRef(null);
 
- // AI summary (multi-model)
-  // Seeded from the list payload (completed analyses are embedded per row),
-  // so the summary count renders without a per-card detail request.
-  const [aiAnalyses, setAiAnalyses] = useState(decision.ai_analyses || []);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiRequesting, setAiRequesting] = useState(false);
-  const aiPollRef = useRef(null);
-  // Model selection for requesting a new summary
-  const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState('');
+  // One-liner (seeded from the list payload; full attempts loaded on demand)
+  const { isLoaded, isSignedIn } = useAuth();
+  const [oneLinerData, setOneLinerData] = useState(null);
 
-  // Detail/content are fetched only when their collapsible section opens.
-  const [detailLoaded, setDetailLoaded] = useState(false);
+  // Content is fetched only when its collapsible section opens.
   const [docOpen, setDocOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
 
   const [entityRelationships, setEntityRelationships] = useState(null);
-  // Track which AI summaries are expanded (by analysis id or index)
-  const [expandedSummaries, setExpandedSummaries] = useState({});
-
-  const toggleSummary = (key) => {
-    setExpandedSummaries(prev => ({ ...prev, [key]: !prev[key] }));
-  };
 
  // Fetch document content
   const fetchDocumentContent = useCallback(async () => {
@@ -78,46 +62,31 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
     }
   }, [decision.id]);
 
-  // Fetch the full detail row: running/failed analyses and one-liner
-  // history are not in the list payload.
-  const fetchAIAnalyses = useCallback(async () => {
+  // One-liner history (running/failed attempts) is not in the list payload;
+  // pull the detail row only when a one-liner request needs syncing.
+  const fetchOneLinerDetail = useCallback(async () => {
     try {
-      setAiLoading(true);
       const response = await apiClient.get(`/decisions/${decision.id}/`);
       const data = response.data;
-      // Support both old ai_analysis (single) and new ai_analyses (array)
-      const analyses = data?.ai_analyses || (data?.ai_analysis ? [data.ai_analysis] : []);
-      setAiAnalyses(analyses);
-      setDetailLoaded(true);
+      if (data?.one_liners !== undefined) {
+        setOneLinerData({
+          attempts: data.one_liners || [],
+          defaultId: data.default_one_liner?.id ?? null,
+        });
+      }
     } catch {
       // silently fail
-    } finally {
-      setAiLoading(false);
     }
   }, [decision.id]);
 
-  // Load detail/content lazily: a collapsed card must not fan out one
-  // request per list row.
+  // Load content lazily: a collapsed card must not fan out one request
+  // per list row.
   const handleDocumentToggle = (open) => {
     setDocOpen(open);
     if (open && decision.has_document_content && docStatus === null && !docLoading) {
       fetchDocumentContent();
     }
   };
-
-  const handleAIToggle = (open) => {
-    setAiOpen(open);
-    if (open && !detailLoaded && !aiLoading) {
-      fetchAIAnalyses();
-    }
-  };
-
-  // Fetch available models for the dropdown
-  useEffect(() => {
-    getAIModels().then(data => {
-      if (data?.models) setModels(data.models);
-    }).catch(() => {});
-  }, []);
 
   // Polling for document extraction
   useEffect(() => {
@@ -127,41 +96,54 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
       if (docPollRef.current) { clearInterval(docPollRef.current); docPollRef.current = null; }
     }
     return () => { if (docPollRef.current) clearInterval(docPollRef.current); };
+    // eslint-disable-next-line no-restricted-syntax
   }, [docStatus, fetchDocumentContent]);
-
-  // Polling for AI analyses (when any is RUNNING)
-  useEffect(() => {
-    const hasRunning = aiAnalyses.some(a => a.status === 'RUNNING');
-    if (hasRunning) {
-      aiPollRef.current = setInterval(fetchAIAnalyses, 4000);
-    } else {
-      if (aiPollRef.current) { clearInterval(aiPollRef.current); aiPollRef.current = null; }
-    }
-    return () => { if (aiPollRef.current) clearInterval(aiPollRef.current); };
-  }, [aiAnalyses, fetchAIAnalyses]);
 
   // Check if entity data is already included in decision (from optimized endpoint)
   const hasPreloadedEntityData = decision.entity_amount !== undefined
     || decision.main_recipient !== undefined
     || decision.entities !== undefined;
 
- // Request AI summary with optional model
-  const handleRequestAISummary = async (model = null) => {
-    try {
-      setAiRequesting(true);
-      const payload = {};
-      if (model) payload.model = model;
-      await apiClient.post(`/ai/decisions/${decision.id}/summarize/`, payload);
-      // Refresh immediately to pick up the new RUNNING analysis
-      fetchAIAnalyses();
-    } catch {
-      // silently fail — polling will pick up any status change
-    } finally {
-      setAiRequesting(false);
+  const listOneLinerAttempts = useMemo(() => {
+    if (Array.isArray(decision.one_liners)) return decision.one_liners;
+    if (decision.one_liner) {
+      return [
+        {
+          id: decision.default_one_liner?.id ?? 'list-one-liner',
+          attempt: 1,
+          status: 'COMPLETED',
+          one_liner: decision.one_liner,
+          model: decision.one_liner_model || null,
+        },
+      ];
     }
+    return [];
+  }, [
+    decision.one_liners,
+    decision.one_liner,
+    decision.default_one_liner,
+    decision.one_liner_model,
+  ]);
+  const oneLinerAttempts = oneLinerData ? oneLinerData.attempts : listOneLinerAttempts;
+  const defaultOneLinerId = oneLinerData
+    ? oneLinerData.defaultId
+    : (decision.default_one_liner?.id ?? (decision.one_liner ? 'list-one-liner' : null));
+
+  const { requesting: oneLinerRequesting, requestOneLiner } = useDecisionOneLiner({
+    decisionRef: decision.id,
+    attempts: oneLinerAttempts,
+    refresh: fetchOneLinerDetail,
+    errorMessage: t('decisionDetail.oneLinerFailed', 'One-liner generation failed'),
+  });
+
+  const handleRequestOneLiner = () => {
+    const hasCurrent = oneLinerAttempts.some(
+      (a) => a.status === 'COMPLETED' && a.one_liner
+    );
+    requestOneLiner(hasCurrent);
   };
 
- // Request extraction (reuse parent callback or direct call)
+  // Request extraction (reuse parent callback or direct call)
   const handleRequestContent = async () => {
     try {
       await apiClient.post(`/ai/decisions/${decision.id}/extract/`);
@@ -181,11 +163,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
 
   const handleEntityClick = (afm) => {
     navigate(`/entity/afm/${afm}`);
-  };
-
-  const handleCompanyClick = (company) => {
-    // Navigate to the AFM entity page for this company
-    navigate(`/entity/afm/${company.afm}`);
   };
 
   // NEW: Handle ADA click to navigate to decision detail page
@@ -217,9 +194,24 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   );
   const counterpartAmount = getCounterpartAmount(decision);
   const counterpartEntities = getCounterpartEntities(decision);
+  const counterpartList = counterpartEntities || [];
   const viewedCounterpart = counterpartEntities?.find(
     (ent) => ent.entity?.afm === decision.counterpart_afm
   );
+  const isMultiCounterpart = counterpartList.length > 1;
+  const counterpartSum = counterpartList.reduce(
+    (sum, ent) => sum + (ent.total_amount || 0),
+    0
+  );
+  const totalAmountToShow =
+    decisionTotalAmount ?? counterpartAmount ?? (counterpartSum || null);
+  const totalAmountLabel = formatAmount(totalAmountToShow);
+  const hideCounterpartAmounts =
+    !isMultiCounterpart &&
+    !!totalAmountLabel &&
+    (counterpartList.length === 0 ||
+      (counterpartList.length === 1 &&
+        Number(counterpartList[0].total_amount || 0) === Number(totalAmountToShow)));
 
   return (
     <div className={`decision-card ${isLastItem ? 'last-item' : ''}`}>
@@ -233,33 +225,19 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         {decision.subject}
       </button>
 
-      {/* AI one-liner (rides the list payload — no extra fetch) */}
-      {decision.one_liner && (
-        <div className="decision-one-liner" title={t('decisionCard.oneLiner', 'Σύνοψη AI')}>
-          {decision.one_liner}
-        </div>
-      )}
+      {/* Quick AI summary — same one-liner shell as the detail page */}
+      <OneLinerAttemptsCard
+        variant="summary"
+        attempts={oneLinerAttempts}
+        defaultOneLinerId={defaultOneLinerId}
+        onRegenerate={handleRequestOneLiner}
+        requesting={oneLinerRequesting}
+        requiresAuth={isLoaded && !isSignedIn}
+      />
 
-      {/* Date and Decision Type Display */}
-      <div className="decision-header-info">
-        <div className="decision-date-prominent" title={t('decisionCard.issueDate')}>
-          <CalendarIcon size={14} />
-          <span className="date-value">
-            {formatDate(decision.issue_date)}
-          </span>
-        </div>
-
-        {decision.decision_type && (
-          <div className="decision-type-badge" title={t('decisionCard.decisionType')}>
-            {decision.decision_type.label}
-          </div>
-        )}
-      </div>
-
-      {/* Organization — above the amount */}
+      {/* Organization — first fact under the title, no icon */}
       {decision.organization && (
         <div className="decision-org-above" title={t('decisionCard.organization')}>
-          <OrganizationIcon size={14} />
           <button
             className="metadata-value clickable"
             onClick={(e) => {
@@ -272,23 +250,55 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         </div>
       )}
 
-      {/* Decision total (explicit grain) and the viewed counterpart amount. */}
+      {/* Amount and counterparts. One counterpart: amount then counterpart.
+          Several: counterpart rows with the total aligned to the amount column. */}
       <div className="decision-main-info">
         <div className="info-content">
-          <div className="amount-label">{t('decisionCard.decisionTotal')}</div>
-          <div className="amount-display">{formatAmount(decisionTotalAmount)}</div>
-          <DecisionCounterparts
-            entities={counterpartEntities}
-            counterpartAmount={counterpartAmount}
-            viewedCounterpart={viewedCounterpart}
-            mainRecipient={mainRecipient}
-            onEntityClick={handleEntityClick}
-            formatAmount={formatAmount}
-          />
+          {isMultiCounterpart ? (
+            <DecisionCounterparts
+              entities={counterpartEntities}
+              counterpartAmount={counterpartAmount}
+              viewedCounterpart={viewedCounterpart}
+              mainRecipient={mainRecipient}
+              onEntityClick={handleEntityClick}
+              formatAmount={formatAmount}
+              totalAmount={totalAmountToShow}
+            />
+          ) : (
+            <>
+              {totalAmountLabel && (
+                <div className="amount-display">{totalAmountLabel}</div>
+              )}
+              <DecisionCounterparts
+                entities={counterpartEntities}
+                counterpartAmount={counterpartAmount}
+                viewedCounterpart={viewedCounterpart}
+                mainRecipient={mainRecipient}
+                onEntityClick={handleEntityClick}
+                formatAmount={formatAmount}
+                hideAmounts={hideCounterpartAmounts}
+              />
+            </>
+          )}
         </div>
       </div>
 
-      {/* Signers — below the recipient */}
+      {/* Date (no icon) and Decision Type */}
+      <div className="decision-header-info">
+        <div className="decision-date-prominent" title={t('decisionCard.issueDate')}>
+          <span className="date-value">
+            {formatDate(decision.issue_date)}
+          </span>
+        </div>
+
+        {decision.decision_type && (
+          <div className="decision-type-badge" title={t('decisionCard.decisionType')}>
+            {decision.decision_type.label}
+          </div>
+        )}
+      </div>
+
+      {/* Signers */}
       {decision.signers && decision.signers.length > 0 && (
         <div className="decision-signers-below" title={decision.signers.length > 1 ? t('decisionCard.signers') : t('decisionCard.signer')}>
           <PenIcon size={14} />
@@ -309,7 +319,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         </div>
       )}
 
-      {/* External links */}
+      {/* External links — compact icon actions (labels hide on mobile) */}
       <div className="document-actions">
         {decision.ada && (
           <a
@@ -318,8 +328,10 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
             rel="noopener noreferrer"
             className="document-link external"
             title={t('decisionCard.viewOnDiavgeia')}
+            aria-label={t('decisionCard.viewOnDiavgeia')}
           >
-            <ExternalLinkIcon size={14} /> {decision.ada}
+            <ExternalLinkIcon size={14} />
+            <span className="document-link-label">{decision.ada}</span>
           </a>
         )}
 
@@ -330,8 +342,10 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
             rel="noopener noreferrer"
             className="document-link view"
             title={t('decisionCard.viewOriginalDocument')}
+            aria-label={t('decisionCard.viewDocument')}
           >
-            <EyeIcon size={14} /> {t('decisionCard.viewDocument')}
+            <EyeIcon size={14} />
+            <span className="document-link-label">{t('decisionCard.viewDocument')}</span>
           </a>
         )}
 
@@ -342,8 +356,10 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
             rel="noopener noreferrer"
             className="document-link download"
             title={t('decisionCard.downloadOriginalDocument')}
+            aria-label={t('decisionCard.downloadDocument')}
           >
-            <DownloadIcon size={14} /> {t('decisionCard.downloadDocument')}
+            <DownloadIcon size={14} />
+            <span className="document-link-label">{t('decisionCard.downloadDocument')}</span>
           </a>
         )}
       </div>
@@ -395,108 +411,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
             <div className="spinner" /><p>{t('common.loading')}</p>
           </div>
         ) : null}
-      </CollapsibleCard>
-
- {/* AI Summaries (multi-model, collapsible) */}
-      <CollapsibleCard
-        title={
-          <span className="dc-collapsible-title">
-            <FileSearchIcon size={14} /> {t('decisionCard.aiSummary')}
-            {aiAnalyses.filter(a => a.status === 'COMPLETED').length > 0 && (
-              <span className="dc-ai-count">
-                {' '}({aiAnalyses.filter(a => a.status === 'COMPLETED').length})
-              </span>
-            )}
-          </span>
-        }
-        subtitle={
-          aiAnalyses.some(a => a.status === 'RUNNING') ? (
-            <span className="dc-collapsible-subtitle">{t('decisionCard.aiSummaryRunning')}</span>
-          ) : null
-        }
-        open={aiOpen}
-        onToggle={handleAIToggle}
-        className="dc-collapsible dc-ai-collapsible"
-      >
-        {/* Model picker + single summarize button — always visible */}
-        <div className="dc-ai-request-row">
-          <div className="dc-ai-model-picker">
-            <ModelDropdown
-              models={models}
-              value={selectedModel}
-              onChange={setSelectedModel}
-              placeholder={t('aiSettings.usePipelineDefault')}
-              t={t}
-            />
-          </div>
-          <button
-            className="document-link dc-ai-summarize-btn"
-            onClick={() => handleRequestAISummary(selectedModel || null)}
-            disabled={aiRequesting}
-          >
-            {aiRequesting ? <LoaderIcon className="spinner" size={14} /> : <FileSearchIcon size={14} />}
-            {' '}{t('decisionCard.requestAISummary')}
-          </button>
-        </div>
-
-        {/* Loading state */}
-        {aiLoading && aiAnalyses.length === 0 ? (
-          <div className="dc-collapsible-placeholder">
-            <div className="spinner" /><p>{t('common.loading')}</p>
-          </div>
-        ) : null}
-
-        {/* Running analyses */}
-        {aiAnalyses.filter(a => a.status === 'RUNNING').map((a, i) => (
-          <div key={`running-${i}`} className="dc-ai-summary-item dc-ai-summary-item--running">
-            <div className="dc-ai-summary-header">
-              <span className="dc-ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-              <div className="spinner" style={{ width: 14, height: 14, borderWidth: 2 }} />
-            </div>
-            <p className="dc-ai-summary-status">{t('decisionCard.aiSummaryRunning')}</p>
-          </div>
-        ))}
-
-        {/* Completed analyses — click header to expand/collapse */}
-        {aiAnalyses.filter(a => a.status === 'COMPLETED').map((a, i) => {
-          const key = a.id || i;
-          const expanded = expandedSummaries[key];
-          return (
-            <div key={key} className="dc-ai-summary-item">
-              <div
-                className="dc-ai-summary-header dc-ai-summary-header--clickable"
-                onClick={() => toggleSummary(key)}
-                title={expanded ? t('decisionCard.collapse') : t('decisionCard.expand')}
-              >
-                <span className="dc-ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-                <span className="dc-ai-summary-cost">
-                  {a.cost_usd && `$${a.cost_usd}`}
-                  <span className="dc-ai-summary-chevron">{expanded ? '▴' : '▾'}</span>
-                </span>
-              </div>
-              {expanded && <div className="dc-ai-text">{a.summary}</div>}
-            </div>
-          );
-        })}
-
-        {/* Failed analyses — show error, no retry (pick model again from dropdown to retry) */}
-        {aiAnalyses.filter(a => a.status === 'FAILED').map((a, i) => (
-          <div key={`failed-${i}`} className="dc-ai-summary-item dc-ai-summary-item--failed">
-            <div className="dc-ai-summary-header">
-              <span className="dc-ai-model-badge">{a.model_used || t('decisionCard.defaultModel')}</span>
-              <AlertIcon size={14} />
-            </div>
-            <p className="dc-ai-summary-error">{a.error_message || t('decisionCard.aiSummaryFailed')}</p>
-          </div>
-        ))}
-
-        {/* No summaries yet */}
-        {!aiLoading && aiAnalyses.length === 0 && (
-          <div className="dc-collapsible-placeholder">
-            <FileSearchIcon size={20} />
-            <p>{t('decisionCard.noAISummary')}</p>
-          </div>
-        )}
       </CollapsibleCard>
     </div>
   );

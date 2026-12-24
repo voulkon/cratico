@@ -6,6 +6,8 @@ Contains CORS, CSP, and cookie security configurations.
 
 import os
 
+from api.constants import DEFAULT_TRUSTED_PROXY_CIDRS
+
 # Import from base module for FRONTEND_DOMAINS_clean and DEBUG
 from .base import DEBUG, FRONTEND_DOMAINS_clean
 
@@ -14,13 +16,22 @@ from .base import DEBUG, FRONTEND_DOMAINS_clean
 # accidentally enabling HTTPS redirects.
 ENABLE_SSL = os.getenv("ENABLE_SSL", "False").lower() == "true"
 
+# Comma-separated CIDRs of reverse proxies whose forwarding headers are
+# trusted by api.utils.ip.get_client_ip. Cloudflare edge ranges are always
+# trusted for CF-Connecting-IP / True-Client-IP. Keep in sync with
+# nginx/snippets/real-ip.conf.
+TRUSTED_PROXY_CIDRS = [
+    cidr.strip()
+    for cidr in (
+        os.getenv("TRUSTED_PROXY_CIDRS") or ",".join(DEFAULT_TRUSTED_PROXY_CIDRS)
+    ).split(",")
+    if cidr.strip()
+]
+
 #####CORS Settings#####
 
 CORS_ALLOW_CREDENTIALS = True
-if DEBUG:
-    CORS_ALLOW_ALL_ORIGINS = True  # Only in development
-else:
-    CORS_ALLOWED_ORIGINS = FRONTEND_DOMAINS_clean
+CORS_ALLOWED_ORIGINS = FRONTEND_DOMAINS_clean
 
 # CSRF
 CSRF_TRUSTED_ORIGINS = FRONTEND_DOMAINS_clean
@@ -48,9 +59,15 @@ CSP_FRAME_SRC = ["'self'", "https://accounts.clerk.dev"]  # For embedded iframes
 
 
 #####Cookies#####
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
 if ENABLE_SSL:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True
     SESSION_COOKIE_SECURE = True
     CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "31536000"))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = True
+    SECURE_HSTS_PRELOAD = True
 #####Cookies#####

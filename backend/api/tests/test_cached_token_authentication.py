@@ -9,7 +9,6 @@ Run explicitly:
     cd backend && pytest api/tests/test_cached_token_authentication.py -v
 """
 
-import uuid
 from datetime import timedelta
 
 import pytest
@@ -27,6 +26,7 @@ from api.authentication import (
     invalidate_user_token_cache,
 )
 from api.redis_keys import get_token_auth_cache_key
+from users.tokens import hash_token
 
 pytestmark = [pytest.mark.django_db, pytest.mark.fast]
 
@@ -194,14 +194,15 @@ def test_password_reset_invalidates_the_old_cached_token(api_client, user):
     assert api_client.get(ME_URL).status_code == 200
     assert cache.get(get_token_auth_cache_key(old_key)) is not None
 
-    user.password_reset_token = uuid.uuid4()
+    raw_token = "cached-reset-token"
+    user.password_reset_token = hash_token(raw_token)
     user.password_reset_token_expires = timezone.now() + timedelta(hours=1)
     user.save(update_fields=["password_reset_token", "password_reset_token_expires"])
 
     response = api_client.post(
         RESET_PASSWORD_URL,
         {
-            "token": str(user.password_reset_token),
+            "token": raw_token,
             "new_password": "Str0ng-Passw0rd-123",
         },
         format="json",

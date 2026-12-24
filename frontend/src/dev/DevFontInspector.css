@@ -1,0 +1,207 @@
+.dev-fonts {
+  position: fixed;
+  right: var(--spacing-md);
+  bottom: var(--spacing-md);
+  z-index: 1100;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: var(--spacing-sm);
+  max-width: calc(100vw - var(--spacing-md) - var(--spacing-md));
+  font-family: var(--font-sans);
+}
+
+.dev-fonts__toggle {
+  min-height: 44px;
+  padding: 0 var(--spacing-lg);
+  border: 1px solid var(--palette-primary);
+  border-radius: var(--radius-sm);
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
+}
+
+.dev-fonts__toggle:hover,
+.dev-fonts__toggle[aria-expanded="true"] {
+  background-color: var(--hover-bg);
+}
+
+.dev-fonts__toggle:focus-visible,
+.dev-fonts__action:focus-visible,
+.dev-fonts__select:focus-visible,
+.dev-fonts__input:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.dev-fonts__panel {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - var(--spacing-md) - var(--spacing-md)));
+  max-height: min(60vh, 480px);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+}
+
+.dev-fonts__header {
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-sm);
+}
+
+.dev-fonts__title {
+  margin: 0 0 var(--spacing-xs);
+  font-family: inherit;
+  font-size: var(--font-md);
+  font-weight: var(--font-semibold);
+  color: var(--text-color);
+}
+
+.dev-fonts__hint {
+  margin: 0;
+  font-size: var(--font-xs);
+  line-height: 1.4;
+  color: var(--muted-text);
+}
+
+.dev-fonts__empty {
+  margin: 0;
+  padding: var(--spacing-lg);
+  font-size: var(--font-sm);
+  color: var(--muted-text);
+}
+
+.dev-fonts__list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-color);
+  list-style: none;
+}
+
+.dev-fonts__row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-md) var(--spacing-lg);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.dev-fonts__row:last-child {
+  border-bottom: 0;
+}
+
+.dev-fonts__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.dev-fonts__label-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--spacing-sm);
+  min-width: 0;
+}
+
+.dev-fonts__family {
+  font-size: var(--font-sm);
+  font-weight: var(--font-semibold);
+  color: var(--text-color);
+  overflow-wrap: anywhere;
+}
+
+.dev-fonts__count {
+  flex-shrink: 0;
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+}
+
+.dev-fonts__stack {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dev-fonts__select,
+.dev-fonts__input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-color);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-sm);
+}
+
+.dev-fonts__select {
+  cursor: pointer;
+}
+
+.dev-fonts__input {
+  cursor: text;
+}
+
+.dev-fonts__status {
+  margin: 0;
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+  overflow-wrap: anywhere;
+}
+
+.dev-fonts__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border-top: 1px solid var(--border-color);
+}
+
+.dev-fonts__action {
+  min-height: 44px;
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  cursor: pointer;
+}
+
+.dev-fonts__action:hover:not(:disabled) {
+  background-color: var(--hover-bg);
+}
+
+.dev-fonts__action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .dev-fonts {
+    right: var(--spacing-sm);
+    bottom: var(--spacing-sm);
+    max-width: calc(100vw - var(--spacing-sm) - var(--spacing-sm));
+  }
+
+  .dev-fonts__panel {
+    width: min(360px, calc(100vw - var(--spacing-sm) - var(--spacing-sm)));
+  }
+}

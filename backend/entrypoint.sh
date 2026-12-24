@@ -47,9 +47,11 @@ python manage.py test_services_integration
 echo "Running migrations..."
 python manage.py migrate
 
-# Create superuser if needed
-echo "Creating superuser if it doesn't exist..."
-python manage.py create_superuser
+# Create superuser only when an explicit password is configured (fail closed)
+if [ -n "${DJANGO_SUPERUSER_PASSWORD:-}" ]; then
+    echo "Creating superuser if it doesn't exist..."
+    python manage.py create_superuser
+fi
 
 # Initialize feature flags
 echo "Initializing feature flags..."

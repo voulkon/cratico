@@ -1,0 +1,213 @@
+<div class="ai-model-selector" data-ai-model-selector>
+  <div class="ai-model-toolbar">
+    <input type="search" class="ai-model-search" placeholder="Filter by model ID or name..." aria-label="Filter AI models">
+    <span class="ai-model-count"></span>
+    <button type="button" class="ai-model-btn ai-select-visible">Select visible</button>
+    <button type="button" class="ai-model-btn ai-clear-visible">Clear visible</button>
+  </div>
+  <div class="ai-model-table-wrap">
+    <table class="ai-model-table">
+      <thead>
+        <tr>
+          <th class="ai-model-col-check">
+            <input type="checkbox" class="ai-toggle-all" aria-label="Toggle all visible models">
+          </th>
+          <th class="ai-model-col-sortable" data-sort-key="name">Model <span class="ai-sort-ind">↕</span></th>
+          <th class="ai-model-col-sortable ai-num" data-sort-key="context">Context <span class="ai-sort-ind">↕</span></th>
+          <th class="ai-model-col-sortable ai-num" data-sort-key="priceIn">$/M in <span class="ai-sort-ind">↕</span></th>
+          <th class="ai-model-col-sortable ai-num" data-sort-key="priceOut">$/M out <span class="ai-sort-ind">↕</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for m in widget.records %}
+        <tr
+          class="ai-model-row{% if m.checked %} ai-model-row--selected{% endif %}"
+          data-model-id="{{ m.id }}"
+          data-name="{{ m.name|lower }}"
+          data-context="{{ m.context_sort }}"
+          data-price-in="{{ m.price_in_sort }}"
+          data-price-out="{{ m.price_out_sort }}"
+        >
+          <td class="ai-model-col-check">
+            <input
+              type="checkbox"
+              name="{{ widget.name }}"
+              value="{{ m.id }}"
+              id="{{ widget.attrs.id }}_{{ forloop.counter0 }}"
+              class="ai-model-checkbox"
+              aria-label="Allow {{ m.id }}"
+              {% if m.checked %}checked{% endif %}
+            >
+          </td>
+          <td class="ai-model-name-cell">
+            <label for="{{ widget.attrs.id }}_{{ forloop.counter0 }}" class="ai-model-label">
+              <span class="ai-model-id">{{ m.id }}</span>
+              {% if m.badge %}<span class="ai-model-badge">{{ m.badge }}</span>{% endif %}
+              {% if m.name and m.name != m.id %}<span class="ai-model-name">{{ m.name }}</span>{% endif %}
+            </label>
+          </td>
+          <td class="ai-num">{{ m.context_display }}</td>
+          <td class="ai-num">{{ m.price_in_display }}</td>
+          <td class="ai-num">{{ m.price_out_display }}</td>
+        </tr>
+        {% empty %}
+        <tr class="ai-model-no-rows">
+          <td colspan="5">No models available. Add custom IDs below or sync from OpenRouter.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="ai-model-empty" hidden>No models match this filter.</div>
+</div>
+
+<style>
+  .ai-model-selector { max-width: 980px; }
+  .ai-model-toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+  .ai-model-search { flex: 1; min-width: 240px; max-width: 420px; padding: 6px 8px; }
+  .ai-model-count { color: var(--body-quiet-color, #666); font-size: 12px; }
+  .ai-model-btn { padding: 5px 10px; cursor: pointer; }
+  .ai-model-table-wrap { max-height: 460px; overflow: auto; border: 1px solid var(--hairline-color, #ddd); border-radius: 4px; }
+  .ai-model-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .ai-model-table thead th { position: sticky; top: 0; z-index: 1; background: var(--darkened-bg, #f3f3f3); border-bottom: 1px solid var(--hairline-color, #ddd); padding: 7px 8px; text-align: left; white-space: nowrap; }
+  .ai-model-col-sortable { cursor: pointer; user-select: none; }
+  .ai-model-col-sortable:hover { color: var(--link-fg, #417690); }
+  .ai-model-col-sortable.ai-sorted-asc .ai-sort-ind::after { content: " ▲"; }
+  .ai-model-col-sortable.ai-sorted-desc .ai-sort-ind::after { content: " ▼"; }
+  .ai-model-table td { padding: 6px 8px; border-bottom: 1px solid var(--hairline-color, #eee); vertical-align: middle; }
+  .ai-model-row:hover { background: var(--selected-bg, #f5f5f5); }
+  .ai-model-row--selected { background: var(--selected-bg, #eef6f9); }
+  .ai-model-col-check { width: 28px; text-align: center; }
+  .ai-model-label { display: block; cursor: pointer; }
+  .ai-model-id { display: block; font-family: monospace; font-weight: 600; }
+  .ai-model-name { display: block; color: var(--body-quiet-color, #666); font-size: 11px; }
+  .ai-model-badge { display: inline-block; margin-top: 2px; padding: 1px 5px; border-radius: 3px; background: #eee; color: #666; font-size: 10px; }
+  .ai-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .ai-model-empty { padding: 10px; color: var(--body-quiet-color, #666); }
+</style>
+
+<script>
+  (function () {
+    document.querySelectorAll("[data-ai-model-selector]").forEach(function (root) {
+      if (root.dataset.aiModelReady) return;
+      root.dataset.aiModelReady = "1";
+
+      var tbody = root.querySelector("tbody");
+      var rows = Array.prototype.slice.call(tbody.querySelectorAll(".ai-model-row"));
+      var search = root.querySelector(".ai-model-search");
+      var count = root.querySelector(".ai-model-count");
+      var empty = root.querySelector(".ai-model-empty");
+      var table = root.querySelector(".ai-model-table");
+      var wrap = root.querySelector(".ai-model-table-wrap");
+      var sortKey = null;
+      var sortDir = 1;
+
+      function updateRowHighlight(row) {
+        var checked = row.querySelector(".ai-model-checkbox").checked;
+        row.classList.toggle("ai-model-row--selected", checked);
+      }
+
+      function visibleRows() {
+        return rows.filter(function (row) {
+          return !row.hidden;
+        });
+      }
+
+      function updateCount() {
+        var visible = visibleRows().length;
+        var selected = rows.filter(function (row) {
+          return row.querySelector(".ai-model-checkbox").checked;
+        }).length;
+        count.textContent = selected + " selected / " + visible + " shown / " + rows.length + " total";
+      }
+
+      function applyFilter() {
+        var q = (search.value || "").trim().toLowerCase();
+        var shown = 0;
+        rows.forEach(function (row) {
+          var haystack = (row.dataset.modelId + " " + row.dataset.name).toLowerCase();
+          var match = !q || haystack.indexOf(q) !== -1;
+          row.hidden = !match;
+          if (match) shown++;
+        });
+        empty.hidden = shown !== 0;
+        wrap.hidden = shown === 0;
+        updateCount();
+      }
+
+      function sortValue(row, key) {
+        if (key === "name") return row.dataset.name || "";
+        var raw = key === "context" ? row.dataset.context : key === "priceIn" ? row.dataset.priceIn : row.dataset.priceOut;
+        if (raw === "" || raw === undefined) return Infinity;
+        var num = Number(raw);
+        return Number.isFinite(num) ? num : Infinity;
+      }
+
+      function sortRows(key) {
+        if (sortKey === key) {
+          sortDir = -sortDir;
+        } else {
+          sortKey = key;
+          sortDir = 1;
+        }
+        rows.sort(function (a, b) {
+          var av = sortValue(a, key);
+          var bv = sortValue(b, key);
+          if (av < bv) return -sortDir;
+          if (av > bv) return sortDir;
+          return 0;
+        });
+        rows.forEach(function (row) {
+          tbody.appendChild(row);
+        });
+        root.querySelectorAll("[data-sort-key]").forEach(function (th) {
+          th.classList.remove("ai-sorted-asc", "ai-sorted-desc");
+          if (th.dataset.sortKey === key) {
+            th.classList.add(sortDir === 1 ? "ai-sorted-asc" : "ai-sorted-desc");
+          }
+        });
+      }
+
+      root.querySelectorAll("[data-sort-key]").forEach(function (th) {
+        th.addEventListener("click", function () {
+          sortRows(th.dataset.sortKey);
+        });
+      });
+
+      search.addEventListener("input", applyFilter);
+
+      root.querySelector(".ai-select-visible").addEventListener("click", function () {
+        visibleRows().forEach(function (row) {
+          row.querySelector(".ai-model-checkbox").checked = true;
+          updateRowHighlight(row);
+        });
+        updateCount();
+      });
+
+      root.querySelector(".ai-clear-visible").addEventListener("click", function () {
+        visibleRows().forEach(function (row) {
+          row.querySelector(".ai-model-checkbox").checked = false;
+          updateRowHighlight(row);
+        });
+        updateCount();
+      });
+
+      root.querySelector(".ai-toggle-all").addEventListener("change", function (event) {
+        visibleRows().forEach(function (row) {
+          row.querySelector(".ai-model-checkbox").checked = event.target.checked;
+          updateRowHighlight(row);
+        });
+        updateCount();
+      });
+
+      tbody.addEventListener("change", function (event) {
+        if (!event.target.classList.contains("ai-model-checkbox")) return;
+        var row = event.target.closest(".ai-model-row");
+        if (row) updateRowHighlight(row);
+        updateCount();
+      });
+
+      applyFilter();
+    });
+  })();
+</script>

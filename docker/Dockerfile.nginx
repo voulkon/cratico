@@ -6,6 +6,9 @@ RUN apk add --no-cache apache2-utils
 # Copy nginx config (will be overridden by volume mount anyway)
 COPY nginx/local.nginx.conf /etc/nginx/conf.d/default.conf
 
+# Trusted-proxy / forwarding-header snippets included by the server configs
+COPY nginx/snippets /etc/nginx/snippets
+
 # Copy the generation script
 COPY nginx/generate_htpasswd.sh /docker-entrypoint.d/10-generate-htpasswd.sh
 RUN chmod +x /docker-entrypoint.d/10-generate-htpasswd.sh

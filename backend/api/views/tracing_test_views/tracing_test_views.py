@@ -1,41 +1,23 @@
 import time
 
 import requests
+from django.contrib.admin.views.decorators import staff_member_required
 from django.contrib.auth import get_user_model
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
-from drf_yasg import openapi
-from drf_yasg.utils import swagger_auto_schema
+from django.views.decorators.http import require_GET
 from loguru import logger
 from opentelemetry import trace
 from rest_framework.decorators import api_view, permission_classes
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import IsAdminUser
 from rest_framework.response import Response
 
 CustomUser = get_user_model()
 
+MAX_DEBUG_DELAY_SECONDS = 10
 
-@swagger_auto_schema(
-    method="get",
-    operation_description="Test basic OpenTelemetry tracing functionality",
-    responses={
-        200: openapi.Response(
-            description="Tracing test successful",
-            examples={
-                "application/json": {
-                    "status": "success",
-                    "message": "Tracing test completed",
-                    "users_count": 1,
-                    "method": "GET",
-                    "path": "/api/debug-tracing/test-tracing/",
-                    "user_model": "CustomUser",
-                }
-            },
-        )
-    },
-)
+
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def test_tracing(request):
     """
     Test basic OpenTelemetry tracing functionality.
@@ -91,23 +73,8 @@ def test_tracing(request):
         return Response({"status": "error", "error": str(e)}, status=500)
 
 
-@swagger_auto_schema(
-    method="get",
-    operation_description="Check OpenTelemetry environment and connectivity",
-    responses={
-        200: openapi.Response(
-            description="Environment check results",
-            examples={
-                "application/json": {
-                    "environment": {"JAEGER_HOST": "jaeger", "JAEGER_PORT": "4317"},
-                    "connectivity": {"jaeger:4317": "connected"},
-                }
-            },
-        )
-    },
-)
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def debug_environment(request):
     """
     Check OpenTelemetry environment variables and Jaeger connectivity.
@@ -161,24 +128,8 @@ def debug_environment(request):
     )
 
 
-@swagger_auto_schema(
-    method="post",
-    operation_description="Test Celery task tracing",
-    responses={
-        200: openapi.Response(
-            description="Celery task triggered",
-            examples={
-                "application/json": {
-                    "status": "task_triggered",
-                    "task_id": "8d5cf89a-5d29-4a25-8630-89562594db9f",
-                    "message": "Check Jaeger for celery traces in ~30 seconds",
-                }
-            },
-        )
-    },
-)
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def test_celery_tracing(request):
     """
     Test Celery task tracing by triggering a real registered task.
@@ -201,13 +152,19 @@ def test_celery_tracing(request):
        - Any errors if task failed
     """
     try:
-        # Import the properly registered task
-        from api.tasks import test_tracing_task
+        try:
+            delay_seconds = (
+                int(request.data.get("delay", 3)) if hasattr(request, "data") else 3
+            )
+        except (TypeError, ValueError):
+            return Response(
+                {"status": "error", "error": "delay must be an integer"},
+                status=400,
+            )
+        delay_seconds = max(0, min(delay_seconds, MAX_DEBUG_DELAY_SECONDS))
 
-        # Get delay from request (default 3 seconds)
-        delay_seconds = (
-            int(request.data.get("delay", 3)) if hasattr(request, "data") else 3
-        )
+        # Import the properly registered task
+        from api.tasks.debug_tracing import test_tracing_task
 
         # Trigger the task
         task = test_tracing_task.delay(delay_seconds)
@@ -233,7 +190,8 @@ def test_celery_tracing(request):
         )
 
 
-@csrf_exempt
+@staff_member_required
+@require_GET
 def test_error_tracing(request):
     """
     Test error tracing by simulating and handling exceptions.
@@ -276,7 +234,8 @@ def test_error_tracing(request):
         return JsonResponse({"status": "error", "error": str(e)}, status=500)
 
 
-@csrf_exempt
+@staff_member_required
+@require_GET
 def test_nested_tracing(request):
     """
     Test nested spans to show parent-child relationships in traces.
@@ -309,27 +268,12 @@ def test_nested_tracing(request):
 
             # Nested span for database operations with CustomUser
             with tracer.start_as_current_span("database-operations") as db_span:
-                users = list(CustomUser.objects.all()[:5])
-                db_span.set_attribute("users.queried", len(users))
-
-                # Also get some user-specific attributes if they exist
-                if users:
-                    first_user = users[0]
-                    db_span.set_attribute("first_user.id", str(first_user.id))
-                    if hasattr(first_user, "email"):
-                        db_span.set_attribute("first_user.email", first_user.email)
+                user_count = CustomUser.objects.count()
+                db_span.set_attribute("users.queried", user_count)
 
             # Another nested span
             with tracer.start_as_current_span("processing") as proc_span:
-                processed_data = []
-                for user in users:
-                    user_data = {"id": user.id}
-                    if hasattr(user, "username"):
-                        user_data["username"] = user.username
-                    if hasattr(user, "email"):
-                        user_data["email"] = user.email
-                    processed_data.append(user_data)
-
+                processed_data = list(range(user_count))
                 proc_span.set_attribute("data.processed", len(processed_data))
 
         return JsonResponse(
@@ -345,83 +289,9 @@ def test_nested_tracing(request):
         return JsonResponse({"status": "error", "error": str(e)}, status=500)
 
 
-@csrf_exempt
-def test_user_operations(request):
-    """
-    Test operations with CustomUser model to verify database tracing.
-
-    WHAT IT DOES:
-    - Tests user creation and querying operations
-    - Shows database query patterns in traces
-    - Demonstrates how ORM operations appear in traces
-
-    HOW TO CHECK IN JAEGER:
-    1. Run: curl http://localhost:8000/api/debug-tracing/test-user-operations/
-    2. Go to http://localhost:16686
-    3. Select service: "diavgeia-django"
-    4. Look for operation: "user-operations-test"
-    5. Click on the trace to see:
-       - Database query spans (auto-generated by psycopg2 instrumentation)
-       - SQL execution times
-       - Query patterns (SELECT, INSERT, etc.)
-       - Custom attributes about user operations
-    """
-    try:
-        tracer = trace.get_tracer(__name__)
-
-        with tracer.start_as_current_span("user-operations-test") as span:
-            span.set_attribute("operation.type", "user_crud_test")
-
-            # Test creating a user (if you have the right fields)
-            with tracer.start_as_current_span("create_user") as create_span:
-                # This assumes your CustomUser has these fields - adjust as needed
-                test_user_data = {
-                    "username": "test_tracing_user",
-                    "email": "test@tracing.local",
-                }
-
-                # Check what fields your CustomUser actually has
-                user_fields = [f.name for f in CustomUser._meta.get_fields()]
-                create_span.set_attribute("user.fields", str(user_fields))
-
-                # Only create if we can (you might need to handle this differently)
-                try:
-                    # This is just an example - adjust based on your CustomUser model
-                    test_user, created = CustomUser.objects.get_or_create(
-                        username=test_user_data["username"], defaults=test_user_data
-                    )
-                    create_span.set_attribute("user.created", created)
-                    create_span.set_attribute("user.id", str(test_user.id))
-                except Exception as e:
-                    create_span.set_attribute("user.create_error", str(e))
-                    # Just query existing users instead
-                    test_user = CustomUser.objects.first()
-                    create_span.set_attribute("user.used_existing", True)
-
-            # Test querying users
-            with tracer.start_as_current_span("query_users") as query_span:
-                user_count = CustomUser.objects.count()
-                recent_users = list(CustomUser.objects.order_by("-id")[:3])
-                query_span.set_attribute("users.total_count", user_count)
-                query_span.set_attribute("users.recent_count", len(recent_users))
-
-        return JsonResponse(
-            {
-                "status": "user_operations_complete",
-                "user_model": CustomUser.__name__,
-                "user_count": user_count,
-                "recent_users": len(recent_users),
-                "fields": user_fields,
-            }
-        )
-
-    except Exception as e:
-        return JsonResponse({"status": "error", "error": str(e)}, status=500)
-
-
 # Add this enhanced version to see more spans
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def test_tracing_verbose(request):
     """Enhanced tracing test with more visible operations"""
     try:
@@ -437,21 +307,8 @@ def test_tracing_verbose(request):
                 user_count = CustomUser.objects.count()
                 list(CustomUser.objects.all()[:3])  # DB activity for tracing
 
-                # Create a user to generate INSERT
-                from django.utils import timezone
-
-                test_username = f"trace_test_{int(timezone.now().timestamp())}"
-
-                try:
-                    new_user = CustomUser.objects.create(
-                        username=test_username, email=f"{test_username}@example.com"
-                    )
-                    db_span.set_attribute("user.created_id", new_user.id)
-                except:
-                    db_span.set_attribute("user.creation", "failed")
-
                 db_span.set_attribute("users.total", user_count)
-                db_span.set_attribute("queries.executed", 3)
+                db_span.set_attribute("queries.executed", 2)
 
             # Force HTTP operations
             with tracer.start_as_current_span("external-calls") as http_span:
@@ -482,12 +339,8 @@ def test_tracing_verbose(request):
         return Response({"status": "error", "error": str(e)}, status=500)
 
 
-@swagger_auto_schema(
-    method="get",
-    operation_description="Force trace export to verify Jaeger connectivity",
-)
 @api_view(["GET"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def force_trace_export(request):
     """
     Force a trace export to verify Jaeger connectivity.
@@ -546,24 +399,8 @@ def force_trace_export(request):
         return Response({"status": "error", "error": str(e)}, status=500)
 
 
-@swagger_auto_schema(
-    method="post",
-    operation_description="Test simple Celery task",
-    responses={
-        200: openapi.Response(
-            description="Simple Celery task triggered",
-            examples={
-                "application/json": {
-                    "status": "task_triggered",
-                    "task_id": "simple-task-id",
-                    "message": "Simple task triggered successfully",
-                }
-            },
-        )
-    },
-)
 @api_view(["POST"])
-@permission_classes([AllowAny])
+@permission_classes([IsAdminUser])
 def test_simple_task(request):
     """
     Test simple Celery task to verify basic worker functionality.
@@ -581,7 +418,7 @@ def test_simple_task(request):
     5. Look for operation: "simple-celery-task"
     """
     try:
-        from api.tasks import test_simple_task
+        from api.tasks.debug_tracing import test_simple_task
 
         message = (
             request.data.get("message", "Hello from Django!")

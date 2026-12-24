@@ -4,6 +4,10 @@ Authentication settings.
 Contains AUTH_USER_MODEL and password validators.
 """
 
+import os
+
+from api.constants import DEFAULT_AUTH_THROTTLE_RATES
+
 # Custom user model
 AUTH_USER_MODEL = "users.CustomUser"
 
@@ -15,8 +19,13 @@ AUTHENTICATION_BACKENDS = [
 ]
 
 # Password policy settings
-# Minimum password length (change to 6, 8 or any other value as needed)
-MIN_PASSWORD_LENGTH = 2
+MIN_PASSWORD_LENGTH = 5
+
+# Auth endpoint throttles: requests/window per IP and per account/token.
+AUTH_THROTTLE_RATES = {
+    scope: os.getenv(f"AUTH_THROTTLE_{scope.upper()}", default)
+    for scope, default in DEFAULT_AUTH_THROTTLE_RATES.items()
+}
 
 # Password validation
 # https://docs.djangoproject.com/en/5.0/ref/settings/#auth-password-validators

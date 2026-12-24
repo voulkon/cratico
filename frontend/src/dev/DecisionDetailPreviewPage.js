@@ -127,6 +127,22 @@ const createDecisionHandler = (scenario) => ({ method, pathname }) => {
     return { data: { models: PREVIEW_AI_MODELS } };
   }
 
+  if (matchPath('/ai/decisions/:id/status', pathname)) {
+    const oneLiners = (PREVIEW_DECISION_DETAIL.one_liners || []).map(
+      ({ id, attempt, status }) => ({ id, attempt, status })
+    );
+    return {
+      data: {
+        decision_id: PREVIEW_DECISION_DETAIL.id,
+        one_liners: oneLiners,
+        default_one_liner_id: PREVIEW_DECISION_DETAIL.default_one_liner?.id ?? null,
+        one_liner_in_flight: oneLiners.some(
+          (a) => a.status === 'RUNNING' || a.status === 'PENDING'
+        ),
+      },
+    };
+  }
+
   if (matchPath('/decisions/:id/content', pathname)) {
     if (scenario === 'loading') return pending();
     if (scenario === 'no-document') return { data: { status: 'NOT_FOUND' } };

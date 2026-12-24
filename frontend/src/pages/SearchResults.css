@@ -234,7 +234,7 @@
   font-size: var(--font-sm);
   line-height: 1.6;
   color: var(--muted-text);
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: break-word;
   border-left: 4px solid var(--palette-primary);
@@ -285,7 +285,7 @@
 
 .search-results-metadata-text {
   color: var(--text-color);
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-family: var(--font-mono);
 }
 
 /* Highlight matching text */

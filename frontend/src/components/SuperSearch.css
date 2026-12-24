@@ -211,7 +211,7 @@
   font-size: var(--font-sm);
   line-height: 1.5;
   color: var(--muted-text);
-  font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }

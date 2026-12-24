@@ -22,6 +22,7 @@ import './DecisionAICards.css';
  *   onRegenerate         – () => void
  *   requesting           – true while the request is in flight
  *   variant              – 'summary' (default) | 'history'
+ *   requiresAuth         – prompt sign-in instead of running the action
  */
 const OneLinerAttemptsCard = ({
   attempts,
@@ -29,6 +30,7 @@ const OneLinerAttemptsCard = ({
   onRegenerate,
   requesting,
   variant,
+  requiresAuth,
 }) => {
   const { t } = useTranslation();
 
@@ -45,6 +47,19 @@ const OneLinerAttemptsCard = ({
   const actionLabel = current
     ? t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')
     : t('decisionDetail.createOneLiner', 'Create summary');
+
+  const handleAction = () => {
+    if (requiresAuth) {
+      window.dispatchEvent(new CustomEvent('authRequired', {
+        detail: {
+          supertitle: t('auth.signInToAi', 'AI Summary'),
+          message: t('auth.aiSignInExplanation', 'Sign in to generate AI summaries. AI usage is tied to your account.')
+        }
+      }));
+      return;
+    }
+    onRegenerate?.();
+  };
 
   const renderHistoryItem = (a) => {
     const isDefault = defaultOneLinerId === a.id;
@@ -132,7 +147,7 @@ const OneLinerAttemptsCard = ({
           <button
             type="button"
             className="ai-summary-icon-btn"
-            onClick={onRegenerate}
+            onClick={handleAction}
             disabled={requesting}
             title={actionLabel}
             aria-label={actionLabel}
@@ -145,7 +160,7 @@ const OneLinerAttemptsCard = ({
           <button
             type="button"
             className="ai-summary-icon-btn ai-summary-icon-btn--create"
-            onClick={onRegenerate}
+            onClick={handleAction}
             disabled={requesting}
             title={actionLabel}
             aria-label={actionLabel}
@@ -175,6 +190,7 @@ OneLinerAttemptsCard.propTypes = {
   onRegenerate: PropTypes.func,
   requesting: PropTypes.bool,
   variant: PropTypes.oneOf(['summary', 'history']),
+  requiresAuth: PropTypes.bool,
 };
 
 OneLinerAttemptsCard.defaultProps = {
@@ -183,6 +199,7 @@ OneLinerAttemptsCard.defaultProps = {
   onRegenerate: () => {},
   requesting: false,
   variant: 'summary',
+  requiresAuth: false,
 };
 
 export default OneLinerAttemptsCard;

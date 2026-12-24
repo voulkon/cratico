@@ -117,6 +117,11 @@ urlpatterns = [
         name="afm_entity_date_range",
     ),
     path(
+        "entity/afm/<str:afm>/gemi-status/",
+        entities_views.afm_entity_gemi_status,
+        name="afm_entity_gemi_status",
+    ),
+    path(
         "entity/afm/<str:afm>/request-fetch/",
         entities_views.request_afm_fetch,
         name="afm_entity_request_fetch",
@@ -158,7 +163,7 @@ urlpatterns = [
         relationship_decisions_api,
         name="relationship_decisions",
     ),
-    # Debug/tracing endpoints (TODO: move to debug module or remove in production)
+    # Admin-only tracing diagnostics (staff auth enforced in each view)
     path(
         "debug-tracing/test-tracing/",
         tracing_test_views.test_tracing,

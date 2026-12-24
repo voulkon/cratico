@@ -5,6 +5,7 @@ These endpoints provide schema information and available values
 needed by the frontend to build the subscription UI.
 """
 
+from api.utils.request_bounds import parse_limit
 from core.models.types import ActType
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -296,7 +297,7 @@ def decision_types_list(request):
     """
     search_term = request.query_params.get("search", "").strip()
     allowed_only = request.query_params.get("allowed_only", "true").lower() == "true"
-    limit = min(int(request.query_params.get("limit", 100)), 500)
+    limit = parse_limit(request, 100, max=500)
 
     # Build queryset
     queryset = ActType.objects.all()
@@ -379,7 +380,7 @@ def popular_decision_types(request):
     from core.models.decisions import Decision
     from django.db.models import Count
 
-    limit = min(int(request.query_params.get("limit", 20)), 100)
+    limit = parse_limit(request, 20, max=100)
 
     # Get decision types with counts
     popular = (

@@ -7,6 +7,24 @@ from diavgeia_project.security_tracing import get_client_ip, security_tracer
 
 
 class SecurityMonitoringMiddleware:
+    SENSITIVE_KEYS = frozenset(
+        {
+            "token",
+            "access_token",
+            "refresh_token",
+            "verification_token",
+            "reset_token",
+            "password",
+            "new_password",
+            "old_password",
+            "current_password",
+            "api_key",
+            "secret",
+            "otp",
+            "verification_code",
+        }
+    )
+
     def __init__(self, get_response):
         self.get_response = get_response
 
@@ -188,6 +206,8 @@ class SecurityMonitoringMiddleware:
 
     def _check_for_attacks(self, key, value, request):
         if not isinstance(value, str):
+            return
+        if str(key).lower() in self.SENSITIVE_KEYS:
             return
 
         for i, pattern in enumerate(self.compiled_patterns):

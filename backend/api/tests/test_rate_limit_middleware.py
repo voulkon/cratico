@@ -16,7 +16,9 @@ Cases:
      enforcement ACTIVE: N requests return 200 with decreasing
      X-RateLimit-Remaining; request N+1 returns 429 JSON with Remaining: 0 and
      X-RateLimit-Limit == the ANON_API_DAILY_LIMIT setting.
-  4. Exempt paths (/api/auth/*, /system/rate-limit/*) never 429 once throttled.
+  4. Rate-limit management (/system/rate-limit/*) never 429 once throttled; auth
+     endpoints are no longer exempt from the daily cap (they also have their own
+     per-route throttles in the views).
   5. A second client IP is independent (its own bucket).
   6. The anonymous cap is registered as an integer FeatureFlag, and a flag
      override (admin) takes precedence over the settings default.
@@ -43,11 +45,11 @@ unset.
 from contextlib import contextmanager
 from unittest.mock import patch
 
-import core.services.feature_flag_service as ffs
 import pytest
 from django.core.cache import cache
 from django.test import Client, override_settings
 
+import core.services.feature_flag_service as ffs
 from api.redis_keys import get_ip_ratelimit_key, get_user_ratelimit_key
 
 # Counted endpoint for enforcement tests: a trivial, always-200, non-DRF view
@@ -73,6 +75,7 @@ PUBLIC_CLIENT_B = "1.1.1.1"
 ENFORCED = dict(DEBUG=False, ALLOWED_HOSTS=["*"])
 # Same, with a small tunable anonymous limit so a burst reaches 429 quickly.
 from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
+
 ENFORCED_LIMIT_3 = dict(ENFORCED, ANON_API_DAILY_LIMIT=DEFAULT_ANON_API_DAILY_LIMIT)
 
 FF_PATH = "core.services.feature_flag_service.feature_flags.is_enabled"
@@ -168,6 +171,33 @@ class TestInfraGatewayExempt:
 
 
 # ---------------------------------------------------------------------------
+# 2b. Spoofed forwarding headers from an untrusted peer have no effect
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+class TestHeaderSpoofingDoesNotBypassLimit:
+    @override_settings(**ENFORCED_LIMIT_3)
+    def test_spoofed_loopback_headers_do_not_exempt_public_peer(self):
+        """A public TCP peer cannot fake X-Real-IP / X-Forwarded-For /
+        CF-Connecting-IP as loopback to dodge the limiter."""
+        client = Client(REMOTE_ADDR=PUBLIC_CLIENT_A)
+        limit = ENFORCED_LIMIT_3["ANON_API_DAILY_LIMIT"]
+        spoofed = {
+            "HTTP_X_REAL_IP": "127.0.0.1",
+            "HTTP_X_FORWARDED_FOR": "127.0.0.1",
+            "HTTP_CF_CONNECTING_IP": "127.0.0.1",
+        }
+
+        for i in range(1, limit + 1):
+            response = client.get(API_PATH, **spoofed)
+            assert response.status_code == 200, f"request {i} should be allowed"
+            assert int(response["X-RateLimit-Remaining"]) == limit - i
+
+        assert client.get(API_PATH, **spoofed).status_code == 429
+
+
+# ---------------------------------------------------------------------------
 # 3. Public client behind the gateway IS enforced
 # ---------------------------------------------------------------------------
 
@@ -222,16 +252,16 @@ class TestBannedIPSkipsLimiter:
 
 
 # ---------------------------------------------------------------------------
-# 4. Exempt paths are never 429 once throttled
+# 4. Only rate-limit management is exempt from the daily cap
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.django_db
 class TestExemptPaths:
     @override_settings(**ENFORCED_LIMIT_3)
-    def test_auth_path_never_429_after_throttle(self):
-        """Once this IP is throttled on a normal API endpoint, /api/auth/* must
-        still pass through untouched (never 429)."""
+    def test_auth_path_is_throttled_with_global_limit(self):
+        """The blanket /api/auth/* exemption is gone: an exhausted IP is
+        throttled before reaching auth views."""
         client = _gateway_client()
         limit = ENFORCED_LIMIT_3["ANON_API_DAILY_LIMIT"]
 
@@ -241,7 +271,7 @@ class TestExemptPaths:
         assert client.get(API_PATH, **_as(PUBLIC_CLIENT_A)).status_code == 429
 
         response = client.get("/api/auth/login/", **_as(PUBLIC_CLIENT_A))
-        assert response.status_code != 429, "exempt auth path was throttled"
+        assert response.status_code == 429
 
     @override_settings(**ENFORCED_LIMIT_3)
     def test_rate_limit_management_path_never_429_after_throttle(self):
@@ -315,9 +345,7 @@ class TestHybridFlagOverride:
                 return 3
             return real_get_value(key, default=default)
 
-        with patch.object(
-            ffs.feature_flags, "get_value", side_effect=fake_get_value
-        ):
+        with patch.object(ffs.feature_flags, "get_value", side_effect=fake_get_value):
             for _ in range(3):
                 response = client.get(API_PATH, **_as(PUBLIC_CLIENT_A))
                 assert response.status_code == 200

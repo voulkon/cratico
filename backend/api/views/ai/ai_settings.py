@@ -23,6 +23,14 @@ from rest_framework.response import Response
 from core.ai_services.providers.openrouter import OpenRouterProvider
 from core.models.user_ai_model_preference import UserAIModelPreference
 from core.models.user_ai_settings import UserAISettings
+from core.services.ai_guard import (
+    AICallGuardError,
+    ai_allow_all_models,
+    allowed_models,
+    clamp_max_tokens,
+    system_key_allowance_status,
+    validate_ai_model,
+)
 from core.services.openrouter_sync_service import OpenRouterModelSyncService
 
 _MODELS_CACHE_KEY = "openrouter_models_v1"
@@ -107,6 +115,7 @@ def ai_settings(request):
             r.has_own_key for r in UserAISettings.objects.filter(user=request.user)
         )
         payload["key_mode"] = "BYOK" if has_active_byok else "SYSTEM"
+        payload.update(system_key_allowance_status(request.user))
         return Response(payload)
 
     # PUT — update (or lazily create) the default row
@@ -211,6 +220,14 @@ def test_key(request):
     return Response(result)
 
 
+def _visible_models(models: list[dict]) -> list[dict]:
+    """Filter the catalogue down to models the AI guard will accept."""
+    if ai_allow_all_models():
+        return models
+    allow = allowed_models()
+    return [m for m in models if m.get("id") in allow]
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def list_models(request):
@@ -218,11 +235,12 @@ def list_models(request):
 
     Public endpoint — no authentication required.  When an authenticated user
     has a BYOK key, their key is used to fetch the catalogue; otherwise the
-    system key is used.
+    system key is used.  The response is filtered by the AI model allowlist so
+    the picker never offers models the guard would reject.
     """
     cached = cache.get(_MODELS_CACHE_KEY)
     if cached is not None:
-        return Response({"models": cached, "cached": True})
+        return Response({"models": _visible_models(cached), "cached": True})
 
     try:
         # Use the user's key if available, else system key
@@ -234,7 +252,7 @@ def list_models(request):
         api_key = obj.get_api_key() if obj and obj.has_own_key else None
         models = OpenRouterProvider.list_models(api_key=api_key)
         cache.set(_MODELS_CACHE_KEY, models, _MODELS_CACHE_TTL)
-        return Response({"models": models, "cached": False})
+        return Response({"models": _visible_models(models), "cached": False})
     except Exception as exc:
         return Response(
             {"error": f"Failed to fetch models: {exc}"},
@@ -278,12 +296,21 @@ def model_preference(request):
         return Response({
             "preferred_model": pref.preferred_model,
             "max_tokens": pref.max_tokens,
+            "skip_ai_confirmation": pref.skip_ai_confirmation,
         })
 
     # PUT
     model = request.data.get("preferred_model")
     if model == "":
         model = None
+    if model is not None:
+        try:
+            model = validate_ai_model(model)
+        except AICallGuardError as exc:
+            return Response(
+                {"error": exc.code, "detail": str(exc)},
+                status=400,
+            )
     pref.preferred_model = model
 
     update_fields = ["preferred_model", "updated_at"]
@@ -293,16 +320,20 @@ def model_preference(request):
             pref.max_tokens = None
         else:
             try:
-                pref.max_tokens = int(raw)
+                pref.max_tokens = clamp_max_tokens(int(raw))
             except (TypeError, ValueError):
                 return Response(
                     {"error": "max_tokens must be an integer"},
                     status=400,
                 )
         update_fields.append("max_tokens")
+    if "skip_ai_confirmation" in request.data:
+        pref.skip_ai_confirmation = bool(request.data.get("skip_ai_confirmation"))
+        update_fields.append("skip_ai_confirmation")
 
     pref.save(update_fields=update_fields)
     return Response({
         "preferred_model": pref.preferred_model,
         "max_tokens": pref.max_tokens,
+        "skip_ai_confirmation": pref.skip_ai_confirmation,
     })

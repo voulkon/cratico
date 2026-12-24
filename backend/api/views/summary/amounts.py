@@ -12,6 +12,7 @@ from dateutil.relativedelta import relativedelta
 from django.db.models import Count, F
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import InvalidQueryParam, parse_limit
 from rest_framework.response import Response
 
 
@@ -146,6 +147,8 @@ def company_transactions_summary(request, afm):
             }
         )
 
+    except InvalidQueryParam:
+        raise
     except Exception as e:
         return Response({"error": str(e)}, status=500)
 
@@ -287,6 +290,8 @@ def organization_expenditures_summary(request, organization_uid):
             }
         )
 
+    except InvalidQueryParam:
+        raise
     except Exception as e:
         return Response({"error": str(e)}, status=500)
 
@@ -304,7 +309,7 @@ def top_transactions(request):
     try:
         # Get query parameters
         period = request.GET.get("period", "1y")
-        limit = min(int(request.GET.get("limit", 20)), 100)  # Cap at 100
+        limit = parse_limit(request, 20, max=100)
 
         # Calculate date filters based on period
         end_date = datetime.now()
@@ -379,5 +384,7 @@ def top_transactions(request):
 
         return Response({"period": period, "results": results})
 
+    except InvalidQueryParam:
+        raise
     except Exception as e:
         return Response({"error": str(e)}, status=500)

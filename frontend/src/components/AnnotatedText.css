@@ -2,7 +2,7 @@
 .annotated-text-content {
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: var(--font-mono, 'SF Mono', 'Fira Code', monospace);
+  font-family: var(--font-mono);
   font-size: var(--font-sm, 13px);
   line-height: 1.6;
   margin: 0;

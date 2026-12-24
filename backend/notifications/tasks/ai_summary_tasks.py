@@ -90,6 +90,16 @@ def summarize_notification_batch(self, batch_id, manual_override=False):
         logger.info(f"Batch {batch_id}: user-level AI summaries disabled, skipping")
         return {"batch_id": batch_id, "status": "skipped"}
 
+    from core.services.ai_guard import ai_kill_switch_engaged
+
+    if ai_kill_switch_engaged():
+        mark_summary_skipped(
+            batch,
+            AISummarySkipReason.PROVIDER_ERROR,
+            "AI calls are disabled by the kill switch",
+        )
+        return {"batch_id": batch_id, "status": "skipped"}
+
     # Mark as running and clear any previous skip/error detail.
     batch.ai_summary_status = "RUNNING"
     batch.ai_summary_skip_reason = None
@@ -149,15 +159,24 @@ def summarize_notification_batch(self, batch_id, manual_override=False):
         allowance = subscription_new_decision_allowance(
             subscription, exclude_batch_id=batch.id
         )
-        if manual_override:
-            allowance = len(uncached)
-        elif not user_has_ai_budget(subscription.user_id):
+        if not user_has_ai_budget(subscription.user_id):
             allowance = 0
+        if allowance:
+            from core.models.user_ai_settings import UserAISettings
+            from core.services.ai_guard import (
+                AIBudgetExceededError,
+                check_system_cap,
+            )
+
+            ai_settings = UserAISettings.get_default_for_user(subscription.user)
+            if ai_settings is None or not ai_settings.has_own_key:
+                try:
+                    check_system_cap()
+                except AIBudgetExceededError:
+                    allowance = 0
 
         max_new = min(len(uncached), allowance)
-        skip_aggregate = (
-            not manual_override and allowance == 0
-        )
+        skip_aggregate = allowance == 0
 
         batch.ai_summary_cached_count = len(cached)
         # Only allowed provider calls count against the daily budget; items

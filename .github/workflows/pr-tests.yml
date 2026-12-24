@@ -288,4 +288,5 @@ jobs:
           clerk-publishable-key: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
           clerk-secret-key: ${{ secrets.CLERK_SECRET_KEY }}
           clerk-jwt-public-key: ${{ secrets.CLERK_JWT_PUBLIC_KEY }}
+          clerk-jwt-audience: ${{ secrets.CLERK_JWT_AUDIENCE }}
 

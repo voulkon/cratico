@@ -24,13 +24,16 @@ Note: ``api/tests`` is not in ``pytest.ini`` ``testpaths`` — run explicitly:
 import pytest
 from django.test import override_settings
 from rest_framework.authtoken.models import Token
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework.test import APIRequestFactory
 from unittest.mock import patch
 
 from api.authentication import ClerkAuthentication
 from api.utils.auth_methods import (
+    clerk_config_issues,
     clerk_is_fully_configured,
     get_auth_methods,
+    get_clerk_jwt_public_key,
     get_clerk_publishable_key,
 )
 
@@ -46,13 +49,19 @@ FF_PATH = "core.services.feature_flag_service.feature_flags.is_enabled"
 CLERK_FULLY_CONFIGURED = {
     "USE_CLERK_AUTH": True,
     "CLERK_JWT_PUBLIC_KEY": (
-        "-----BEGIN PUBLIC KEY-----\nfake-test-key\n-----END PUBLIC KEY-----"
+        "-----BEGIN PUBLIC KEY-----\nZmFrZS10ZXN0LWtleQ==\n-----END PUBLIC KEY-----"
     ),
     "CLERK_SECRET_KEY": "sk_test_fake",
     "CLERK_PUBLISHABLE_KEY": "pk_test_fake",
+    "CLERK_JWT_AUDIENCE": "https://test.clerk.accounts.dev",
 }
 
-CLERK_KEYS = ("CLERK_JWT_PUBLIC_KEY", "CLERK_SECRET_KEY", "CLERK_PUBLISHABLE_KEY")
+CLERK_KEYS = (
+    "CLERK_JWT_PUBLIC_KEY",
+    "CLERK_SECRET_KEY",
+    "CLERK_PUBLISHABLE_KEY",
+    "CLERK_JWT_AUDIENCE",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -78,6 +87,60 @@ class TestClerkIsFullyConfigured:
     def test_false_when_any_key_empty_string(self, missing_key):
         with override_settings(**{**CLERK_FULLY_CONFIGURED, missing_key: ""}):
             assert clerk_is_fully_configured() is False
+
+    def test_false_when_secret_slot_holds_publishable_key(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_SECRET_KEY": "pk_test_fake"}
+        ):
+            assert clerk_is_fully_configured() is False
+
+    def test_false_when_publishable_slot_holds_non_publishable_value(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "not-a-pk-key"}
+        ):
+            assert clerk_is_fully_configured() is False
+
+    def test_issues_name_the_offending_variable_and_expected_prefix(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_SECRET_KEY": "pk_test_fake"}
+        ):
+            issues = clerk_config_issues()
+        assert any("CLERK_SECRET_KEY" in issue and "sk_" in issue for issue in issues)
+
+    def test_issues_explain_malformed_public_key(self):
+        with override_settings(
+            **{
+                **CLERK_FULLY_CONFIGURED,
+                "CLERK_JWT_PUBLIC_KEY": "not-a-pem-public-key",
+            }
+        ):
+            issues = clerk_config_issues()
+            assert get_clerk_jwt_public_key() is None
+        assert any("CLERK_JWT_PUBLIC_KEY" in issue for issue in issues)
+
+    def test_issues_explain_missing_jwt_audience(self):
+        with override_settings(**{**CLERK_FULLY_CONFIGURED, "CLERK_JWT_AUDIENCE": ""}):
+            issues = clerk_config_issues()
+        assert any(
+            "CLERK_JWT_AUDIENCE" in issue and "issuer" in issue for issue in issues
+        )
+
+    def test_no_issues_when_clerk_disabled(self):
+        with override_settings(
+            **{
+                **CLERK_FULLY_CONFIGURED,
+                "USE_CLERK_AUTH": False,
+                "CLERK_SECRET_KEY": "pk_test_fake",
+            }
+        ):
+            assert clerk_config_issues() == []
+
+    def test_jwt_public_key_formatted_when_fully_configured(self):
+        with override_settings(**CLERK_FULLY_CONFIGURED):
+            key = get_clerk_jwt_public_key()
+        assert key is not None
+        assert key.startswith("-----BEGIN PUBLIC KEY-----\n")
+        assert key.endswith("\n-----END PUBLIC KEY-----")
 
 
 class TestGetAuthMethods:
@@ -121,6 +184,12 @@ class TestGetClerkPublishableKey:
     @pytest.mark.parametrize("missing_key", CLERK_KEYS)
     def test_none_when_any_key_missing(self, missing_key):
         with override_settings(**{**CLERK_FULLY_CONFIGURED, missing_key: None}):
+            assert get_clerk_publishable_key() is None
+
+    def test_none_when_publishable_key_is_not_pk_prefixed(self):
+        with override_settings(
+            **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "sensitive-value"}
+        ):
             assert get_clerk_publishable_key() is None
 
 
@@ -188,6 +257,17 @@ class TestAuthConfigEndpoint:
 
     @override_settings(**{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": ""})
     def test_reports_django_only_when_a_key_is_missing(self, api_client):
+        with patch(FF_PATH, side_effect=lambda _name: False):
+            response = api_client.get(AUTH_CONFIG_URL)
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["auth_methods"] == ["django"]
+        assert payload["clerk_publishable_key"] is None
+
+    @override_settings(
+        **{**CLERK_FULLY_CONFIGURED, "CLERK_PUBLISHABLE_KEY": "sensitive-value"}
+    )
+    def test_never_exposes_non_publishable_value(self, api_client):
         with patch(FF_PATH, side_effect=lambda _name: False):
             response = api_client.get(AUTH_CONFIG_URL)
         assert response.status_code == 200
@@ -287,3 +367,101 @@ class TestStealthModeInteraction:
 
         assert response.status_code == 200
         assert response.json()["user"]["auth_method"] == "django"
+
+
+# ---------------------------------------------------------------------------
+# Clerk JWT claims validation (audience + issuer)
+# ---------------------------------------------------------------------------
+
+
+def _clerk_keypair():
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public_pem = (
+        private_key.public_key()
+        .public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        .decode()
+    )
+    return private_key, public_pem
+
+
+def _clerk_jwt(private_key, **overrides):
+    import time
+
+    import jwt
+
+    now = int(time.time())
+    payload = {
+        "sub": "user_test",
+        "email": "clerk@example.com",
+        "email_verified": True,
+        "iss": "https://test.clerk.accounts.dev",
+        "aud": "https://app.example.com",
+        "azp": "https://app.example.com",
+        "iat": now,
+        "nbf": now,
+        "exp": now + 3600,
+    }
+    payload.update(overrides)
+    token = jwt.encode(payload, private_key, algorithm="RS256")
+    return token if isinstance(token, str) else token.decode()
+
+
+@pytest.mark.django_db
+class TestClerkJwtValidation:
+    @pytest.fixture(scope="class")
+    def keypair(self):
+        return _clerk_keypair()
+
+    def _settings(self, public_pem):
+        return {
+            **CLERK_FULLY_CONFIGURED,
+            "CLERK_JWT_PUBLIC_KEY": public_pem,
+            "FRONTEND_DOMAINS": ["https://app.example.com"],
+        }
+
+    def _auth(self, token):
+        request = APIRequestFactory().get("/", HTTP_AUTHORIZATION=f"Bearer {token}")
+        return ClerkAuthentication().authenticate(request)
+
+    def test_valid_token_authenticates(self, keypair):
+        private_key, public_pem = keypair
+        with override_settings(**self._settings(public_pem)):
+            user, token = self._auth(_clerk_jwt(private_key))
+        assert user.email == "clerk@example.com"
+        assert user.clerk_id == "user_test"
+        assert token
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"aud": "https://other-app.example.com"},
+            {"azp": "https://other-app.example.com"},
+            {"aud": None, "azp": None},
+        ],
+    )
+    def test_wrong_or_missing_audience_rejected(self, keypair, overrides):
+        private_key, public_pem = keypair
+        with override_settings(**self._settings(public_pem)):
+            with pytest.raises(AuthenticationFailed):
+                self._auth(_clerk_jwt(private_key, **overrides))
+
+    def test_wrong_issuer_rejected(self, keypair):
+        private_key, public_pem = keypair
+        with override_settings(**self._settings(public_pem)):
+            with pytest.raises(AuthenticationFailed):
+                self._auth(
+                    _clerk_jwt(private_key, iss="https://other.clerk.accounts.dev")
+                )
+
+    def test_missing_configured_issuer_skips_clerk_auth(self, keypair):
+        private_key, public_pem = keypair
+        settings = self._settings(public_pem)
+        settings["CLERK_JWT_AUDIENCE"] = ""
+        with override_settings(**settings):
+            assert self._auth(_clerk_jwt(private_key)) is None

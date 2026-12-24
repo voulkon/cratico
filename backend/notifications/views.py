@@ -4,7 +4,14 @@ from django.db.models import Count, Max, Min
 from django.utils import timezone
 from loguru import logger
 from core.services.decision_projections import build_decision_card_context
+from api.constants import DEFAULT_NOTIFICATION_CHECK_THROTTLE_RATE
+from api.utils.action_rate_limit import check_action_rate_limit
+from api.utils.task_ownership import register_task_owner
 from notifications.constants import (
+    DEFAULT_CHECK_LOOKBACK_DAYS,
+    MAX_CHECK_LOOKBACK_DAYS,
+    MAX_SUBSCRIPTIONS_PER_USER,
+    MIN_CHECK_LOOKBACK_DAYS,
     SUBSCRIPTION_TYPE_ENTITY,
     SUBSCRIPTION_TYPE_FILTER,
     SUBSCRIPTION_TYPE_ORGANIZATION,
@@ -34,6 +41,7 @@ from notifications.serializers import (
 from notifications.utils import optimize_batch_decision_queryset
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from api.utils.request_bounds import parse_page_size
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -98,6 +106,28 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        if (
+            NotificationSubscription.objects.filter(user=request.user).count()
+            >= MAX_SUBSCRIPTIONS_PER_USER
+        ):
+            return Response(
+                {
+                    "error": "subscription_limit_reached",
+                    "detail": (
+                        "You can have at most "
+                        f"{MAX_SUBSCRIPTIONS_PER_USER} notification subscriptions."
+                    ),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+
         try:
             subscription = serializer.save()
         except (IntegrityError, ValidationError) as e:
@@ -132,6 +162,15 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
             instance, data=request.data, partial=partial
         )
         serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
         serializer.save()
         return Response(serializer.data)
 
@@ -143,8 +182,8 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         POST /api/notifications/subscriptions/{id}/check-now/
 
         Optional query params:
-        - lookback_days: Override - check specific number of days back (e.g., 30, 90)
-                        Defaults to 1 (yesterday's data) if not provided.
+        - lookback_days: Override - check specific number of days back.
+                        Clamped to 1-7 days. Defaults to 1 if not provided.
 
         Behavior:
         - Default (no lookback_days): Checks yesterday's decisions (1-day lookback)
@@ -160,21 +199,36 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
                 "check_mode": "override"
             }
         """
+        throttled = check_action_rate_limit(
+            request,
+            user=request.user,
+            scope="notifications_check_now",
+            setting_name="NOTIFICATION_CHECK_THROTTLE_RATE",
+            default_rate=DEFAULT_NOTIFICATION_CHECK_THROTTLE_RATE,
+            message="Too many manual checks. Please try again later.",
+        )
+        if throttled is not None:
+            return throttled
+
         subscription = self.get_object()
 
         # Get optional lookback_days from query params (default to 1 day)
         lookback_days_param = request.query_params.get("lookback_days")
-        lookback_days = 1  # Default: check yesterday's data
+        lookback_days = DEFAULT_CHECK_LOOKBACK_DAYS
         check_mode = "override"
 
-        if lookback_days_param:
+        if lookback_days_param not in (None, ""):
             try:
                 lookback_days = int(lookback_days_param)
-            except ValueError:
+            except (TypeError, ValueError):
                 return Response(
                     {"error": "lookback_days must be a valid integer"},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            lookback_days = max(
+                MIN_CHECK_LOOKBACK_DAYS,
+                min(MAX_CHECK_LOOKBACK_DAYS, lookback_days),
+            )
 
         # Trigger the check task
         from notifications.tasks import check_single_subscription
@@ -183,6 +237,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         task = check_single_subscription.delay(
             subscription.id, lookback_days=lookback_days, send_email=should_email
         )
+        register_task_owner(task.id, request.user)
 
         return Response(
             {
@@ -430,7 +485,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page
@@ -783,7 +838,7 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page
@@ -912,10 +967,28 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        if override:
+            from api.utils.ai_rate_limit import check_ai_override_rate_limit
+            from notifications.services.ai_budget import user_has_ai_budget
+
+            throttled = check_ai_override_rate_limit(request, user=request.user)
+            if throttled is not None:
+                return throttled
+
+            if not request.user.is_staff and not user_has_ai_budget(batch.user_id):
+                return Response(
+                    {
+                        "error": "ai_budget_exhausted",
+                        "detail": "AI budget exhausted; cannot override summary limits.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         task = summarize_notification_batch.delay(
             batch_id=batch.id,
             manual_override=override,
         )
+        register_task_owner(task.id, request.user)
         return Response({"status": "started", "task_id": task.id, "batch_id": batch.id})
 
     @action(detail=True, methods=["get"], url_path="summary")
@@ -999,6 +1072,40 @@ class NotificationPreferenceViewSet(viewsets.ModelViewSet):
         return NotificationPreference.objects.filter(
             user=self.request.user
         ).select_related("user")
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_update(serializer)
+        return Response(serializer.data)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

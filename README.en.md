@@ -38,14 +38,7 @@ The Crati.Co platform is a comprehensive distributed system for working with doc
 **Built to expand**
 
 The architecture leaves plenty of room for growth:
-- **Decision substance extraction** — pull the one sentence that matters out of each
-decision ("To pay company X for building a kiosk in the main square"), skipping the
-boilerplate: the "Taking into consideration" ("Λαμβάνοντας υπ'όψιν") list of cited laws, the formal
-"We decide:" wording, and the signature block. Titles like "Payment decision 102941"
-carry no meaning, so this is what makes decisions searchable by what they actually
-do. Contributions here: pattern rules for the boilerplate sections, a small
-evaluation set of hand-marked operative sentences, and wiring the extractor into
-the ingestion pipeline.
+- **Decision substance extraction** — pull the one sentence that matters out of each decision ("To pay company X for building a kiosk in the main square"), skipping the boilerplate: the "Taking into consideration" ("Λαμβάνοντας υπ'όψιν") list of cited laws, the formal "We decide:" wording, and the signature block. Titles like "Payment decision 102941" carry no meaning, so this is what makes decisions searchable by what they actually do. Contributions here: pattern rules for the boilerplate sections, a small evaluation set of hand-marked operative sentences, and wiring the extractor into the ingestion pipeline.
 - **Better AI quality & custom pipelines** — the current AI features work, but the prompts are basic and summaries tend toward verbose restatements rather than the crisp one-liner we want. Longer term the vision is a **user-built processing pipeline**: the user composes steps like "extract the text between 'Αποφασίζουμε' and the signature block → feed that to the AI with this prompt → store the result for the next pipeline to use". This would make AI processing transparent, tunable, and reusable instead of a fixed black box.
 - Integration with **more external sources**, such as **Pothen Esches** (Πόθεν Έσχες — "where did you get them from"), the platform where all politicians declare their assets. A scraper prototype already exists as a wireframe in [`backend/pothen`](backend/pothen/) — see its [README](backend/pothen/README.md) — covering declaration scraping, PDF downloading, and structured parsing.
 - **Real-time updates** — re-ingest Diavgeia continuously throughout the day so new decisions appear shortly after they are published.
@@ -111,8 +104,8 @@ The platform uses a microservices architecture with the following components:
 1. **Clone the repository**
 
 ```bash
-git clone https://github.com/voulkon/crati.git
-cd crati
+git clone https://github.com/voulkon/cratico.git
+cd cratico
 ```
 
 2. **Create environment file**
@@ -121,8 +114,7 @@ cd crati
 DEV_MODE=true scripts/ci/create_env_file.sh .env_files/.env.local.secrets
 ```
 
-The script fills every required variable with safe local values and turns
-`DEBUG` on. Nothing else needs to be edited for a local stack.
+The script fills every required variable with safe local values and turns `DEBUG` on. Nothing else needs to be edited for a local stack.
 
 3. **Start the stack**
 
@@ -140,9 +132,7 @@ docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.sec
 
 4. **Access the application**
 
-Migrations, superuser creation, feature-flag initialization and static file
-collection all run automatically on backend startup (see
-[`backend/entrypoint.sh`](backend/entrypoint.sh)) — no manual steps needed.
+Migrations, superuser creation, feature-flag initialization and static file collection all run automatically on backend startup (see [`backend/entrypoint.sh`](backend/entrypoint.sh)) — no manual steps needed.
 
 - **Frontend**: http://localhost
 - **API**: http://localhost/api/
@@ -156,26 +146,16 @@ Only when started with `--profile observability`:
 
 5. **Fill the database**
 
-The stack starts with an empty database. Import one recent low-volume day
-through the real pipeline:
+The stack starts with an empty database. Import one recent low-volume day through the real pipeline:
 
 ```bash
 docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.secrets exec backend \
   python manage.py seed_quickstart
 ```
 
-It picks the most recent completed day with 100 to 1,000 decisions, enables
-the post-import work, and queues the import. Recent weekdays usually carry
-25,000 or more decisions, so this normally selects a weekend or holiday. The
-worker then creates decisions, organizations, units, signers, and act types,
-and post-import fills the cache and verifies high-value amounts. Pass
-`--date YYYY-MM-DD` to pin a day, `--max-count` to change the size, or
-`--dry-run` to resolve the date without queueing. `make sample-data` runs the
-same command.
+It picks the most recent completed day with 100 to 1,000 decisions, enables the post-import work, and queues the import. Recent weekdays usually carry 25,000 or more decisions, so this normally selects a weekend or holiday. The worker then creates decisions, organizations, units, signers, and act types, and post-import fills the cache and verifies high-value amounts. Pass `--date YYYY-MM-DD` to pin a day, `--max-count` to change the size, or `--dry-run` to resolve the date without queueing. `make sample-data` runs the same command.
 
-Monitor at http://localhost/admin/core/importjob/ or http://localhost:5555
-(Flower). See [CONTRIBUTING.md](CONTRIBUTING.md#development-setup) for
-reference data and full-history backfill.
+Monitor at http://localhost/admin/core/importjob/ or http://localhost:5555 (Flower). See [CONTRIBUTING.md](CONTRIBUTING.md#quick-start) for reference data and full-history backfill.
 
 ## Documentation
 
@@ -252,7 +232,7 @@ Use `docker-compose.prod-no-db.yml` on the application server and configure exte
 ### Project Structure
 
 ```
-crati/
+cratico/
 ├── backend/                 # Django application
 │   ├── api/                 # REST API endpoints
 │   ├── core/                # Core business logic
@@ -466,8 +446,8 @@ This project is licensed under the GNU AGPL v3 License - see the [LICENSE](LICEN
 ## [_] Support
 
 - **Documentation**: [docs/](docs/)
-- **Issues**: [GitHub Issues](https://github.com/voulkon/crati/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/voulkon/crati/discussions)
+- **Issues**: [GitHub Issues](https://github.com/voulkon/cratico/issues)
+- **Discussions**: [GitHub Discussions](https://github.com/voulkon/cratico/discussions)
 
 ## %% Roadmap
 

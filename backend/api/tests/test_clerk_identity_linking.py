@@ -51,7 +51,9 @@ class TestLinkHappyPath:
         django_user.email_verified = True
         django_user.save()
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="a@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="a@x.com", email_verified=True)
+        )
 
         assert user.pk == django_user.pk
         django_user.refresh_from_db()
@@ -66,21 +68,31 @@ class TestLinkHappyPath:
         django_user.email_verified = True
         django_user.save()
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="a@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="a@x.com", email_verified=True)
+        )
 
         assert user.pk == django_user.pk
 
     def test_returning_clerk_user_fast_path(self):
         user = CustomUser.objects.create_user(
-            username="clerkguy", email="c@x.com", password="pw12345!", clerk_id="user_clerk1"
+            username="clerkguy",
+            email="c@x.com",
+            password="pw12345!",
+            clerk_id="user_clerk1",
         )
-        resolved = _resolve_clerk_user("user_clerk1", make_payload(email="c@x.com"))
+        resolved = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="c@x.com", email_verified=True)
+        )
         assert resolved.pk == user.pk
         assert CustomUser.objects.count() == 1
 
     def test_backfills_email_verified_on_returning_user(self):
         user = CustomUser.objects.create_user(
-            username="clerkguy", email="c@x.com", password="pw12345!", clerk_id="user_clerk1"
+            username="clerkguy",
+            email="c@x.com",
+            password="pw12345!",
+            clerk_id="user_clerk1",
         )
         user.email_verified = False
         user.save()
@@ -95,13 +107,21 @@ class TestLinkHappyPath:
 
 class TestProvisionHappyPath:
     def test_provisions_new_user_when_no_email_match(self):
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="new@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="new@x.com", email_verified=True)
+        )
 
         assert user.username == "new@x.com"
         assert user.email == "new@x.com"
         assert user.clerk_id == "user_clerk1"
-        # Fallback rule: a present email implies a verified Clerk session.
         assert user.email_verified is True
+
+    def test_provisions_unverified_when_claim_absent(self):
+        user = _resolve_clerk_user("user_clerk1", make_payload(email="new@x.com"))
+
+        assert user.username == "new@x.com"
+        assert user.email == "new@x.com"
+        assert user.email_verified is False
 
     def test_provisions_with_explicit_email_verified_false(self):
         user = _resolve_clerk_user(
@@ -116,6 +136,25 @@ class TestProvisionHappyPath:
         assert user.email_verified is False
 
 
+class TestUnverifiedEmailDoesNotLink:
+    @pytest.mark.parametrize("email_verified", [None, False])
+    def test_unverified_claim_provisions_separate_user(self, email_verified):
+        existing = CustomUser.objects.create_user(
+            username="existing", email="victim@x.com", password="pw12345!"
+        )
+        existing.email_verified = True
+        existing.save()
+
+        payload = make_payload(email="victim@x.com", email_verified=email_verified)
+        user = _resolve_clerk_user("user_clerk2", payload)
+
+        assert user.pk != existing.pk
+        existing.refresh_from_db()
+        assert existing.clerk_id is None
+        assert user.clerk_id == "user_clerk2"
+        assert user.email_verified is False
+
+
 class TestUsernameCollision:
     def test_username_collision_does_not_500(self):
         # Legacy row: username taken by an account with a DIFFERENT email.
@@ -123,7 +162,9 @@ class TestUsernameCollision:
             username="a@x.com", email="other@x.com", password="pw12345!"
         )
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="a@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="a@x.com", email_verified=True)
+        )
 
         assert user.pk is not None
         assert user.username != "a@x.com"
@@ -144,7 +185,9 @@ class TestDuplicateEmails:
         newer_verified.email_verified = True
         newer_verified.save()
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="d@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="d@x.com", email_verified=True)
+        )
 
         # Verified wins over older-unverified.
         assert user.pk == newer_verified.pk
@@ -157,7 +200,9 @@ class TestDuplicateEmails:
             username="dup2", email="d@x.com", password="pw12345!"
         )
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="d@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="d@x.com", email_verified=True)
+        )
         assert user.pk == older.pk
 
 
@@ -181,7 +226,9 @@ class TestRaceSafety:
 
         # Real-world equivalent: the row now exists, so a fresh resolve
         # must return the winner (this is what the retry branch does).
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="race@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="race@x.com", email_verified=True)
+        )
         assert user.pk == winner.pk
 
     def test_integrity_error_then_found_returns_existing(self):
@@ -208,20 +255,67 @@ class TestRaceSafety:
                 side_effect=IntegrityError("dup"),
             ):
                 user = _resolve_clerk_user(
-                    "user_clerk1", make_payload(email="race@x.com")
+                    "user_clerk1",
+                    make_payload(email="race@x.com", email_verified=True),
                 )
 
         assert user.email == "race@x.com"
+
+    def test_integrity_error_never_returns_unverified_same_email_row(self):
+        victim = CustomUser.objects.create_user(
+            username="victim", email="victim@x.com", password="pw12345!"
+        )
+        victim.email_verified = True
+        victim.save()
+
+        with patch(
+            "api.authentication.CustomUser.objects.create",
+            side_effect=IntegrityError("dup"),
+        ):
+            with pytest.raises(AuthenticationFailed):
+                _resolve_clerk_user(
+                    "user_attacker", make_payload(email="victim@x.com")
+                )
+
+        victim.refresh_from_db()
+        assert victim.clerk_id is None
+        assert CustomUser.objects.count() == 1
+
+    def test_integrity_error_never_returns_row_bound_to_other_clerk_id(self):
+        existing = CustomUser.objects.create_user(
+            username="bound@x.com",
+            email="bound@x.com",
+            password="pw12345!",
+            clerk_id="user_other",
+        )
+
+        with patch(
+            "api.authentication.CustomUser.objects.create",
+            side_effect=IntegrityError("dup"),
+        ):
+            with pytest.raises(AuthenticationFailed):
+                _resolve_clerk_user(
+                    "user_clerk1",
+                    make_payload(email="bound@x.com", email_verified=True),
+                )
+
+        existing.refresh_from_db()
+        assert existing.clerk_id == "user_other"
+        assert CustomUser.objects.count() == 1
 
 
 class TestClerkIdConflict:
     def test_email_bound_to_different_clerk_id_provisions_separate_user(self):
         existing = CustomUser.objects.create_user(
-            username="bound@x.com", email="bound@x.com", password="pw12345!",
+            username="bound@x.com",
+            email="bound@x.com",
+            password="pw12345!",
             clerk_id="user_other",
         )
 
-        user = _resolve_clerk_user("user_clerk1", make_payload(email="bound@x.com"))
+        user = _resolve_clerk_user(
+            "user_clerk1", make_payload(email="bound@x.com", email_verified=True)
+        )
 
         # Must NOT steal the link — a separate user is provisioned instead.
         assert user.pk != existing.pk

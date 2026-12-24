@@ -26,12 +26,27 @@ Two subtleties this middleware has to get right:
 
 import time
 
+from django.conf import settings
+from django.core.cache import cache
+from django.http import JsonResponse
+from django.urls import Resolver404, resolve
+from django_redis import get_redis_connection
 from loguru import logger
 
 from api.redis_keys import (
     DAILY_STATS,
     HOURLY_STATS,
+    STATS_DAILY_RETENTION_DAYS,
     STATS_EXPIRE,
+    STATS_HOURLY_RETENTION_HOURS,
+    STATS_MAX_ENDPOINTS_PER_IP,
+    STATS_MAX_IPS_PER_ENDPOINT,
+    STATS_MAX_UNIQUE_IPS,
+    STATS_MAX_USER_AGENTS,
+    STATS_QUERY_LOG_MAX_PARAMS,
+    STATS_QUERY_LOG_MAX_VALUE_LENGTH,
+    STATS_QUERY_LOGS_MAX_ENTRIES,
+    STATS_USER_AGENT_MAX_LENGTH,
     TOTAL_REQUESTS,
     UNIQUE_IPS,
     USER_AGENTS,
@@ -44,12 +59,26 @@ from api.redis_keys import (
 )
 from api.services.security_service import security_service
 from api.utils.ip import get_client_ip, is_infrastructure_ip
-from django.conf import settings
-from django.core.cache import cache
-from django.http import JsonResponse
-from django_redis import get_redis_connection
+from api.utils.redaction import redact_mapping
 
 from ..redis_utils import safe_incr
+
+
+
+def normalize_endpoint_for_stats(path: str) -> str:
+    """Map a request path to its URL route so stats keys have bounded names.
+
+    Unknown paths collapse into a single ``/<unmatched>`` bucket instead of
+    creating one Redis key per arbitrary path an attacker sends.
+    """
+    try:
+        match = resolve(path)
+        return "/" + (match.route or "").lstrip("/")
+    except (Resolver404, ValueError):
+        return "/<unmatched>"
+    except Exception:
+        return "/<unmatched>"
+
 
 
 class RateLimitMiddleware:
@@ -58,28 +87,14 @@ class RateLimitMiddleware:
         # Initialize Redis connection once
         self.redis = get_redis_connection("default")
 
-    def add_cors_headers(self, response):
-        """Add CORS headers to response"""
-        response["Access-Control-Allow-Origin"] = "http://localhost:3000"
-        response["Access-Control-Allow-Credentials"] = "true"
-        response["Access-Control-Expose-Headers"] = (
-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset"
-        )
-        return response
-
     def __call__(self, request):
         # Record analytics for all requests
         if request.path.startswith("/api/"):
             self.record_api_request(request)
 
-        # ── Always allow rate-limit management & auth endpoints ──────────
-        # Users who have hit their limit still need to log in and request resets.
-        if (
-            "/system/rate-limit/" in request.path
-            or request.path.startswith("/api/auth/")
-        ):
-            response = self.get_response(request)
-            return self.add_cors_headers(response)
+        # Rate-limit management stays reachable after throttling.
+        if "/system/rate-limit/" in request.path:
+            return self.get_response(request)
 
         # ── Boot/widget chatter is not billed ────────────────────────────
         # Safe reads of the endpoints the SPA fires on every navigation are
@@ -106,8 +121,7 @@ class RateLimitMiddleware:
         # A banned IP must reach SecurityMonitoringMiddleware's 403 fast path;
         # returning 429 here would make the ban invisible to the client.
         if security_service.is_banned(client_ip):
-            response = self.get_response(request)
-            return self.add_cors_headers(response)
+            return self.get_response(request)
 
         # ── Diagnostic log (remove once confirmed working) ────────────────
         # nginx's REMOTE_ADDR is only logged for diagnostics — it no longer
@@ -151,7 +165,7 @@ class RateLimitMiddleware:
                     response["X-RateLimit-Limit"] = limit
                     response["X-RateLimit-Remaining"] = 0
                     response["X-RateLimit-Reset"] = int(usage["reset_time"])
-                    return self.add_cors_headers(response)
+                    return response
 
             # Increment usage counter
             usage["count"] += 1
@@ -164,7 +178,7 @@ class RateLimitMiddleware:
             response["X-RateLimit-Remaining"] = max(0, limit - usage["count"])
             response["X-RateLimit-Reset"] = int(usage["reset_time"])
 
-            return self.add_cors_headers(response)
+            return response
 
         # Get client IP address
         ip = get_client_ip(request)
@@ -179,12 +193,14 @@ class RateLimitMiddleware:
             # Anonymous daily cap is a FeatureFlag (admin-tunable, env-backed)
             # whose effective default is the ANON_API_DAILY_LIMIT setting. Local
             # import keeps this middleware decoupled from app-load ordering.
-            from core.services.feature_flag_service import feature_flags
             from api.constants import DEFAULT_ANON_API_DAILY_LIMIT
+            from core.services.feature_flag_service import feature_flags
 
             limit = feature_flags.get_value(
                 "ANON_API_DAILY_LIMIT",
-                default=getattr(settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT),
+                default=getattr(
+                    settings, "ANON_API_DAILY_LIMIT", DEFAULT_ANON_API_DAILY_LIMIT
+                ),
             )
             if usage["count"] >= limit:
                 remaining = int(usage["reset_time"] - time.time())
@@ -201,7 +217,7 @@ class RateLimitMiddleware:
                     response["X-RateLimit-Limit"] = limit
                     response["X-RateLimit-Remaining"] = 0
                     response["X-RateLimit-Reset"] = int(usage["reset_time"])
-                    return self.add_cors_headers(response)
+                    return response
 
             # Increment usage counter
             usage["count"] += 1
@@ -215,7 +231,7 @@ class RateLimitMiddleware:
             response["X-RateLimit-Remaining"] = max(0, limit - usage["count"])
             response["X-RateLimit-Reset"] = int(usage["reset_time"])
 
-            return self.add_cors_headers(response)
+            return response
 
         return self.get_response(request)
 
@@ -260,46 +276,92 @@ class RateLimitMiddleware:
 
         return is_noisy_endpoint(request.path)
 
+    def _redis_call(self, method, *args, **kwargs):
+        """Call a Redis method defensively (analytics must never break requests)."""
+        try:
+            fn = getattr(self.redis, method)
+            return fn(*args, **kwargs)
+        except Exception:
+            return None
+
     def record_api_request(self, request):
-        """Record API request analytics in Redis"""
-        ip = get_client_ip(request)
-        endpoint = request.path
+        """Record API request analytics in Redis with bounded growth."""
+        ip = get_client_ip(request) or "unknown"
+        endpoint = normalize_endpoint_for_stats(request.path)
 
-        # Increment total request counter
-        safe_incr(TOTAL_REQUESTS, 1)
+        # Increment total request counter (with TTL)
+        safe_incr(TOTAL_REQUESTS, 1, timeout=STATS_EXPIRE)
 
-        # Increment requests per endpoint
+        # Increment requests per endpoint (route-bounded key, with TTL)
         endpoint_key = get_endpoint_key(endpoint)
-        safe_incr(endpoint_key, 1)
+        safe_incr(endpoint_key, 1, timeout=STATS_EXPIRE)
 
-        # Track unique IPs (using Redis Sets)
-        self.redis.sadd(UNIQUE_IPS, ip)
+        # Track unique IPs (Redis Set, capped)
+        unique_ip_count = self._redis_call("scard", UNIQUE_IPS) or 0
+        if unique_ip_count < STATS_MAX_UNIQUE_IPS:
+            self._redis_call("sadd", UNIQUE_IPS, ip)
+        self._redis_call("expire", UNIQUE_IPS, STATS_EXPIRE)
 
-        # Store hourly stats (using Redis Sorted Sets)
+        # Store hourly stats (Sorted Set, trimmed to retention window)
         hour_key = int(time.time() / 3600)  # Current hour timestamp
-        self.redis.zincrby(HOURLY_STATS, 1, str(hour_key))
+        self._redis_call("zincrby", HOURLY_STATS, 1, str(hour_key))
+        self._redis_call(
+            "zremrangebyscore",
+            HOURLY_STATS,
+            "-inf",
+            hour_key - STATS_HOURLY_RETENTION_HOURS,
+        )
+        self._redis_call("expire", HOURLY_STATS, STATS_EXPIRE)
 
-        # Store daily stats
+        # Store daily stats (Sorted Set, trimmed to retention window)
         day_key = int(time.time() / 86400)  # Current day timestamp
-        self.redis.zincrby(DAILY_STATS, 1, str(day_key))
+        self._redis_call("zincrby", DAILY_STATS, 1, str(day_key))
+        self._redis_call(
+            "zremrangebyscore",
+            DAILY_STATS,
+            "-inf",
+            day_key - STATS_DAILY_RETENTION_DAYS,
+        )
+        self._redis_call("expire", DAILY_STATS, STATS_EXPIRE)
 
-        # Store method stats
+        # Store method stats (with TTL)
         method_key = get_method_key(request.method)
-        safe_incr(method_key, 1)
+        safe_incr(method_key, 1, timeout=STATS_EXPIRE)
 
-        # Track which endpoints each IP visits (for user journey analysis)
+        # Track which endpoints each IP visits (capped set, with TTL)
         ip_endpoints_key = get_ip_endpoints_key(ip)
-        self.redis.sadd(ip_endpoints_key, endpoint)
-        self.redis.expire(ip_endpoints_key, STATS_EXPIRE)
+        ip_endpoint_count = self._redis_call("scard", ip_endpoints_key) or 0
+        if ip_endpoint_count < STATS_MAX_ENDPOINTS_PER_IP or self._redis_call(
+            "sismember", ip_endpoints_key, endpoint
+        ):
+            self._redis_call("sadd", ip_endpoints_key, endpoint)
+        self._redis_call("expire", ip_endpoints_key, STATS_EXPIRE)
 
-        # Track which IPs visit each endpoint (reverse lookup)
+        # Track which IPs visit each endpoint (capped set, with TTL)
         endpoint_ips_key = get_endpoint_ips_key(endpoint)
-        self.redis.sadd(endpoint_ips_key, ip)
-        self.redis.expire(endpoint_ips_key, STATS_EXPIRE)
+        endpoint_ip_count = self._redis_call("scard", endpoint_ips_key) or 0
+        if endpoint_ip_count < STATS_MAX_IPS_PER_ENDPOINT or self._redis_call(
+            "sismember", endpoint_ips_key, ip
+        ):
+            self._redis_call("sadd", endpoint_ips_key, ip)
+        self._redis_call("expire", endpoint_ips_key, STATS_EXPIRE)
 
-        # Optionally track user agent
-        if "HTTP_USER_AGENT" in request.META:
-            self.redis.zincrby(USER_AGENTS, 1, request.META["HTTP_USER_AGENT"])
+        # Optionally track user agent (bounded/canonicalized + capped cardinality)
+        raw_user_agent = request.META.get("HTTP_USER_AGENT")
+        if raw_user_agent:
+            user_agent = str(raw_user_agent)[:STATS_USER_AGENT_MAX_LENGTH]
+            existing = self._redis_call("zscore", USER_AGENTS, user_agent)
+            current_size = self._redis_call("zcard", USER_AGENTS) or 0
+            if existing is not None or current_size < STATS_MAX_USER_AGENTS:
+                self._redis_call("zincrby", USER_AGENTS, 1, user_agent)
+                if current_size > STATS_MAX_USER_AGENTS:
+                    self._redis_call(
+                        "zremrangebyrank",
+                        USER_AGENTS,
+                        0,
+                        current_size - STATS_MAX_USER_AGENTS - 1,
+                    )
+            self._redis_call("expire", USER_AGENTS, STATS_EXPIRE)
 
         # Track query parameters for important endpoints (search, filters, etc.)
         # Store in Redis as hash for easy retrieval
@@ -321,17 +383,34 @@ class RateLimitMiddleware:
                     "ip": ip,
                     "endpoint": endpoint,
                     "method": request.method,
-                    "get_params": dict(request.GET),
+                    "get_params": redact_mapping(
+                        request.GET,
+                        max_items=STATS_QUERY_LOG_MAX_PARAMS,
+                        max_value_length=STATS_QUERY_LOG_MAX_VALUE_LENGTH,
+                    ),
                     "post_params": (
-                        dict(request.POST) if request.method == "POST" else {}
+                        redact_mapping(
+                            request.POST,
+                            max_items=STATS_QUERY_LOG_MAX_PARAMS,
+                            max_value_length=STATS_QUERY_LOG_MAX_VALUE_LENGTH,
+                        )
+                        if request.method == "POST"
+                        else {}
                     ),
                     "timestamp": dt.now().isoformat(),
                 }
 
                 # Store in Redis sorted set with timestamp as score
                 query_log_key = f"stats:query_logs:{endpoint}"
-                self.redis.zadd(query_log_key, {json.dumps(query_data): time.time()})
+                self._redis_call(
+                    "zadd", query_log_key, {json.dumps(query_data): time.time()}
+                )
 
-                # Keep only last 1000 entries per endpoint
-                self.redis.zremrangebyrank(query_log_key, 0, -1001)
-                self.redis.expire(query_log_key, STATS_EXPIRE)
+                # Keep only the most recent entries per endpoint
+                self._redis_call(
+                    "zremrangebyrank",
+                    query_log_key,
+                    0,
+                    -STATS_QUERY_LOGS_MAX_ENTRIES - 1,
+                )
+                self._redis_call("expire", query_log_key, STATS_EXPIRE)

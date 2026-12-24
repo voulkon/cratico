@@ -85,7 +85,7 @@ export async function registerUser(request, email = TEST_EMAIL, password = TEST_
   const res = await request.post(`${API_URL}/api/auth/register/`, {
     data: { email, password, password2: password },
   });
-  // 201 created, 400 already-exists — both acceptable for seeding.
+  // 201 for both created and duplicate (generic response); status kept for callers.
   return res.status();
 }
 

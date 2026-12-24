@@ -6,12 +6,6 @@ Contains configuration for the DecisionPipelineOrchestrator and related settings
 
 import os
 
-from loguru import logger
-
-# Import from base module for FRONTEND_HOSTNAMES and DEBUG
-from .base import DEBUG, FRONTEND_HOSTNAMES
-from .orchestrator_utils import validate_and_format_public_key
-
 # ============================================================================
 # Pipeline Orchestrator Settings
 # ============================================================================
@@ -55,49 +49,13 @@ CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY")
 # relying on a build-time REACT_APP_* variable.
 CLERK_PUBLISHABLE_KEY = os.getenv("CLERK_PUBLISHABLE_KEY", "")
 
-# Only configure Clerk if the feature flag is enabled
-if USE_CLERK_AUTH:
-    raw_clerk_key = os.getenv("CLERK_JWT_PUBLIC_KEY")
+# Raw value; validation/formatting happens lazily in api.utils.auth_methods so
+# processes that never touch Clerk auth (shell, migrations, workers) don't pay
+# for it and misconfiguration is reported with the exact reason when needed.
+CLERK_JWT_PUBLIC_KEY = os.getenv("CLERK_JWT_PUBLIC_KEY") if USE_CLERK_AUTH else None
 
-    if raw_clerk_key:
-        try:
-            CLERK_JWT_PUBLIC_KEY = validate_and_format_public_key(raw_clerk_key)
-            logger.debug("[OK] Clerk JWT public key loaded")
-        except ValueError as e:
-            logger.error(f"Failed to load CLERK_JWT_PUBLIC_KEY: {e}")
-            logger.error(
-                "Please check your environment variable configuration. "
-                "The key should be pasted as-is with actual newlines, not escaped \\n. "
-                "Alternatively, you can paste it as a single line (without the newlines in the middle)."
-            )
-            CLERK_JWT_PUBLIC_KEY = None
-    else:
-        CLERK_JWT_PUBLIC_KEY = None
-else:
-    # Feature flag disabled - use Django default authentication
-    CLERK_JWT_PUBLIC_KEY = None
-    logger.debug(
-        "[AUTH] Clerk authentication disabled (USE_CLERK_AUTH feature flag is off). Using Django default authentication."
-    )
-
-# Single warning when the flag is on but Clerk cannot actually be offered.
-# The auth_config endpoint derives `auth_methods` from these same primitives
-# (see api.utils.auth_methods), so this is the one place misconfiguration is
-# reported — keep it to exactly one line.
-if USE_CLERK_AUTH and not (
-    CLERK_JWT_PUBLIC_KEY and CLERK_SECRET_KEY and CLERK_PUBLISHABLE_KEY
-):
-    logger.warning(
-        "[WARN] USE_CLERK_AUTH is enabled but Clerk is not fully configured "
-        "(CLERK_JWT_PUBLIC_KEY, CLERK_SECRET_KEY and CLERK_PUBLISHABLE_KEY are all required). "
-        "Auth config will advertise Django auth only."
-    )
-
-# Use the first frontend hostname, or localhost:3000 in debug
-# Auto-derive from frontend domains
-if FRONTEND_HOSTNAMES:
-    default_clerk_audience = FRONTEND_HOSTNAMES[0]
-else:
-    default_clerk_audience = "localhost:3000" if DEBUG else "your-domain.com"
-
-CLERK_JWT_AUDIENCE = os.getenv("CLERK_JWT_AUDIENCE", default_clerk_audience)
+# Clerk Frontend API URL for this instance (e.g.
+# https://your-app.clerk.accounts.dev). Validated against the JWT `iss` claim;
+# required when Clerk auth is enabled so tokens from another instance cannot be
+# accepted. Historic name kept for deployment compatibility.
+CLERK_JWT_AUDIENCE = os.getenv("CLERK_JWT_AUDIENCE", "").strip()

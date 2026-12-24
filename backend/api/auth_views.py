@@ -4,6 +4,8 @@ Provides username/password login and token-based authentication.
 """
 
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from loguru import logger
@@ -292,13 +294,11 @@ def django_register(request):
             status=status.HTTP_400_BAD_REQUEST,
         )
 
-    # Validate password length
-    from django.conf import settings
-
-    min_length = getattr(settings, "MIN_PASSWORD_LENGTH", 8)
-    if len(password) < min_length:
+    try:
+        validate_password(password, user=User(email=email, username=email))
+    except ValidationError as exc:
         return Response(
-            {"error": f"Password must be at least {min_length} characters long"},
+            {"error": " ".join(exc.messages)},
             status=status.HTTP_400_BAD_REQUEST,
         )
 

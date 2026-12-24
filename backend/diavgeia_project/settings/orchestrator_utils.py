@@ -42,7 +42,6 @@ def validate_and_format_public_key(raw_key: str | None) -> str | None:
 
     # Replace literal \n with actual newlines
     if "\\n" in key:
-        logger.debug("Converting escaped newlines to actual newlines")
         key = key.replace("\\n", "\n")
 
     # Remove any surrounding quotes that might have been added
@@ -109,3 +108,56 @@ def validate_and_format_public_key(raw_key: str | None) -> str | None:
     # )
 
     return formatted_key
+
+
+def validate_clerk_config(
+    *,
+    use_clerk_auth: bool,
+    jwt_public_key: str | None,
+    secret_key: str | None,
+    publishable_key: str | None,
+    jwt_audience: str | None,
+) -> tuple[str | None, list[str]]:
+    """
+    Validate Clerk settings and explain every reason Clerk cannot be enabled.
+
+    Returns ``(formatted_jwt_public_key, issues)``. ``issues`` is empty only when
+    Clerk is enabled and every required value is present and valid. Values are
+    never included in the issues, only variable names and expected formats.
+    """
+    if not use_clerk_auth:
+        return None, []
+
+    issues: list[str] = []
+    formatted_public_key: str | None = None
+
+    if not jwt_public_key:
+        issues.append("CLERK_JWT_PUBLIC_KEY is not set")
+    else:
+        try:
+            formatted_public_key = validate_and_format_public_key(jwt_public_key)
+        except ValueError as exc:
+            issues.append(str(exc))
+
+    if not secret_key:
+        issues.append("CLERK_SECRET_KEY is not set")
+    elif not secret_key.startswith("sk_"):
+        issues.append(
+            "CLERK_SECRET_KEY must be a Clerk secret key starting with 'sk_' "
+            "(a 'pk_' publishable key belongs in CLERK_PUBLISHABLE_KEY)"
+        )
+
+    if not publishable_key:
+        issues.append("CLERK_PUBLISHABLE_KEY is not set")
+    elif not publishable_key.startswith("pk_"):
+        issues.append(
+            "CLERK_PUBLISHABLE_KEY must be a Clerk publishable key starting with 'pk_'"
+        )
+
+    if not (jwt_audience or "").strip():
+        issues.append(
+            "CLERK_JWT_AUDIENCE is not set (expected Clerk Frontend API URL, "
+            "matched against the JWT issuer)"
+        )
+
+    return formatted_public_key, issues
