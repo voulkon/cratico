@@ -169,6 +169,8 @@ html {
   --shadow: rgba(0,0,0,0.1);
   --shadow-hover: rgba(0,0,0,0.15);
   --shadow-focus: rgba(0,0,0,0.3);
+  --overlay-backdrop: rgba(0, 0, 0, 0.5);
+  --z-modal: 9999;
 
   /* Fallbacks for tokens otherwise defined only inside a theme block, so an
      absent/unknown data-theme never strips shadows or borders. */
