@@ -79,6 +79,7 @@ secret_or USE_CLERK_AUTH        'false'
 secret_or CLERK_PUBLISHABLE_KEY ''
 secret_or CLERK_SECRET_KEY      ''
 secret_or CLERK_JWT_PUBLIC_KEY  ''
+secret_or CLERK_JWT_AUDIENCE    ''
 
 # ── Stealth mode: must stay OFF for E2E (register/login must be reachable) ─
 fixed     STEALTH_MODE            'false'
