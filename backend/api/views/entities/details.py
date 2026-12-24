@@ -19,6 +19,22 @@ from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 
 
+def _get_afm_queue_status(afm):
+    """Return 'processing' | 'pending' | None for an AFM in the fetch queue."""
+    try:
+        redis_client = get_redis_connection("default")
+        from api.redis_keys import AFM_FETCH_QUEUE_ACTIVE, AFM_FETCH_QUEUE_PENDING
+
+        if redis_client.sismember(AFM_FETCH_QUEUE_ACTIVE, afm):
+            return "processing"
+        if redis_client.zscore(AFM_FETCH_QUEUE_PENDING, afm) is not None:
+            return "pending"
+    except Exception:
+        # Redis may be temporarily unavailable; degrade gracefully
+        pass
+    return None
+
+
 @api_view(["GET"])
 @permission_classes([PublicReadOnly])
 @monitor_query_performance(include_context=True)
@@ -60,25 +76,37 @@ def afm_entity_detail(request, afm):
 
         # Check if this AFM is currently in the fetch queue (pending or being processed).
         # This lets the frontend show "in queue" / "processing" across page reloads.
-        queue_status = None
-        try:
-            redis_client = get_redis_connection("default")
-            from api.redis_keys import AFM_FETCH_QUEUE_ACTIVE, AFM_FETCH_QUEUE_PENDING
-
-            if redis_client.sismember(AFM_FETCH_QUEUE_ACTIVE, afm):
-                queue_status = "processing"
-            elif redis_client.zscore(AFM_FETCH_QUEUE_PENDING, afm) is not None:
-                queue_status = "pending"
-        except Exception:
-            # Redis may be temporarily unavailable; degrade gracefully
-            pass
-
-        entity_data["queue_status"] = queue_status
+        entity_data["queue_status"] = _get_afm_queue_status(afm)
 
         return Response({"entity": entity_data})
 
     except AFMEntity.DoesNotExist:
         return Response({"error": "AFM entity not found"}, status=404)
+
+
+@api_view(["GET"])
+@permission_classes([PublicReadOnly])
+def afm_entity_gemi_status(request, afm):
+    """Lightweight GEMI fetch status for frontend polling."""
+    try:
+        entity = AFMEntity.objects.only(
+            "afm",
+            "gemi_lookup_attempted",
+            "gemi_lookup_success",
+            "gemi_companies_count",
+        ).get(afm=afm)
+    except AFMEntity.DoesNotExist:
+        return Response({"error": "AFM entity not found"}, status=404)
+
+    return Response(
+        {
+            "afm": entity.afm,
+            "gemi_lookup_attempted": entity.gemi_lookup_attempted,
+            "gemi_lookup_success": entity.gemi_lookup_success,
+            "gemi_companies_count": entity.gemi_companies_count,
+            "queue_status": _get_afm_queue_status(afm),
+        }
+    )
 
 
 @api_view(["GET"])
