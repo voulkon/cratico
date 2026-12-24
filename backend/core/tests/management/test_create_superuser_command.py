@@ -1,3 +1,5 @@
+import secrets
+
 import pytest
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -39,13 +41,14 @@ def test_create_superuser_rejects_default_password_outside_debug(monkeypatch, se
 
 
 def test_create_superuser_creates_account_with_explicit_password(monkeypatch):
+    password = secrets.token_urlsafe(24)
     monkeypatch.setenv("DJANGO_SUPERUSER_USERNAME", "ops-admin")
     monkeypatch.setenv("DJANGO_SUPERUSER_EMAIL", "ops-admin@example.org")
-    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", "s3cure-unique-passphrase")
+    monkeypatch.setenv("DJANGO_SUPERUSER_PASSWORD", password)
 
     call_command("create_superuser")
 
     user = User.objects.get(is_superuser=True)
     assert user.username == "ops-admin"
     assert user.email == "ops-admin@example.org"
-    assert user.check_password("s3cure-unique-passphrase")
+    assert user.check_password(password)

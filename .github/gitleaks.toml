@@ -51,6 +51,9 @@ regexes = [
   '''^Str0ng-Passw0rd-123$''',
   '''^default=_EMPTY$''',
   '''^sk-or-v1-(?:1234567890abcdefghij|bad-key-0+|dummy-replay-key)$''',
+  # Test fixture in test_create_superuser_command.py, removed from HEAD but
+  # still present in commit d8edec7 scanned by full-history runs.
+  '''^s3cure-unique-passphrase$''',
 ]
 # TEMP: the DRF token in docs/performance/... was introduced here. Remove this
 # entry after the history rewrite (notes/security/04-*) and delete the log.
