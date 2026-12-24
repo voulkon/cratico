@@ -30,6 +30,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import InvalidQueryParam, parse_page, parse_page_size
 from api.redis_keys import API_CACHE_EXPIRE_CURRENT, UNIFIED_AGGREGATE_CACHE_PARAMS
 from api.views.search.base import get_entity_info
 from core.decorators.cache_decorator import cached_view
@@ -174,6 +175,17 @@ def _should_cache_unified(request) -> bool:
     - Other sources (afm, relationship, batch, subscription) are NOT cached
       (per-user scoping / narrow dynamic queries).
     """
+    for param in (
+        "q",
+        "decision_types",
+        "organization_ids",
+        "min_amount",
+        "max_amount",
+        "status",
+    ):
+        if (request.GET.get(param) or "").strip():
+            return False
+
     source = (request.GET.get("source") or "").strip().lower()
     view_name = (request.GET.get("view") or "decisions").strip().lower()
 
@@ -368,8 +380,8 @@ def decisions_unified_api(request):
             return Response(result)
 
         else:  # "decisions" (default)
-            page = int(request.GET.get("page", 1))
-            page_size = int(request.GET.get("page_size", 20))
+            page = parse_page(request, 1)
+            page_size = parse_page_size(request, 20, max=100)
             search_query = (request.GET.get("q") or "").strip()
 
             # ── Search analytics tracking ──────────────────────────
@@ -471,6 +483,8 @@ def decisions_unified_api(request):
 
             return Response(result)
 
+    except InvalidQueryParam:
+        raise
     except Exception:
         logger.exception("Error in decisions_unified_api")
         return Response(

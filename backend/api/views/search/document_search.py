@@ -12,6 +12,7 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
 
@@ -102,7 +103,7 @@ def document_search_api(request):
     decision_type = request.GET.get("decision_type", "")
     date_from = request.GET.get("date_from", "")
     date_to = request.GET.get("date_to", "")
-    limit = int(request.GET.get("limit", 100))
+    limit = parse_limit(request, 100, max=100)
 
     # Convert is_scanned to boolean if provided
     is_scanned_bool = None
@@ -297,7 +298,7 @@ def entity_search_documents_api_dev(request, entity_type, entity_id):
     search_query = request.GET.get("q", "")
     provider = request.GET.get("provider", "")
     is_scanned = request.GET.get("is_scanned", "")
-    limit = int(request.GET.get("limit", 100))
+    limit = parse_limit(request, 100, max=100)
 
     # Convert is_scanned to boolean if provided
     is_scanned_bool = None

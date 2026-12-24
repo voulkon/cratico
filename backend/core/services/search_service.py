@@ -36,6 +36,9 @@ _warned_document_search_flag_disabled = False
 # tsquery syntax (postmortem 2026-10-03: 'δε::' → 'syntax error in tsquery').
 _TSQUERY_METACHAR_PATTERN = re.compile(r"[\W_]+", re.UNICODE)
 
+# Hard upper bound for document search results regardless of caller input.
+MAX_DOCUMENT_SEARCH_LIMIT = 100
+
 
 class SearchService:
     """Centralized service for all search functionality"""
@@ -471,6 +474,8 @@ class SearchService:
         if not query:
             return {"results": [], "count": 0, "source": "none", "highlights": {}}
 
+        limit = max(0, min(int(limit), MAX_DOCUMENT_SEARCH_LIMIT))
+
         # Posture gate: DOCUMENT_SEARCH_ENABLED turns document *content* search
         # off entirely (entities-only stance), independent of the indexing
         # flags. Returns the empty stub so callers/frontend get a well-formed
@@ -753,6 +758,8 @@ class SearchService:
         """
         if search_id is None:
             search_id = uuid.uuid4().hex[:8]
+
+        limit = max(0, min(int(limit), MAX_DOCUMENT_SEARCH_LIMIT))
 
         # Safety check: ensure PostgreSQL search is enabled
         if not feature_flags.is_enabled("INDEX_THE_POSTGRES"):

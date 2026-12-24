@@ -8,6 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit
+from api.utils.search_stream_rate_limit import check_search_stream_rate_limit
 from api.utils.search_history import (
     get_history_owner,
     with_search_history_identity,
@@ -377,7 +379,7 @@ def entities_fast_search_api(request):
     types_param = request.GET.get(
         "types", "organization,signer,unit,company,company_person,afmentity"
     )
-    limit = int(request.GET.get("limit", 5))
+    limit = parse_limit(request, 5, max=100)
 
     # Parse entity types
     entity_types = [t.strip() for t in types_param.split(",") if t.strip()]
@@ -450,7 +452,17 @@ def search_stream_api(request):
     """
     query = request.GET.get("q", "")
     include_documents = request.GET.get("include_documents", "true").lower() == "true"
-    limit = int(request.GET.get("limit", 5))
+    limit = parse_limit(request, 5, max=100)
+
+    user = getattr(request, "user", None)
+    user_id = (
+        user.id
+        if user is not None and getattr(user, "is_authenticated", False)
+        else None
+    )
+    rate_limited = check_search_stream_rate_limit(request, user_id=user_id)
+    if rate_limited is not None:
+        return rate_limited
 
     def event_stream():
         """Generator function that yields SSE-formatted data"""
@@ -596,7 +608,7 @@ def universal_search_api(request):
     organization_id = request.GET.get("organization_id")
     company_id = request.GET.get("company_id")
     include_documents = request.GET.get("include_documents", "false").lower() == "true"
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     # Parse entity types
     entity_types = [t.strip() for t in types_param.split(",") if t.strip()]
@@ -669,7 +681,7 @@ def universal_search_api_dev(request):
     organization_id = request.GET.get("organization_id")
     company_id = request.GET.get("company_id")
     include_documents = request.GET.get("include_documents", "false").lower() == "true"
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     entity_types = [t.strip() for t in types_param.split(",") if t.strip()]
 
@@ -692,7 +704,7 @@ def org_signer_search_api(request):
     """Search organizations and signers only"""
     query = request.GET.get("q", "")
     organization_id = request.GET.get("organization_id")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -711,7 +723,7 @@ def org_signer_unit_search_api(request):
     """Search organizations, signers, and units"""
     query = request.GET.get("q", "")
     organization_id = request.GET.get("organization_id")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -729,7 +741,7 @@ def org_signer_unit_search_api(request):
 def organization_only_search_api(request):
     """Search organizations only"""
     query = request.GET.get("q", "")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -744,7 +756,7 @@ def signer_only_search_api(request):
     """Search signers only"""
     query = request.GET.get("q", "")
     organization_id = request.GET.get("organization_id")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -762,7 +774,7 @@ def signer_only_search_api(request):
 def company_only_search_api(request):
     """Search companies only"""
     query = request.GET.get("q", "")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -777,7 +789,7 @@ def company_person_only_search_api(request):
     """Search company persons only"""
     query = request.GET.get("q", "")
     company_id = request.GET.get("company_id")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -797,7 +809,7 @@ def company_and_persons_search_api(request):
     """Search companies and company persons together"""
     query = request.GET.get("q", "")
     company_id = request.GET.get("company_id")
-    limit = int(request.GET.get("limit", 20))
+    limit = parse_limit(request, 20, max=100)
 
     return Response(
         get_search_data_for_api(
@@ -828,7 +840,7 @@ def default_suggestions_api(request):
     Get default search suggestions to show when user focuses on search box.
     Returns pre-configured popular entities from admin.
     """
-    int(request.GET.get("limit", 10))
+    parse_limit(request, 10, max=100)
     return Response(get_default_suggestions_for_api())
 
 
@@ -880,7 +892,7 @@ def super_search_api(request):
         )
 
     include_documents = request.GET.get("include_documents", "true").lower() == "true"
-    limit = int(request.GET.get("limit", 10))
+    limit = parse_limit(request, 10, max=100)
 
     return Response(
         get_search_data_for_api(

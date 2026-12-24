@@ -301,7 +301,7 @@ def get_entities_fast(query, **kwargs):
     )
     organization_id = kwargs.get("organization_id")
     company_id = kwargs.get("company_id")
-    limit = kwargs.get("limit", 5)
+    limit = max(0, min(int(kwargs.get("limit", 5)), 100))
 
     results = {"query": query, "results": {}, "total_count": 0, "type": "entities"}
 
@@ -435,6 +435,7 @@ def get_documents_slow(query, limit=5):
     # Yet again, there time that I want it
     # query = TransliterationService.transliterate_query(query)
 
+    limit = max(0, min(int(limit), 100))
     search_service = SearchService()
 
     results = {"query": query, "results": {}, "total_count": 0, "type": "documents"}

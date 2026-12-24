@@ -16,6 +16,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
 from api.utils.common import get_client_ip
 from api.utils.search_history import (
     ANON_COOKIE_NAME,
@@ -57,8 +58,8 @@ def personal_search_history_api(request):
     Returns recent searches in chronological order (newest first).
     Authenticated users only see their own user-scoped history.
     """
-    limit = max(1, min(int(request.GET.get("limit", 20)), 100))
-    offset = max(0, int(request.GET.get("offset", 0)))
+    limit = parse_limit(request, 20, max=100)
+    offset = parse_offset(request, 0)
 
     service = SearchHistoryService()
     user_id, anon_id = get_history_owner(request, create_anonymous=True)
@@ -104,7 +105,7 @@ def recent_search_queries_api(request):
 
     Returns only the query strings (deduplicated) from the caller's own scope.
     """
-    limit = max(1, min(int(request.GET.get("limit", 10)), 50))
+    limit = parse_limit(request, 10, max=50)
 
     service = SearchHistoryService()
     user_id, anon_id = get_history_owner(request, create_anonymous=True)
@@ -272,7 +273,7 @@ def recently_visited_api(request):
 
     Entity details are automatically enriched from the database if missing.
     """
-    limit = max(1, min(int(request.GET.get("limit", 10)), 50))
+    limit = parse_limit(request, 10, max=50)
     unique = request.GET.get("unique", "true").lower() in ("true", "1", "t", "yes")
 
     service = SearchHistoryService()

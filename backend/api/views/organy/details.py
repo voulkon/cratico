@@ -7,6 +7,7 @@ from dateutil.relativedelta import relativedelta
 from django.conf import settings
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import InvalidQueryParam, parse_limit, parse_offset
 from rest_framework.response import Response
 
 
@@ -32,8 +33,8 @@ def organization_entity_transactions(request, organization_uid, afm=None):
         period = request.GET.get("period", "1y")
         sort_by = request.GET.get("sort_by", "date")
         sort_order = request.GET.get("sort_order", "desc")
-        limit = min(int(request.GET.get("limit", 50)), 200)  # Cap at 200
-        offset = int(request.GET.get("offset", 0))
+        limit = parse_limit(request, 50, max=200)
+        offset = parse_offset(request, 0)
         direct_assignments_only = request.GET.get(
             "direct_assignments_only", ""
         ).lower() in ["true", "1", "yes"]
@@ -220,5 +221,7 @@ def organization_entity_transactions(request, organization_uid, afm=None):
             }
         )
 
+    except InvalidQueryParam:
+        raise
     except Exception as e:
         return Response({"error": str(e)}, status=500)

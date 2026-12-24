@@ -19,6 +19,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
 from api.utils.date_utils import _parse_and_validate_date_range, _validate_temporal_span
 from core.decorators.cache_decorator import cached_view
 from core.models.entities import AFMEntity
@@ -79,6 +80,7 @@ from core.utils.performance_monitoring import monitor_query_performance
     cache_params=["start_date", "end_date", "limit", "offset", "q"],
     cache_path_params=["organization_uid"],
     end_date_param="end_date",
+    should_cache_fn=lambda req: not req.GET.get("q"),
     log_cache_operations=True,
 )
 @monitor_query_performance(operation="organization_top_counterparts")
@@ -104,8 +106,8 @@ def organization_top_counterparts_api(
     # Get pagination and search parameters
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
     search_query = request.GET.get("q")
 
     try:
@@ -229,8 +231,8 @@ def entity_top_organizations_api(request, afm):
     # Get pagination and search parameters
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
     search_query = request.GET.get("q")
 
     try:
@@ -345,8 +347,8 @@ def temporal_top_relationship_pairs_api(request):
     # Get pagination parameters
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 10))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 10, max=100)
+    offset = parse_offset(request, 0)
 
     try:
         # Get top relationship pairs using financial service

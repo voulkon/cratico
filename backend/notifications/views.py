@@ -34,6 +34,7 @@ from notifications.serializers import (
 from notifications.utils import optimize_batch_decision_queryset
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from api.utils.request_bounds import parse_page_size
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -446,7 +447,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page
@@ -799,7 +800,7 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page

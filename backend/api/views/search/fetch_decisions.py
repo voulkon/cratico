@@ -1,4 +1,5 @@
 from api.utils.date_utils import _parse_optional_date_range
+from api.utils.request_bounds import parse_page, parse_page_size
 from core.decorators.cache_decorator import cached_view
 from django.conf import settings
 from drf_yasg import openapi
@@ -140,8 +141,8 @@ def explore_decisions_optimized_api(request):
     """
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    page = int(request.GET.get("page", 1))
-    page_size = int(request.GET.get("page_size", 20))
+    page = parse_page(request, 1)
+    page_size = parse_page_size(request, 20, max=100)
     search_query = request.GET.get("q", "")
     status_filter = request.GET.get("status", "")
     sort_by = request.GET.get("sort_by", "entity_amount_desc")  # Default to amount desc

@@ -17,6 +17,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 from rest_framework.response import Response
 
+from api.utils.request_bounds import parse_page, parse_page_size
 from core.models.ai_interaction_log import AIInteractionLog
 from core.services.cost_ledger_service import CostLedgerService
 
@@ -65,8 +66,8 @@ def interactions_list(request):
     if date_to:
         qs = qs.filter(created_at__date__lte=date_to)
 
-    page_size = int(request.GET.get("page_size", 50))
-    page = int(request.GET.get("page", 1))
+    page_size = parse_page_size(request, 50, max=100)
+    page = parse_page(request, 1)
     offset = (page - 1) * page_size
     total = qs.count()
     items = list(qs[offset : offset + page_size])

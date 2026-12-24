@@ -1,4 +1,5 @@
 from api.utils.date_utils import _parse_optional_date_range, _validate_temporal_span
+from api.utils.request_bounds import parse_limit, parse_offset, parse_page, parse_page_size
 from core.decorators.cache_decorator import cached_view
 from core.models.decisions import Decision
 
@@ -218,8 +219,8 @@ def explore_decisions_api_dev(request):
     guard (≤32 days) and search-analytics tracking that are intentionally
     scoped to the explore endpoint.
     """
-    page = int(request.GET.get("page", 1))
-    page_size = int(request.GET.get("page_size", 20))
+    page = parse_page(request, 1)
+    page_size = parse_page_size(request, 20, max=100)
     search_query = request.GET.get("q", "")
 
     # Parse date range via shared helper (also validates format)
@@ -438,8 +439,8 @@ def explore_organizations_api_dev(request):
     """Get organizations with decision activity for temporal exploration"""
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 50))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 50, max=200)
+    offset = parse_offset(request, 0)
 
     # Validate temporal span on the raw query params
     start_dt, end_dt, err = _parse_optional_date_range(request)

@@ -34,6 +34,7 @@ from drf_yasg.utils import swagger_auto_schema
 from loguru import logger
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
 from rest_framework.response import Response
 
 
@@ -136,8 +137,8 @@ def organization_direct_assignment_top_recipients(request, organization_uid):
 
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 10))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 10, max=100)
+    offset = parse_offset(request, 0)
 
     # Try cache first
     cache_key = response_cache.build_key(
@@ -307,8 +308,8 @@ def entity_direct_assignment_top_organizations(request, afm):
 
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 10))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 10, max=100)
+    offset = parse_offset(request, 0)
 
     # Try cache first
     cache_key = response_cache.build_key(
@@ -482,8 +483,8 @@ def direct_assignment_top_pairs_global(request):
 
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 20))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 20, max=100)
+    offset = parse_offset(request, 0)
 
     try:
         from core.services.analytics_precalc_service import compute_da_top_pairs
@@ -577,8 +578,8 @@ def direct_assignment_top_entities_global(request):
 
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 20))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 20, max=100)
+    offset = parse_offset(request, 0)
     sort_by = request.GET.get("sort_by", "amount")
 
     try:
@@ -674,8 +675,8 @@ def direct_assignment_top_organizations_global(request):
 
     start_date_str = request.GET.get("start_date")
     end_date_str = request.GET.get("end_date")
-    limit = int(request.GET.get("limit", 20))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 20, max=100)
+    offset = parse_offset(request, 0)
     sort_by = request.GET.get("sort_by", "amount")
 
     try:
@@ -712,7 +713,7 @@ def direct_assignment_top_organizations_global(request):
 @permission_classes([PublicReadOnly])
 @cached_view(
     cache_prefix="da_stats",
-    cache_params=None,  # No params - cache all requests the same
+    cache_params=[],  # No params - cache all requests the same
     ttl=60 * 10,  # 10 minutes fixed TTL for stats
 )
 def direct_assignment_stats(request):
