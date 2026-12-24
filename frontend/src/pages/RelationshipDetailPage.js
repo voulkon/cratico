@@ -316,7 +316,6 @@ const RelationshipDetailPage = () => {
                 onClick={() => navigate(`/entity/organization/${orgUid}`)}
               >
                 <span className="entity-name">{organization.label}</span>
-                <span className="entity-id">UID: {orgUid}</span>
               </button>
             </div>
           </div>
