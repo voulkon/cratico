@@ -396,19 +396,28 @@ class FeatureFlagService:
             "name": "GEMI Fetch Request — Public Access",
             "description": "Allow unauthenticated (not logged-in) users to request company data "
             "fetching from the GEMI registry via the public API button. "
-            "When disabled, only authenticated users can trigger a fetch.",
-            "default": True,
+            "Disabled by default; when disabled, only authenticated users can trigger a fetch.",
+            "default": False,
             "env_var": "GEMI_FETCH_REQUEST_PUBLIC_ACCESS",
             "category": "data_enrichment",
             "requires_restart": False,
         },
         "GEMI_FETCH_REQUEST_DAILY_LIMIT": {
-            "name": "GEMI Fetch Request — Daily Limit per IP",
+            "name": "GEMI Fetch Request — Daily Limit per IP/User",
             "description": "Maximum number of user-triggered GEMI company fetch requests "
-            "allowed per IP address per UTC day. "
-            "Applies to both authenticated and unauthenticated users.",
+            "allowed per verified IP address and per authenticated user per UTC day.",
             "default": 10,
             "env_var": "GEMI_FETCH_REQUEST_DAILY_LIMIT",
+            "category": "data_enrichment",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "GEMI_FETCH_GLOBAL_DAILY_LIMIT": {
+            "name": "GEMI Fetch Request — Global Daily Limit",
+            "description": "Maximum total user-triggered GEMI company fetch requests "
+            "allowed across all callers per UTC day.",
+            "default": 200,
+            "env_var": "GEMI_FETCH_GLOBAL_DAILY_LIMIT",
             "category": "data_enrichment",
             "requires_restart": False,
             "value_type": "integer",
