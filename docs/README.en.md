@@ -34,6 +34,11 @@ New to the platform? Start here:
 - **[Search — End-to-End](en/SEARCH.md)**
   - Frontend to OpenSearch, tier resolution and fallbacks
 
+### Import Pipeline
+- **[Import Pipeline](en/IMPORT_PIPELINE.md)**
+  - Fetch, chunking, per-decision pipeline stages, and post-import work
+  - Light vs full feature-flag profile for `seed_quickstart`
+
 ### Configuration
 - **[Environment Variables Reference](en/ENVIRONMENT_VARIABLES.md)**
   - Complete variable listing

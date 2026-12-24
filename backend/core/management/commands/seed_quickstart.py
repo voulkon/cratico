@@ -1,9 +1,11 @@
 """
 Fill a fresh development database with a small slice of real Diavgeia data.
 
-The command picks a recent low-volume day, queues a global DAILY import for it
-through ImportJobQueue, and enables the post-import flags so cache warming and
-amount verification run against the imported decisions.
+The command picks a recent low-volume day and queues a global DAILY import for
+it through ImportJobQueue.  By default it applies a light feature-flag profile
+(analytics cache warming on; PDF extraction, GEMI enrichment, and amount
+verification off) so decisions show up quickly; ``--full`` enables the heavy
+stages instead.
 
 The import uses the normal distributed pipeline: Celery fetch, Redis chunks,
 DecisionImporter, DecisionPipelineOrchestrator, then post-import.  It does not
@@ -25,28 +27,38 @@ from core.services.public_holiday_detection_service import (
     PublicHolidayDetectionService,
 )
 
-POST_IMPORT_FLAGS = (
-    "POST_IMPORT_ORCHESTRATOR_ENABLED",
-    "ANALYTICS_WARMUP_ENABLED",
-    "POST_IMPORT_AMOUNT_VERIFICATION_ENABLED",
-)
+# The default profile keeps the import fast: decisions and organizations are
+# imported and analytics caches are warmed, while the per-decision work that
+# downloads/extracts PDFs, queues GEMI lookups, and verifies amounts is off.
+# Those stages fan out to every imported decision, so a full run on a fresh
+# stack can leave the UI waiting several minutes for the warmup.
+LIGHT_PROFILE = {
+    "POST_IMPORT_ORCHESTRATOR_ENABLED": True,
+    "ANALYTICS_WARMUP_ENABLED": True,
+    "POST_IMPORT_AMOUNT_VERIFICATION_ENABLED": False,
+    "EXTRACT_THE_DOCS_FROM_PDFS": False,
+    "HAVE_AFM_FETCH_JOB": False,
+    "COUNTERPART_RECOVERY_ENABLED": False,
+}
+
+FULL_PROFILE = {key: True for key in LIGHT_PROFILE}
 
 
-def enable_post_import_flags() -> list[str]:
-    """Enable the post-import flags and return the keys that changed."""
+def apply_feature_profile(profile: dict[str, bool]) -> dict[str, list[str]]:
+    """Apply flag values and return the keys that changed, split by value."""
     from core.models.feature_flags import FeatureFlag
     from core.services.feature_flag_service import feature_flags
 
     feature_flags.initialize_flags_in_db()
 
-    changed: list[str] = []
-    for key in POST_IMPORT_FLAGS:
+    changed: dict[str, list[str]] = {"enabled": [], "disabled": []}
+    for key, desired in profile.items():
         flag = FeatureFlag.objects.filter(key=key).first()
-        if flag is None or flag.enabled:
+        if flag is None or flag.enabled == desired:
             continue
-        flag.enabled = True
+        flag.enabled = desired
         flag.save(update_fields=["enabled"])
-        changed.append(key)
+        changed["enabled" if desired else "disabled"].append(key)
 
     feature_flags.clear_cache()
     return changed
@@ -110,9 +122,15 @@ class Command(BaseCommand):
             help="Maximum official decision count for auto-discovery (default: 1000)",
         )
         parser.add_argument(
+            "--full",
+            action="store_true",
+            help="Enable the full pipeline (PDF extraction, GEMI enrichment, "
+            "amount verification) instead of the default light profile",
+        )
+        parser.add_argument(
             "--no-post-import",
             action="store_true",
-            help="Do not enable POST_IMPORT_ORCHESTRATOR_ENABLED and its sub-flags",
+            help="Do not change any feature flags or enable post-import work",
         )
         parser.add_argument(
             "--dry-run",
@@ -124,10 +142,22 @@ class Command(BaseCommand):
         min_count = options["min_count"]
         max_count = options["max_count"]
         dry_run = options["dry_run"]
-        enable_post_import = not options["no_post_import"]
+        no_post_import = options["no_post_import"]
 
         if min_count < 0 or max_count < min_count:
             raise CommandError("Require 0 <= --min-count <= --max-count")
+        if no_post_import and options["full"]:
+            raise CommandError("--no-post-import cannot be combined with --full")
+
+        if no_post_import:
+            profile = None
+            profile_name = None
+        elif options["full"]:
+            profile = FULL_PROFILE
+            profile_name = "full"
+        else:
+            profile = LIGHT_PROFILE
+            profile_name = "light"
 
         today = timezone.localdate()
 
@@ -154,21 +184,29 @@ class Command(BaseCommand):
             f"official_count={official_count}, dry_run={dry_run}"
         )
 
-        if enable_post_import:
+        if profile is None:
+            self.stdout.write("Feature flags left unchanged (--no-post-import).")
+        else:
+            to_enable = [key for key, value in profile.items() if value]
+            to_disable = [key for key, value in profile.items() if not value]
             if dry_run:
-                self.stdout.write("Would enable: " + ", ".join(POST_IMPORT_FLAGS))
+                self.stdout.write("Would enable: " + ", ".join(to_enable))
+                if to_disable:
+                    self.stdout.write("Would disable: " + ", ".join(to_disable))
             else:
-                changed = enable_post_import_flags()
-                if changed:
-                    self.stdout.write(
-                        self.style.SUCCESS(
-                            "Enabled post-import flags: " + ", ".join(changed)
+                changed = apply_feature_profile(profile)
+                if changed["enabled"] or changed["disabled"]:
+                    if changed["enabled"]:
+                        self.stdout.write(
+                            self.style.SUCCESS(
+                                "Enabled: " + ", ".join(changed["enabled"])
+                            )
                         )
-                    )
+                    if changed["disabled"]:
+                        self.stdout.write("Disabled: " + ", ".join(changed["disabled"]))
                 else:
                     self.stdout.write(
-                        "Post-import flags already enabled: "
-                        + ", ".join(POST_IMPORT_FLAGS)
+                        f"Feature flags already set for the {profile_name} profile."
                     )
 
         if dry_run:
@@ -202,13 +240,28 @@ class Command(BaseCommand):
             )
 
         self.stdout.write("")
-        self.stdout.write("The worker fetches the day, imports decisions and")
-        self.stdout.write("organizations, then runs cache warming and amount")
-        self.stdout.write("verification. Expect several minutes for ~1,000 decisions.")
+        self.stdout.write("The worker fetches the day and imports decisions and")
+        self.stdout.write("organizations. Decisions appear as the chunks finish.")
+        if profile is LIGHT_PROFILE:
+            self.stdout.write(
+                "Light profile: PDF extraction, GEMI enrichment, and amount "
+                "verification are off, so the import finishes quickly."
+            )
+            self.stdout.write("Rerun with --full when you need those stages.")
+        elif profile is FULL_PROFILE:
+            self.stdout.write(
+                "Full profile: PDF extraction, GEMI enrichment, and amount"
+            )
+            self.stdout.write(
+                "verification run after the import. Expect several minutes "
+                "for ~1,000 decisions."
+            )
         self.stdout.write("")
         self.stdout.write("Monitor:")
         self.stdout.write("  http://localhost/admin/core/importjob/")
-        self.stdout.write("  http://localhost:5555 (Flower)")
+        self.stdout.write(
+            "  http://localhost:5555 (Flower, basic auth from FLOWER_BASIC_AUTH)"
+        )
 
     def _resolve_date(
         self, min_count: int, max_count: int, today: date

@@ -282,7 +282,9 @@ services:
       context: .
       dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_beat
-    command: celery -A diavgeia_project beat -l INFO
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh (which
+    # ignores CMD and boots gunicorn), so beat must override the entrypoint.
+    entrypoint: ["/code/beat_entrypoint.sh"]
     networks:
       - diavgeia-net
     volumes:
@@ -306,7 +308,10 @@ services:
       context: .
       dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_flower
-    command: celery -A diavgeia_project flower --port=5555 --basic-auth=${FLOWER_BASIC_AUTH}
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
+    # ignores CMD and boots gunicorn. Override it so Flower actually starts.
+    entrypoint: ["celery"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
     networks:
       - diavgeia-net
     expose:

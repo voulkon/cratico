@@ -1,7 +1,33 @@
 from core.models.entities import AFMEntity
 from core.models.organizations import Organization
+from notifications.constants import MAX_KEYWORD_LENGTH, MAX_KEYWORDS_PER_SUBSCRIPTION
 from notifications.models import NotificationSubscription
 from rest_framework import serializers
+
+
+def validate_keywords_value(value):
+    """Validate a keyword list: type, count, item type, and item length."""
+    if value is None:
+        return value
+    if not isinstance(value, list):
+        raise serializers.ValidationError("Keywords must be a list.")
+    if len(value) > MAX_KEYWORDS_PER_SUBSCRIPTION:
+        raise serializers.ValidationError(
+            f"Too many keywords (max {MAX_KEYWORDS_PER_SUBSCRIPTION})."
+        )
+    cleaned = []
+    for item in value:
+        if not isinstance(item, str):
+            raise serializers.ValidationError("Each keyword must be a string.")
+        keyword = item.strip()
+        if not keyword:
+            raise serializers.ValidationError("Keywords cannot be empty.")
+        if len(keyword) > MAX_KEYWORD_LENGTH:
+            raise serializers.ValidationError(
+                f"Each keyword must be at most {MAX_KEYWORD_LENGTH} characters."
+            )
+        cleaned.append(keyword)
+    return cleaned
 
 
 class OrganizationNestedSerializer(serializers.ModelSerializer):
@@ -108,10 +134,8 @@ class NotificationSubscriptionSerializer(serializers.ModelSerializer):
         ]
 
     def validate_keywords(self, value):
-        """Ensure keywords is a list if provided."""
-        if value is not None and not isinstance(value, list):
-            raise serializers.ValidationError("Keywords must be a list.")
-        return value
+        """Ensure keywords is a bounded list of bounded strings."""
+        return validate_keywords_value(value)
 
     def validate_decision_types(self, value):
         """Ensure decision_types is a list if provided."""
@@ -222,10 +246,8 @@ class NotificationSubscriptionCreateSerializer(serializers.ModelSerializer):
         ]
 
     def validate_keywords(self, value):
-        """Ensure keywords is a list if provided."""
-        if value is not None and not isinstance(value, list):
-            raise serializers.ValidationError("Keywords must be a list.")
-        return value
+        """Ensure keywords is a bounded list of bounded strings."""
+        return validate_keywords_value(value)
 
     def validate_decision_types(self, value):
         """Ensure decision_types is a list if provided."""

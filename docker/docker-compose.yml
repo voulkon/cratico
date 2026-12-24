@@ -222,7 +222,9 @@ services:
       dockerfile: docker/Dockerfile.backend
     # Retries via beat_entrypoint.sh: DatabaseScheduler needs
     # django_celery_beat_* tables, created by backend migrations.
-    command: ["/code/beat_entrypoint.sh"]
+    # Dockerfile.backend sets ENTRYPOINT to the backend entrypoint.sh (which
+    # ignores CMD and boots gunicorn), so beat must override the entrypoint.
+    entrypoint: ["/code/beat_entrypoint.sh"]
     networks:
       - diavgeia-net
     volumes:
@@ -245,7 +247,10 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.backend
-    command: celery -A diavgeia_project flower --port=5555  --basic-auth=${FLOWER_BASIC_AUTH}
+    # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
+    # ignores CMD and boots gunicorn. Override it so Flower actually starts.
+    entrypoint: ["celery"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
     networks:
       - diavgeia-net
     ports:

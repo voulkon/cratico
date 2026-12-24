@@ -4,8 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
+from django.core.management.base import CommandError
 
 from core.management.commands import seed_quickstart
+from core.models.feature_flags import FeatureFlag
 from core.models.import_jobs import ImportJobType
 
 pytestmark = [pytest.mark.django_db, pytest.mark.fast]
@@ -37,7 +39,11 @@ def discovery(monkeypatch):
     _QueueRecorder.calls = []
     monkeypatch.setattr(seed_quickstart, "DecisionFetchReconcileService", lambda: fake)
     monkeypatch.setattr(seed_quickstart, "ImportJobQueue", _QueueRecorder)
-    monkeypatch.setattr(seed_quickstart, "enable_post_import_flags", lambda: [])
+    monkeypatch.setattr(
+        seed_quickstart,
+        "apply_feature_profile",
+        lambda profile: {"enabled": [], "disabled": []},
+    )
     monkeypatch.setattr(seed_quickstart.timezone, "localdate", lambda: TODAY)
     return fake
 
@@ -104,3 +110,70 @@ def test_falls_back_to_yesterday_without_official_counts(discovery):
     call_command("seed_quickstart", stdout=StringIO())
 
     assert _QueueRecorder.calls[0]["target_date"] == date(2026, 11, 20)
+
+
+def test_default_applies_light_profile(discovery, monkeypatch):
+    discovery.rows = [{"date": date(2026, 11, 15), "count": 569}]
+    calls = []
+    monkeypatch.setattr(
+        seed_quickstart,
+        "apply_feature_profile",
+        lambda profile: calls.append(profile) or {"enabled": [], "disabled": []},
+    )
+
+    call_command("seed_quickstart", stdout=StringIO())
+
+    assert calls == [seed_quickstart.LIGHT_PROFILE]
+
+
+def test_full_flag_applies_full_profile(discovery, monkeypatch):
+    discovery.rows = [{"date": date(2026, 11, 15), "count": 569}]
+    calls = []
+    monkeypatch.setattr(
+        seed_quickstart,
+        "apply_feature_profile",
+        lambda profile: calls.append(profile) or {"enabled": [], "disabled": []},
+    )
+
+    call_command("seed_quickstart", "--full", stdout=StringIO())
+
+    assert calls == [seed_quickstart.FULL_PROFILE]
+
+
+def test_no_post_import_leaves_flags_alone(discovery, monkeypatch):
+    discovery.rows = [{"date": date(2026, 11, 15), "count": 569}]
+    calls = []
+    monkeypatch.setattr(
+        seed_quickstart,
+        "apply_feature_profile",
+        lambda profile: calls.append(profile) or {"enabled": [], "disabled": []},
+    )
+
+    call_command("seed_quickstart", "--no-post-import", stdout=StringIO())
+
+    assert calls == []
+
+
+def test_no_post_import_conflicts_with_full(discovery):
+    with pytest.raises(CommandError):
+        call_command("seed_quickstart", "--no-post-import", "--full", stdout=StringIO())
+
+
+@pytest.mark.django_db
+def test_apply_feature_profile_enables_and_disables_flags():
+    seed_quickstart.apply_feature_profile(seed_quickstart.FULL_PROFILE)
+
+    changed = seed_quickstart.apply_feature_profile(seed_quickstart.LIGHT_PROFILE)
+
+    assert changed["enabled"] == []
+    assert set(changed["disabled"]) == {
+        "POST_IMPORT_AMOUNT_VERIFICATION_ENABLED",
+        "EXTRACT_THE_DOCS_FROM_PDFS",
+        "HAVE_AFM_FETCH_JOB",
+        "COUNTERPART_RECOVERY_ENABLED",
+    }
+    for key, desired in seed_quickstart.LIGHT_PROFILE.items():
+        assert FeatureFlag.objects.get(key=key).enabled is desired
+
+    again = seed_quickstart.apply_feature_profile(seed_quickstart.LIGHT_PROFILE)
+    assert again == {"enabled": [], "disabled": []}

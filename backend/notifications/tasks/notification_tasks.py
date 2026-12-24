@@ -5,7 +5,12 @@ from django.conf import settings
 from django.db.models import F, Q
 from django.utils import timezone
 from loguru import logger
-from notifications.constants import CHECK_FREQUENCY_DAILY, CHECK_FREQUENCY_WEEKLY
+from notifications.constants import (
+    CHECK_FREQUENCY_DAILY,
+    CHECK_FREQUENCY_WEEKLY,
+    MAX_TASK_LOOKBACK_DAYS,
+    MIN_CHECK_LOOKBACK_DAYS,
+)
 from notifications.models import (
     AISummarySkipReason,
     EmailMode,
@@ -47,7 +52,17 @@ def check_single_subscription(
 
         # Determine check window start based on whether lookback_days is specified
         if lookback_days is not None:
-            # Override mode: user explicitly wants to check a specific period
+            # Override mode: user explicitly wants to check a specific period.
+            # Bound the value so a bad caller cannot overflow timedelta or scan
+            # an unbounded window.
+            try:
+                lookback_days = int(lookback_days)
+            except (TypeError, ValueError):
+                lookback_days = 1
+            lookback_days = max(
+                MIN_CHECK_LOOKBACK_DAYS,
+                min(MAX_TASK_LOOKBACK_DAYS, lookback_days),
+            )
             check_window_start = check_window_end - timedelta(days=lookback_days)
             logger.info(
                 f"Checking subscription {subscription_id} (manual check with override, "

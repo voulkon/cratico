@@ -19,6 +19,7 @@ from rest_framework.response import Response
 from api.permissions import PublicReadOnly
 from api.utils.ai_preflight import preflight_ai_request
 from api.utils.decision_refs import resolve_decision
+from api.utils.task_ownership import register_task_owner
 from core.models.decision_ai_analysis import AnalysisStatus, DecisionAIAnalysis
 from core.models.decision_one_liner import DecisionOneLiner
 from core.models.decisions import Decision
@@ -275,6 +276,7 @@ def request_amount_verification(request, decision_ref: str):
         dry_run=dry_run,
         read_if_missing=True,
     )
+    register_task_owner(task.id, request.user)
 
     return Response(
         {
