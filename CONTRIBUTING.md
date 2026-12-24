@@ -55,25 +55,40 @@
    docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.secrets up -d
    ```
 
-4. **Run migrations**
+   In VS Code you can run the same command from the task picker: `F1` -> `Tasks: Run Task` -> `Docker Compose (with DB) Up (Minimal)`.
+
+   The backend container runs migrations, feature-flag initialization, and
+   `collectstatic` on every start (`backend/entrypoint.sh`), and creates the
+   superuser when `DJANGO_SUPERUSER_PASSWORD` is set. The generated env file
+   sets that password, so no manual setup step is needed. To run migrations
+   manually after adding new ones while the stack is already up:
 
    ```bash
    docker-compose exec backend python manage.py migrate
    ```
 
-5. **Create superuser (optional)**
+   To create a different superuser:
 
    ```bash
    docker-compose exec backend python manage.py createsuperuser
    ```
 
-6. **Access the application**
+4. **Access the application**
 
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:8000
-   - Admin panel: http://localhost:8000/admin
+   - Frontend: http://localhost (served by nginx)
+   - Backend API: http://localhost/api/ (direct: http://localhost:8000/api/)
+   - API docs (Swagger): http://localhost/api/docs/ (direct: http://localhost:8000/api/docs/)
+   - Admin panel: http://localhost/admin/ (direct: http://localhost:8000/api/admin/)
+   - Flower (Celery): http://localhost:5555 (HTTP basic auth from `FLOWER_BASIC_AUTH`; the generated env sets `ci:ci`)
 
-7. **Fill the database with real data**
+   With the env file from step 2 the admin login is `ci-admin` /
+   `ci-admin-password`. The backend has no route at `/`, so the bare
+   `http://localhost:8000/` returns 404; use the `/api/` paths above.
+   `http://localhost:3000` is only the local React dev server (`npm start` or
+   the `Start Frontend` VS Code task): the `frontend` compose service publishes
+   no host port and is reached through nginx.
+
+5. **Fill the database with real data**
 
    A fresh stack has the schema and the feature flags, but no decisions. Dashboards, search, entities, and analytics stay empty until decisions are imported.
 
@@ -89,14 +104,34 @@
 
    1. Reads the official daily counts for the last month.
    2. Picks the most recent completed day with 100 to 1,000 decisions. Recent weekdays usually carry 25,000 or more, so this normally selects a weekend or holiday. Override it with `--min-count`, `--max-count`, or `--date YYYY-MM-DD`.
-   3. Enables `POST_IMPORT_ORCHESTRATOR_ENABLED` and `ANALYTICS_WARMUP_ENABLED` in the feature flag table. Amount verification is on by default once the orchestrator runs.
+   3. Applies the light feature-flag profile: `POST_IMPORT_ORCHESTRATOR_ENABLED` and `ANALYTICS_WARMUP_ENABLED` are turned on, while `EXTRACT_THE_DOCS_FROM_PDFS`, `HAVE_AFM_FETCH_JOB`, `COUNTERPART_RECOVERY_ENABLED`, and `POST_IMPORT_AMOUNT_VERIFICATION_ENABLED` are turned off. Pass `--full` to enable PDF extraction, GEMI enrichment, and amount verification instead.
    4. Queues a normal global `DAILY` ImportJob.
 
-   The `worker` service does the rest: fetch, Redis chunking, `DecisionImporter` (which creates missing organizations, units, signers, and act types on demand), the `DecisionPipelineOrchestrator` stages, then post-import cache warming and amount verification.
+   The `worker` service does the rest:
 
-   Watch progress at http://localhost/admin/core/importjob/ or in Flower at http://localhost:5555. A day of 1,000 decisions becomes about 100 chunks, so expect several minutes.
+   ```mermaid
+   flowchart LR
+       A["seed_quickstart"] --> B["Fetch + chunk in Redis"]
+       B --> C["Import decisions + organizations"]
+       C --> D["Enrich per decision"]
+       D --> E["Warm analytics caches"]
+   ```
 
-   `--dry-run` resolves the date without queueing anything. `--no-post-import` leaves the feature flags alone. `make sample-data` runs the same command, and `make sample-data ARGS="--max-count 500"` keeps the slice smaller.
+   In the light profile the per-decision task skips the PDF download and GEMI queue, and the tail skips verification and counterpart recovery, so decisions are queryable as chunks finish and dashboards warm shortly after the job completes. With `--full`, the per-decision PDF and GEMI work competes with the post-import chain on the same worker, which is why that path takes several minutes. Full pipeline diagram with flags and stages: [docs/en/IMPORT_PIPELINE.md](docs/en/IMPORT_PIPELINE.md).
+
+   Watch progress at http://localhost/admin/core/importjob/ or in Flower at http://localhost:5555 (basic auth `ci:ci` with the generated env). A day of 1,000 decisions becomes about 100 chunks. The command prints a status line for the queued job, for example:
+
+   ```text
+   Target date: 2026-12-20 (sunday, 852 official decisions)
+   Enabled: POST_IMPORT_ORCHESTRATOR_ENABLED, ANALYTICS_WARMUP_ENABLED
+   Disabled: POST_IMPORT_AMOUNT_VERIFICATION_ENABLED, EXTRACT_THE_DOCS_FROM_PDFS, HAVE_AFM_FETCH_JOB, COUNTERPART_RECOVERY_ENABLED
+   Queued ImportJob #1 for 2026-12-20
+     Status: fetching
+   ```
+
+   The post-import warmup is scheduled with a 60-second countdown after the job completes, so dashboards can populate about a minute after the job shows completed. With `--full`, the per-decision document extraction, GEMI enrichment, and amount verification run too; expect several minutes for ~1,000 decisions.
+
+   `--dry-run` resolves the date and shows which flags would change without queueing anything. `--full` enables the heavy stages, `--no-post-import` leaves the feature flags alone. `make sample-data` runs the same command, and `make sample-data ARGS="--max-count 500"` keeps the slice smaller.
 
    `seed_quickstart` does not preload dictionaries or the full organization list. The importer creates only what the imported decisions reference. Add reference data when you need filter dropdowns and the organization browser:
 

@@ -75,31 +75,35 @@ docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.sec
 # (VS Code: Tasks: Run Task > Docker Compose (with DB) Up)
 ```
 
-### 4. Run Migrations
+### 4. Migrations and Superuser
+
+The backend container runs migrations, feature-flag initialization, and
+`collectstatic` on every start. The generated env file also sets
+`DJANGO_SUPERUSER_PASSWORD`, so the superuser is created automatically.
+Manual commands are only needed for extra work:
 
 ```bash
+# After adding new migrations while the stack is already running
 docker-compose exec backend python manage.py migrate
-```
 
-### 5. Create Superuser
-
-```bash
+# A different superuser
 docker-compose exec backend python manage.py createsuperuser
 ```
 
-### 6. Access Application
+### 5. Access Application
 
 - **Frontend**: http://localhost (via Nginx)
 - **Backend API**: http://localhost/api/
+- **API Docs (Swagger)**: http://localhost/api/docs/
 - **Django Admin**: http://localhost/admin/
-- **Flower (Celery)**: http://localhost:5555 (direct host port — media/assets are not served correctly through the nginx proxy)
+- **Flower (Celery)**: http://localhost:5555 (direct host port, basic auth from `FLOWER_BASIC_AUTH`)
 
 Only when started with `--profile observability`:
 
 - **Grafana**: http://localhost:3001
 - **Jaeger**: http://localhost:16686
 
-### 7. Load Sample Data
+### 6. Load Sample Data
 
 The database starts empty. Import one recent low-volume day through the real pipeline:
 
@@ -107,11 +111,11 @@ The database starts empty. Import one recent low-volume day through the real pip
 docker-compose exec backend python manage.py seed_quickstart
 ```
 
-The command picks the most recent completed day with 100 to 1,000 decisions, enables the post-import work, and queues a global `DAILY` import. Recent weekdays usually carry 25,000 or more decisions, so this normally selects a weekend or holiday. The worker creates the decisions, organizations, units, signers, and act types, then post-import warms the cache and verifies high-value amounts.
+The command picks the most recent completed day with 100 to 1,000 decisions and queues a global `DAILY` import. By default it applies the light feature-flag profile: analytics cache warming is on, while PDF extraction, GEMI enrichment, counterpart recovery, and amount verification are off, so decisions are queryable quickly. Pass `--full` to enable those stages. Recent weekdays usually carry 25,000 or more decisions, so discovery normally selects a weekend or holiday. The worker creates the decisions, organizations, units, signers, and act types, then post-import warms the cache.
 
-Monitor progress at http://localhost/admin/core/importjob/ or Flower on port 5555. Use `--date YYYY-MM-DD` to pin a day, `--max-count` to change the slice, or `--dry-run` to resolve the date without queueing. `make sample-data` runs the same command against the configured stack.
+Monitor progress at http://localhost/admin/core/importjob/ or Flower on port 5555. Use `--date YYYY-MM-DD` to pin a day, `--max-count` to change the slice, `--full` for the heavy pipeline, or `--dry-run` to resolve the date without queueing. `make sample-data` runs the same command against the configured stack.
 
-### 8. Stop Services
+### 7. Stop Services
 
 ```bash
 # Minimal stack
