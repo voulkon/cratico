@@ -23,3 +23,10 @@ DEFAULT_AUTH_THROTTLE_RATES = {
     "verify_email": "20/15m",
     "verify_reset_token": "20/15m",
 }
+
+# Search-history selection tracking throttle: requests/window per identity and
+# per IP. Window units: s, m, h, d.
+DEFAULT_SEARCH_HISTORY_TRACK_THROTTLE_RATES = {
+    "identity": "60/m",
+    "ip": "300/m",
+}

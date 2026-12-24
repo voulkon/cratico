@@ -91,7 +91,10 @@ SEARCH_HISTORY_NS = "search_history"
 SEARCH_HISTORY_USER_PREFIX = (
     f"{SEARCH_HISTORY_NS}:user:"  # search_history:user:<user_id>
 )
-SEARCH_HISTORY_IP_PREFIX = f"{SEARCH_HISTORY_NS}:ip:"  # search_history:ip:<ip_address>
+SEARCH_HISTORY_ANON_PREFIX = (
+    f"{SEARCH_HISTORY_NS}:anon:"  # search_history:anon:<sha256(anon_id)>
+)
+SEARCH_HISTORY_IP_PREFIX = f"{SEARCH_HISTORY_NS}:ip:"  # legacy, read-only cleanup
 SEARCH_HISTORY_EXPIRE = 60 * 60 * 24 * 90  # 90 days (recent searches)
 
 PREREQUISITE_CHECK_CACHE_PREFIX = "prerequisite:postgres_fts"
@@ -269,8 +272,14 @@ def get_user_search_history_key(user_id: int) -> str:
     return f"{SEARCH_HISTORY_USER_PREFIX}{user_id}"
 
 
+def get_anon_search_history_key(anon_id: str) -> str:
+    """Generate Redis key for a signed anonymous search-history session."""
+    digest = hashlib.sha256(anon_id.encode("utf-8")).hexdigest()
+    return f"{SEARCH_HISTORY_ANON_PREFIX}{digest}"
+
+
 def get_ip_search_history_key(ip_address: str) -> str:
-    """Generate Redis key for storing IP's search history"""
+    """Legacy key helper retained for cleanup of old IP-scoped buckets."""
     return f"{SEARCH_HISTORY_IP_PREFIX}{ip_address}"
 
 

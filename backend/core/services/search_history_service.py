@@ -22,14 +22,26 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
+from django_redis import get_redis_connection
+from loguru import logger
+
 from api.redis_keys import (
     SEARCH_HISTORY_EXPIRE,
+    get_anon_search_history_key,
     get_ip_search_history_key,
     get_user_search_history_key,
 )
+from api.utils.search_history import (
+    MAX_ENTRIES,
+    MAX_ENTRY_BYTES,
+    MAX_QUERY_LENGTH,
+    MAX_RESULT_ID_LENGTH,
+    MAX_RESULT_NAME_LENGTH,
+    MAX_RESULT_TYPE_LENGTH,
+    MAX_RESULT_URL_LENGTH,
+    is_valid_result_url,
+)
 from core.services.feature_flag_service import feature_flags
-from django_redis import get_redis_connection
-from loguru import logger
 
 
 class SearchHistoryService:
@@ -79,14 +91,15 @@ class SearchHistoryService:
         selected_item_id: Optional[str] = None,
         selected_item_name: Optional[str] = None,
         selected_item_url: Optional[str] = None,
+        anon_id: Optional[str] = None,
     ) -> bool:
         """
         Track a search in Redis history.
 
         Args:
             query: The search query string
-            user_id: User ID (for authenticated users)
-            ip_address: IP address (for anonymous users or as fallback)
+            user_id: User ID (authenticated scope)
+            ip_address: Deprecated; ignored (no IP-scoped buckets are written)
             results_count: Number of results returned
             search_types: Types of entities searched (e.g., ['organization', 'signer'])
             entity_type: Primary entity type searched
@@ -95,6 +108,7 @@ class SearchHistoryService:
             selected_item_id: ID of the selected item (for selections)
             selected_item_name: Name/title of the selected item (for selections)
             selected_item_url: URL path of the selected item (for selections)
+            anon_id: Signed anonymous session id (anonymous scope)
 
         Returns:
             True if successfully tracked, False otherwise
@@ -116,10 +130,36 @@ class SearchHistoryService:
             )
             return False
 
-        if not query or not query.strip():
+        if not isinstance(query, str) or not query.strip():
+            return False
+        query = query.strip()
+        if len(query) > MAX_QUERY_LENGTH:
             return False
 
-        normalized_query = query.strip().lower()
+        if is_selection:
+            if selected_item_id is not None and (
+                not isinstance(selected_item_id, str)
+                or len(selected_item_id) > MAX_RESULT_ID_LENGTH
+            ):
+                return False
+            if selected_item_name is not None and (
+                not isinstance(selected_item_name, str)
+                or len(selected_item_name) > MAX_RESULT_NAME_LENGTH
+            ):
+                return False
+            if selected_item_url is not None and (
+                not isinstance(selected_item_url, str)
+                or len(selected_item_url) > MAX_RESULT_URL_LENGTH
+                or not is_valid_result_url(selected_item_url)
+            ):
+                return False
+            if entity_type is not None and (
+                not isinstance(entity_type, str)
+                or len(entity_type) > MAX_RESULT_TYPE_LENGTH
+            ):
+                return False
+
+        normalized_query = query.lower()
         timestamp = time.time()
 
         # Build metadata
@@ -148,40 +188,25 @@ class SearchHistoryService:
             if selected_item_url:
                 metadata["selected_item_url"] = selected_item_url
 
-        success = False
-
         # Get recording mode to pass to _add_to_history
         recording_mode = feature_flags.get_value(
             "SEARCH_HISTORY_RECORDING_MODE", default="filtered"
         )
 
-        # Track for authenticated user
         if user_id:
-            success = (
-                self._add_to_history(
-                    key=get_user_search_history_key(user_id),
-                    query=normalized_query,
-                    metadata=metadata,
-                    timestamp=timestamp,
-                    recording_mode=recording_mode,
-                )
-                or success
-            )
+            key = get_user_search_history_key(user_id)
+        elif anon_id:
+            key = get_anon_search_history_key(anon_id)
+        else:
+            return False
 
-        # Track for IP (always track, useful for anonymous users)
-        if ip_address:
-            success = (
-                self._add_to_history(
-                    key=get_ip_search_history_key(ip_address),
-                    query=normalized_query,
-                    metadata=metadata,
-                    timestamp=timestamp,
-                    recording_mode=recording_mode,
-                )
-                or success
-            )
-
-        return success
+        return self._add_to_history(
+            key=key,
+            query=normalized_query,
+            metadata=metadata,
+            timestamp=timestamp,
+            recording_mode=recording_mode,
+        )
 
     def _add_to_history(
         self,
@@ -228,6 +253,9 @@ class SearchHistoryService:
 
             # Serialize metadata
             member = json.dumps(metadata)
+            if len(member.encode("utf-8")) > MAX_ENTRY_BYTES:
+                logger.warning("Skipping oversized search history entry")
+                return False
 
             # Add to sorted set (score = timestamp)
             self.redis_client.zadd(key, {member: timestamp})
@@ -235,8 +263,8 @@ class SearchHistoryService:
             # Set expiration on the key
             self.redis_client.expire(key, SEARCH_HISTORY_EXPIRE)
 
-            # Trim to keep only last 100 searches per user/IP
-            self.redis_client.zremrangebyrank(key, 0, -101)
+            # Trim to keep only the most recent entries (bounded bytes per key)
+            self.redis_client.zremrangebyrank(key, 0, -(MAX_ENTRIES + 1))
 
             logger.debug(f"[OK] Tracked search '{query}' in {key}")
             return True
@@ -262,21 +290,11 @@ class SearchHistoryService:
         key = get_user_search_history_key(user_id)
         return self._get_history(key, limit, offset)
 
-    def get_ip_history(
-        self, ip_address: str, limit: int = 20, offset: int = 0
+    def get_anon_history(
+        self, anon_id: str, limit: int = 20, offset: int = 0
     ) -> List[Dict[str, Any]]:
-        """
-        Get an IP's search history (most recent first).
-
-        Args:
-            ip_address: IP address
-            limit: Maximum number of results
-            offset: Offset for pagination
-
-        Returns:
-            List of search metadata dicts, sorted by timestamp (newest first)
-        """
-        key = get_ip_search_history_key(ip_address)
+        """Get a signed anonymous session's search history."""
+        key = get_anon_search_history_key(anon_id)
         return self._get_history(key, limit, offset)
 
     def _get_history(self, key: str, limit: int, offset: int) -> List[Dict[str, Any]]:
@@ -317,26 +335,15 @@ class SearchHistoryService:
         ip_address: Optional[str] = None,
         limit: int = 10,
         unique: bool = True,
+        anon_id: Optional[str] = None,
     ) -> List[str]:
-        """
-        Get recent query strings (for autocomplete suggestions).
-
-        Args:
-            user_id: User ID (optional)
-            ip_address: IP address (optional)
-            limit: Maximum number of queries
-            unique: If True, deduplicate queries (default: True)
-
-        Returns:
-            List of query strings (most recent first)
-        """
-        history = []
-
+        """Get recent query strings for a single caller scope."""
         if user_id:
-            history.extend(self.get_user_history(user_id, limit=limit * 2))
-
-        if ip_address:
-            history.extend(self.get_ip_history(ip_address, limit=limit * 2))
+            history = self.get_user_history(user_id, limit=limit * 2)
+        elif anon_id:
+            history = self.get_anon_history(anon_id, limit=limit * 2)
+        else:
+            history = []
 
         # Extract queries
         queries = [item.get("query", "") for item in history if item.get("query")]
@@ -360,34 +367,19 @@ class SearchHistoryService:
         ip_address: Optional[str] = None,
         limit: int = 10,
         unique: bool = True,
+        anon_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
-        """
-        Get recently visited items (items that were actually clicked/selected).
-
-        This filters the search history to only include entries with is_selection=True,
-        providing a clean "Recently Visited" list for users.
-
-        Args:
-            user_id: User ID (optional)
-            ip_address: IP address (optional)
-            limit: Maximum number of items
-            unique: If True, deduplicate by selected_item_id (default: True)
-
-        Returns:
-            List of visited item metadata dicts (most recent first)
-        """
+        """Get recently visited items for a single caller scope."""
         history = []
 
         # Fetch more items than needed to ensure we have enough after filtering
         fetch_limit = limit * 5
 
         if user_id:
-            history.extend(self.get_user_history(user_id, limit=fetch_limit))
+            history = self.get_user_history(user_id, limit=fetch_limit)
+        elif anon_id:
+            history = self.get_anon_history(anon_id, limit=fetch_limit)
 
-        if ip_address:
-            history.extend(self.get_ip_history(ip_address, limit=fetch_limit))
-
-        # Sort by timestamp (most recent first) since we may have merged user + IP history
         history.sort(key=lambda x: x.get("timestamp", 0), reverse=True)
 
         # Filter to only selections (clicks)
@@ -441,6 +433,16 @@ class SearchHistoryService:
         enriched = []
 
         for item in visited:
+            if "selected_item_url" in item and not is_valid_result_url(
+                item.get("selected_item_url")
+            ):
+                item.pop("selected_item_url", None)
+            if "selected_item_name" in item and (
+                not isinstance(item.get("selected_item_name"), str)
+                or len(item.get("selected_item_name")) > MAX_RESULT_NAME_LENGTH
+            ):
+                item.pop("selected_item_name", None)
+
             # Check if enrichment is needed
             has_name = bool(item.get("selected_item_name"))
             has_url = bool(item.get("selected_item_url"))
@@ -505,66 +507,41 @@ class SearchHistoryService:
 
         return enriched
 
+    def _delete_timestamp_from_key(self, key: str, item_timestamp: float) -> bool:
+        deleted = False
+        members = self.redis_client.zrangebyscore(key, item_timestamp, item_timestamp)
+        for member_bytes in members:
+            try:
+                member = member_bytes.decode("utf-8")
+                self.redis_client.zrem(key, member)
+                deleted = True
+            except (UnicodeDecodeError, Exception) as e:
+                logger.warning(f"Failed to delete item from {key}: {e}")
+                continue
+        return deleted
+
     def delete_single_item(
         self,
         item_timestamp: float,
         user_id: Optional[int] = None,
         ip_address: Optional[str] = None,
+        anon_id: Optional[str] = None,
     ) -> bool:
-        """
-        Delete a single item from search history by timestamp.
-
-        Args:
-            item_timestamp: Unix timestamp of the item to delete
-            user_id: User ID (for authenticated users)
-            ip_address: IP address (for anonymous users or as fallback)
-
-        Returns:
-            True if successfully deleted, False otherwise
-        """
+        """Delete a single item from every scope owned by the caller."""
         try:
-            deleted = False
-
-            # Delete from user history
+            keys = []
             if user_id:
-                key = get_user_search_history_key(user_id)
-                # Get all items with this timestamp
-                members = self.redis_client.zrangebyscore(
-                    key, item_timestamp, item_timestamp
-                )
-                for member_bytes in members:
-                    try:
-                        member = member_bytes.decode("utf-8")
-                        # Remove this specific member
-                        self.redis_client.zrem(key, member)
-                        deleted = True
-                        logger.debug(
-                            f"Deleted item from user {user_id} history at timestamp {item_timestamp}"
-                        )
-                    except (UnicodeDecodeError, Exception) as e:
-                        logger.warning(f"Failed to delete item from user history: {e}")
-                        continue
-
-            # Delete from IP history
+                keys.append(get_user_search_history_key(user_id))
+            if anon_id:
+                keys.append(get_anon_search_history_key(anon_id))
             if ip_address:
-                key = get_ip_search_history_key(ip_address)
-                # Get all items with this timestamp
-                members = self.redis_client.zrangebyscore(
-                    key, item_timestamp, item_timestamp
-                )
-                for member_bytes in members:
-                    try:
-                        member = member_bytes.decode("utf-8")
-                        # Remove this specific member
-                        self.redis_client.zrem(key, member)
-                        deleted = True
-                        logger.debug(
-                            f"Deleted item from IP {ip_address} history at timestamp {item_timestamp}"
-                        )
-                    except (UnicodeDecodeError, Exception) as e:
-                        logger.warning(f"Failed to delete item from IP history: {e}")
-                        continue
+                keys.append(get_ip_search_history_key(ip_address))
 
+            deleted = False
+            for key in keys:
+                deleted = (
+                    self._delete_timestamp_from_key(key, item_timestamp) or deleted
+                )
             return deleted
 
         except Exception as e:
@@ -573,42 +550,53 @@ class SearchHistoryService:
 
     def clear_user_history(self, user_id: int) -> bool:
         """Clear all search history for a user (privacy feature)."""
-        key = get_user_search_history_key(user_id)
-        try:
-            self.redis_client.delete(key)
-            logger.info(f"Cleared search history for user {user_id}")
-            return True
-        except Exception as e:
-            logger.error(f"Failed to clear history for user {user_id}: {e}")
-            return False
+        return self.clear_history_for_caller(user_id=user_id)
+
+    def clear_anon_history(self, anon_id: str) -> bool:
+        """Clear all search history for a signed anonymous session."""
+        return self.clear_history_for_caller(anon_id=anon_id)
 
     def clear_ip_history(self, ip_address: str) -> bool:
-        """Clear all search history for an IP."""
-        key = get_ip_search_history_key(ip_address)
+        """Delete a legacy IP-scoped bucket."""
+        return self.clear_history_for_caller(ip_address=ip_address)
+
+    def clear_history_for_caller(
+        self,
+        user_id: Optional[int] = None,
+        anon_id: Optional[str] = None,
+        ip_address: Optional[str] = None,
+    ) -> bool:
+        """Clear every search-history scope associated with the caller."""
+        keys = []
+        if user_id:
+            keys.append(get_user_search_history_key(user_id))
+        if anon_id:
+            keys.append(get_anon_search_history_key(anon_id))
+        if ip_address:
+            keys.append(get_ip_search_history_key(ip_address))
+        if not keys:
+            return True
         try:
-            self.redis_client.delete(key)
-            logger.info(f"Cleared search history for IP {ip_address}")
+            self.redis_client.delete(*keys)
+            logger.info("Cleared search history for caller scope")
             return True
         except Exception as e:
-            logger.error(f"Failed to clear history for IP {ip_address}: {e}")
+            logger.error(f"Failed to clear history for caller: {e}")
             return False
 
     def get_history_stats(
-        self, user_id: Optional[int] = None, ip_address: Optional[str] = None
+        self,
+        user_id: Optional[int] = None,
+        ip_address: Optional[str] = None,
+        anon_id: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """
-        Get statistics about search history.
-
-        Returns:
-            Dict with total searches, date range, top search types, etc.
-        """
-        history = []
-
+        """Get statistics for a single caller scope."""
         if user_id:
-            history.extend(self.get_user_history(user_id, limit=100))
-
-        if ip_address:
-            history.extend(self.get_ip_history(ip_address, limit=100))
+            history = self.get_user_history(user_id, limit=100)
+        elif anon_id:
+            history = self.get_anon_history(anon_id, limit=100)
+        else:
+            history = []
 
         if not history:
             return {
