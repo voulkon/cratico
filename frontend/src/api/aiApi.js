@@ -120,9 +120,21 @@ export const syncAIModels = async () => {
 // Model preference (independent of API key)
 // ---------------------------------------------------------------------------
 
+// Shared in-flight/result cache: every mounted card may need the preference,
+// but only one GET should go out per sessions until the user changes it.
+let _modelPreferencePromise = null;
+
 export const getModelPreference = async () => {
-  const response = await apiClient.get(`${AI_BASE}/model-preference/`);
-  return response.data;
+  if (!_modelPreferencePromise) {
+    _modelPreferencePromise = apiClient
+      .get(`${AI_BASE}/model-preference/`)
+      .then((response) => response.data)
+      .catch((err) => {
+        _modelPreferencePromise = null;
+        throw err;
+      });
+  }
+  return _modelPreferencePromise;
 };
 
 export const updateModelPreference = async (
@@ -140,6 +152,7 @@ export const updateModelPreference = async (
     payload.skip_ai_confirmation = skipAiConfirmation;
   }
   const response = await apiClient.put(`${AI_BASE}/model-preference/`, payload);
+  _modelPreferencePromise = Promise.resolve(response.data);
   return response.data;
 };
 

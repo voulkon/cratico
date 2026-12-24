@@ -3,8 +3,6 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
-import { getDecisionAIStatus, getModelPreference } from '../api/aiApi';
-import { createAdaptivePoller } from '../utils/adaptivePolling';
 import OneLinerAttemptsCard from '../components/OneLinerAttemptsCard';
 import AnnotatedText from '../components/AnnotatedText';
 import TopBarSlot from '../components/TopBarSlot';
@@ -15,8 +13,14 @@ import '../components/StatCard.css';
 import '../components/StatisticsGrid.css';
 import EntityDisplay from '../components/EntityDisplay';
 import { formatAmount, formatDate } from '../utils/dateUtils';
-import { getHeroAmount, showInvalidAmountHero } from '../utils/decisionUtils';
+import {
+  getHeroAmount,
+  groupCounterpartRelationships,
+  showInvalidAmountHero,
+} from '../utils/decisionUtils';
 import { useDecisionAI } from '../hooks/useDecisionAI';
+import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
+import { useSkipAiConfirmation } from '../hooks/useSkipAiConfirmation';
 import { useTextProcesses } from '../hooks/useTextProcesses';
 import { useAuth } from '../contexts/AuthContext';
 import CollapsibleCard from '../components/CollapsibleCard';
@@ -63,9 +67,6 @@ const DecisionDetailPage = () => {
   const [docLoading, setDocLoading] = useState(false);       // fetching content
   const [docRequesting, setDocRequesting] = useState(false); // requesting extraction
   const pollRef = useRef(null);
-  const oneLinerWaitTimeoutRef = useRef(null);
-  const oneLinerBaselineIdsRef = useRef(null);
-  const oneLinerLastInFlightRef = useRef(false);
 
   const fetchDocumentContent = useCallback(async () => {
     try {
@@ -153,16 +154,23 @@ const DecisionDetailPage = () => {
     // eslint-disable-next-line no-restricted-syntax
   }, [fetchDecisionData]);
 
-  const { requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
+  const { requestExtraction, requestAmountVerification } = useDecisionAI(decision, fetchDecisionData);
 
   // One-liner attempts history (all attempts, newest first)
   const oneLinerAttempts = useMemo(
     () => decision?.one_liners || [],
     [decision]
   );
-  const oneLinerRunning = oneLinerAttempts.some(
-    (a) => a.status === 'RUNNING' || a.status === 'PENDING'
-  );
+  const refreshOneLiner = useCallback(() => fetchDecisionData(true), [fetchDecisionData]);
+  const { isLoaded, isSignedIn } = useAuth();
+  const skipAiConfirmation = useSkipAiConfirmation(isLoaded && isSignedIn);
+  const { requesting: oneLinerRequesting, requestOneLiner } = useDecisionOneLiner({
+    decisionRef: id,
+    requestRef: decision?.id ?? id,
+    attempts: oneLinerAttempts,
+    refresh: refreshOneLiner,
+    errorMessage: t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε'),
+  });
 
   const {
     viewMode, setViewMode,
@@ -172,95 +180,6 @@ const DecisionDetailPage = () => {
     activeProcesses, toggleProcess,
     handleRunProcess,
   } = useTextProcesses(id, fetchDocumentContent);
-
-  const [oneLinerRequesting, setOneLinerRequesting] = useState(false);
-  const [oneLinerAwaiting, setOneLinerAwaiting] = useState(false);
-  const [skipAiConfirmation, setSkipAiConfirmation] = useState(false);
-
-  useEffect(() => () => {
-    if (oneLinerWaitTimeoutRef.current) clearTimeout(oneLinerWaitTimeoutRef.current);
-  }, []);
-
-  const { isLoaded, isSignedIn } = useAuth();
-  useEffect(() => {
-    if (!isLoaded || !isSignedIn) return undefined;
-    let cancelled = false;
-    getModelPreference()
-      .then((pref) => {
-        if (!cancelled) setSkipAiConfirmation(!!pref?.skip_ai_confirmation);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isLoaded, isSignedIn]);
-
-  const stopOneLinerAwait = useCallback(() => {
-    if (oneLinerWaitTimeoutRef.current) {
-      clearTimeout(oneLinerWaitTimeoutRef.current);
-      oneLinerWaitTimeoutRef.current = null;
-    }
-    oneLinerBaselineIdsRef.current = null;
-    setOneLinerAwaiting(false);
-  }, []);
-
-  // Poll the lightweight status endpoint while a one-liner is in flight,
-  // then fetch the full decision once it reaches a terminal state.
-  const shouldPollOneLiner = oneLinerAwaiting || oneLinerRunning;
-  useEffect(() => {
-    if (!shouldPollOneLiner) return undefined;
-
-    return createAdaptivePoller({
-      intervals: [2000, 5000, 10000],
-      maxDurationMs: 120000,
-      poll: async () => {
-        let statusData;
-        try {
-          statusData = await getDecisionAIStatus(id);
-        } catch {
-          return true;
-        }
-
-        const attempts = statusData?.one_liners || [];
-        const inFlight = !!statusData?.one_liner_in_flight;
-        const baseline = oneLinerBaselineIdsRef.current;
-        const newAttempts = baseline
-          ? attempts.filter((a) => !baseline.has(a.id))
-          : attempts;
-        const hasNewTerminal = newAttempts.some(
-          (a) => a.status === 'COMPLETED' || a.status === 'FAILED'
-        );
-        const runningNow =
-          inFlight ||
-          newAttempts.some(
-            (a) => a.status === 'RUNNING' || a.status === 'PENDING'
-          );
-
-        if (runningNow && !oneLinerLastInFlightRef.current) {
-          oneLinerLastInFlightRef.current = true;
-          fetchDecisionData(true);
-        } else if (!runningNow) {
-          oneLinerLastInFlightRef.current = false;
-        }
-
-        if (baseline) {
-          if (hasNewTerminal && !runningNow) {
-            stopOneLinerAwait();
-            fetchDecisionData(true);
-            return false;
-          }
-          return true;
-        }
-
-        if (!inFlight) {
-          fetchDecisionData(true);
-          return false;
-        }
-        return true;
-      },
-    });
-    // eslint-disable-next-line no-restricted-syntax
-  }, [shouldPollOneLiner, id, fetchDecisionData, stopOneLinerAwait]);
 
   const handleRequestContent = async () => {
     try {
@@ -272,31 +191,6 @@ const DecisionDetailPage = () => {
       alert(typeof err === 'string' ? err : t('decisionDetail.extractionFailed'));
     } finally {
       setDocRequesting(false);
-    }
-  };
-
-  const handleRequestOneLiner = async (force = false) => {
-    try {
-      setOneLinerRequesting(true);
-      oneLinerBaselineIdsRef.current = new Set(oneLinerAttempts.map((a) => a.id));
-      oneLinerLastInFlightRef.current = false;
-      setOneLinerAwaiting(true);
-      if (oneLinerWaitTimeoutRef.current) {
-        clearTimeout(oneLinerWaitTimeoutRef.current);
-      }
-      oneLinerWaitTimeoutRef.current = setTimeout(stopOneLinerAwait, 120000);
-      const result = await requestOneLiner(force);
-      if (result?.status === 'already_completed') {
-        stopOneLinerAwait();
-      }
-      // Refresh immediately; polling covers the gap before the task creates
-      // its PENDING/RUNNING attempt row.
-      fetchDecisionData(true);
-    } catch (err) {
-      stopOneLinerAwait();
-      alert(typeof err === 'string' ? err : t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε'));
-    } finally {
-      setOneLinerRequesting(false);
     }
   };
 
@@ -338,31 +232,10 @@ const DecisionDetailPage = () => {
 
   // Counterpart entities for the hero stack: merge relationships across roles
   // by AFM, drop the issuing organization (role=org), largest amounts first.
-  const counterpartEntities = useMemo(() => {
-    if (!entityRelationships || !entityRelationships.length) return [];
-
-    const grouped = new Map();
-    entityRelationships.forEach((rel) => {
-      if ((rel.role || '').toLowerCase() === 'org') return;
-      const afm = rel.entity?.afm;
-      const key = afm || `${rel.entity?.name || ''}-${rel.role || ''}`;
-      const existing = grouped.get(key);
-      if (existing) {
-        existing.total_amount = (existing.total_amount || 0) + (rel.total_amount || 0);
-        existing.occurrences = (existing.occurrences || 1) + (rel.occurrences || 1);
-        return;
-      }
-      grouped.set(key, {
-        ...rel,
-        total_amount: rel.total_amount || 0,
-        occurrences: rel.occurrences || 1,
-      });
-    });
-
-    return Array.from(grouped.values()).sort(
-      (a, b) => (b.total_amount || 0) - (a.total_amount || 0)
-    );
-  }, [entityRelationships]);
+  const counterpartEntities = useMemo(
+    () => groupCounterpartRelationships(entityRelationships),
+    [entityRelationships]
+  );
 
   if (loading) {
     return (
@@ -567,7 +440,7 @@ const DecisionDetailPage = () => {
           variant="summary"
           attempts={oneLinerAttempts}
           defaultOneLinerId={decision.default_one_liner?.id}
-          onRegenerate={() => handleRequestOneLiner(true)}
+          onRegenerate={() => requestOneLiner(true)}
           requesting={oneLinerRequesting}
           skipConfirmation={skipAiConfirmation}
         />
@@ -1033,7 +906,7 @@ const DecisionDetailPage = () => {
         variant="history"
         attempts={oneLinerAttempts}
         defaultOneLinerId={decision.default_one_liner?.id}
-        onRegenerate={() => handleRequestOneLiner(true)}
+        onRegenerate={() => requestOneLiner(true)}
         requesting={oneLinerRequesting}
         skipConfirmation={skipAiConfirmation}
       />
