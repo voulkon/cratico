@@ -14,11 +14,14 @@ const {
   defaultSystemBase: DEFAULT_SYSTEM_BASE,
   palettes: PALETTES,
   defaultPalette: DEFAULT_PALETTE,
+  defaultFont: DEFAULT_FONT,
+  fonts: FONTS,
   darkCounterpart: DARK_COUNTERPART,
   lightCounterpart: LIGHT_COUNTERPART
 } = themeDefaults;
 
 const PALETTE_IDS = PALETTES.map((entry) => entry.id);
+const FONT_IDS = FONTS.map((entry) => entry.id);
 
 // Older builds stored "auto" for System mode. Normalize it (and discard any
 // other unknown value) so a stale localStorage entry can never leave
@@ -48,6 +51,13 @@ const readStoredPalette = () => {
   return DEFAULT_PALETTE;
 };
 
+const readStoredFont = () => {
+  const stored = localStorage.getItem('font-preset');
+  if (FONT_IDS.includes(stored)) return stored;
+  if (stored) localStorage.removeItem('font-preset');
+  return DEFAULT_FONT;
+};
+
 const prefersDarkQuery =
   typeof window !== 'undefined' && window.matchMedia
     ? window.matchMedia('(prefers-color-scheme: dark)')
@@ -65,6 +75,8 @@ export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(readStoredTheme);
 
   const [palette, setPalette] = useState(readStoredPalette);
+
+  const [font, setFont] = useState(readStoredFont);
 
   // The concrete theme the "system" mode pivots around: the theme that was
   // active when the user last selected "system". Its family (plain vs
@@ -107,6 +119,12 @@ export const ThemeProvider = ({ children }) => {
     localStorage.setItem('palette', newPalette);
   };
 
+  const changeFont = (newFont) => {
+    if (!FONT_IDS.includes(newFont)) return;
+    setFont(newFont);
+    localStorage.setItem('font-preset', newFont);
+  };
+
   // "system" resolves within the captured family: light-family pivots map to
   // their dark counterpart (and vice versa) based on the OS preference.
   const resolvedTheme =
@@ -139,11 +157,25 @@ export const ThemeProvider = ({ children }) => {
     // fallback block, and the [data-theme] CSS blocks match.
     root.setAttribute('data-theme', resolvedTheme);
     root.setAttribute('data-palette', palette);
+    root.setAttribute('data-font', font);
 
     // Optional: Add classes for additional styling
-    root.className = `theme-${resolvedTheme} palette-${palette}`;
+    root.className = `theme-${resolvedTheme} palette-${palette} font-${font}`;
 
-  }, [resolvedTheme, palette]);
+  }, [resolvedTheme, palette, font]);
+
+  useEffect(() => {
+    const preset = FONTS.find((entry) => entry.id === font);
+    if (!preset || !preset.google) return;
+    const linkId = `app-font-link-${preset.id}`;
+    if (document.getElementById(linkId)) return;
+    const link = document.createElement('link');
+    link.id = linkId;
+    link.rel = 'stylesheet';
+    link.href = `https://fonts.googleapis.com/css2?family=${preset.google}&display=swap`;
+    link.setAttribute('data-app-font-link', '');
+    document.head.appendChild(link);
+  }, [font]);
 
   const value = {
     theme,
@@ -152,8 +184,11 @@ export const ThemeProvider = ({ children }) => {
     palette,
     themes,
     palettes: PALETTES,
+    font,
+    fonts: FONTS,
     changeTheme,
     changePalette,
+    changeFont,
     toggleTheme,
     getCurrentPaletteColor,
     isDark,
@@ -162,7 +197,11 @@ export const ThemeProvider = ({ children }) => {
     currentPaletteName:
       PALETTES.find(p => p.id === palette)?.name ||
       PALETTES.find(p => p.id === DEFAULT_PALETTE)?.name ||
-      DEFAULT_PALETTE
+      DEFAULT_PALETTE,
+    currentFontName:
+      FONTS.find(f => f.id === font)?.name ||
+      FONTS.find(f => f.id === DEFAULT_FONT)?.name ||
+      DEFAULT_FONT
   };
 
   return (

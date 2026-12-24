@@ -21,6 +21,7 @@
         var THEME_IDS = ['system', 'light', 'solarized-light', 'solarized-dark', 'dark'];
         var CONCRETE_THEME_IDS = ['light', 'solarized-light', 'solarized-dark', 'dark'];
         var PALETTE_IDS = ['orange', 'blue', 'purple', 'green', 'red', 'pink'];
+        var FONT_IDS = ['classic', 'modern', 'minimal'];
         var DARK_COUNTERPART = { light: 'dark', 'solarized-light': 'solarized-dark' };
         var LIGHT_COUNTERPART = { dark: 'light', 'solarized-dark': 'solarized-light' };
 
@@ -46,8 +47,15 @@
         var palette = localStorage.getItem('palette') || 'blue';
         if (PALETTE_IDS.indexOf(palette) === -1) palette = 'blue';
 
+        var font = localStorage.getItem('font-preset');
+        if (FONT_IDS.indexOf(font) === -1) {
+          if (font) localStorage.removeItem('font-preset');
+          font = 'minimal';
+        }
+
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.setAttribute('data-palette', palette);
+        document.documentElement.setAttribute('data-font', font);
       } catch (e) {}
     })();
   </script>

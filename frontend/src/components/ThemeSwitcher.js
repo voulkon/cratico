@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { SunMoon, Palette, Check } from 'lucide-react';
+import { SunMoon, Palette, Check, Type } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
 import './ThemeSwitcher.css';
 
@@ -9,11 +9,15 @@ const ThemeSwitcher = ({ compact = false }) => {
     palette,
     themes,
     palettes,
+    font,
+    fonts,
     changeTheme,
     changePalette,
+    changeFont,
     isDark,
     currentThemeName,
-    currentPaletteName
+    currentPaletteName,
+    currentFontName
   } = useTheme();
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -115,9 +119,31 @@ const ThemeSwitcher = ({ compact = false }) => {
               </div>
             </div>
 
+            <div className="theme-section">
+              <h4>
+                <Type size={14} className="section-icon" />
+                Font
+              </h4>
+              <div className="theme-buttons">
+                {fonts.map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => {
+                      changeFont(f.id);
+                      setTimeout(() => setIsExpanded(false), 300);
+                    }}
+                    className={`theme-button ${font === f.id ? 'active' : ''}`}
+                    title={f.description}
+                  >
+                    <span className="theme-name">{f.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="theme-footer">
               <div className="current-selection">
-                <strong>{currentThemeName}</strong> • <strong>{currentPaletteName}</strong>
+                <strong>{currentThemeName}</strong> • <strong>{currentPaletteName}</strong> • <strong>{currentFontName}</strong>
               </div>
             </div>
           </div>
@@ -131,7 +157,7 @@ const ThemeSwitcher = ({ compact = false }) => {
       <div className="theme-switcher-header">
           <h3 className="theme-switcher-title"><Palette size={16} className="section-icon" /> Customize Appearance</h3>
         <div className="current-theme-info">
-          Current: <strong>{currentThemeName} {currentPaletteName}</strong>
+          Current: <strong>{currentThemeName} {currentPaletteName} {currentFontName}</strong>
         </div>
       </div>
 
@@ -147,6 +173,22 @@ const ThemeSwitcher = ({ compact = false }) => {
               >
                 <span className="theme-icon"><t.icon size={14} /></span>
                 <span className="theme-name">{t.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="theme-control-group">
+          <label className="theme-label">Font:</label>
+          <div className="theme-buttons">
+            {fonts.map((f) => (
+              <button
+                key={f.id}
+                onClick={() => changeFont(f.id)}
+                className={`theme-button ${font === f.id ? 'active' : ''}`}
+                title={f.description}
+              >
+                <span className="theme-name">{f.name}</span>
               </button>
             ))}
           </div>

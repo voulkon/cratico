@@ -65,14 +65,12 @@
   --transition-normal: 0.3s ease;
   --transition-slow: 0.5s ease;
 
-  /* Typography — Warm Swiss Modernism.
-     Serif for structural hierarchy (H1/H2/section labels), sans for body,
-     mono for code/identifiers. Families live here and nowhere else; a future
-     font picker swaps these tokens the way [data-theme] blocks swap colors.
-     Sans/serif are loaded via Google Fonts in public/index.html. */
-  --font-serif: 'DM Serif Display', 'Playfair Display', Georgia, serif;
-  --font-sans: 'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
+  /* Typography — Minimal preset default (Roboto).
+     Families live here and nowhere else; the font picker swaps these tokens
+     through [data-font] overrides below. */
+  --font-serif: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
 
   /* Aliases & derived tokens
      Resolve to themed values at runtime via var() indirection.
@@ -101,6 +99,26 @@
   --search-max-width: var(--content-max-width);
   --logo-stroke-surrounding: var(--text-color);
   --logo-stroke-column: var(--palette-primary);
+}
+
+/* Typography presets — ids and Google links live in constants/theme.json.
+   "minimal" mirrors the :root defaults so nested data-font previews work. */
+[data-font="classic"] {
+  --font-serif: 'DM Serif Display', 'Playfair Display', Georgia, serif;
+  --font-sans: 'DM Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
+
+[data-font="modern"] {
+  --font-serif: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
+}
+
+[data-font="minimal"] {
+  --font-serif: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'Roboto Mono', ui-monospace, 'SF Mono', 'Fira Code', Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
 
 /* Scale ALL text globally — rem values cascade from here automatically */

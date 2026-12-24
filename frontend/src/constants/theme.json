@@ -4,6 +4,26 @@
   "defaultTheme": "light",
   "defaultSystemBase": "light",
   "defaultPalette": "blue",
+  "defaultFont": "minimal",
+  "fonts": [
+    {
+      "id": "classic",
+      "name": "Classic",
+      "description": "DM Serif Display headings, DM Sans body"
+    },
+    {
+      "id": "modern",
+      "name": "Modern",
+      "description": "Inter headings and body, JetBrains Mono for code",
+      "google": "Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700"
+    },
+    {
+      "id": "minimal",
+      "name": "Minimal",
+      "description": "Roboto headings and body, Roboto Mono for code",
+      "google": "Roboto:wght@400;500;700&family=Roboto+Mono:wght@400;500;700"
+    }
+  ],
   "palettes": [
     { "id": "orange", "name": "Orange", "color": "#f59e0b", "darkColor": "#fbbf24" },
     { "id": "blue", "name": "Blue", "color": "#4299E1", "darkColor": "#63B3ED" },
