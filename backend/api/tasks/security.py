@@ -29,10 +29,15 @@ def persist_endpoint_access_log(
     don't add latency to the request path or become a write-amplification
     DoS vector when a flagged IP is sending a burst of requests.
     """
-    from api.models import EndpointAccessLog
     from django.contrib.auth import get_user_model
 
+    from api.models import EndpointAccessLog
+    from api.utils.redaction import redact_mapping
+
     User = get_user_model()
+
+    if query_params:
+        query_params = redact_mapping(query_params)
 
     user_obj = None
     if user_id is not None:
@@ -58,7 +63,12 @@ def persist_endpoint_access_log(
             # SUCCESS in Flower but no row would be written).
             flag_reason=flag_reason or "",
         )
-        return {"id": log_entry.id, "ip": ip_address, "endpoint": endpoint, "flagged": is_flagged}
+        return {
+            "id": log_entry.id,
+            "ip": ip_address,
+            "endpoint": endpoint,
+            "flagged": is_flagged,
+        }
     except Exception:
         logger.exception("Failed to persist EndpointAccessLog (async)")
         return {"error": True, "ip": ip_address, "endpoint": endpoint}

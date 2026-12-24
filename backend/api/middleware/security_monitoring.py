@@ -14,10 +14,13 @@ RateLimitMiddleware in MIDDLEWARE (so it sees the final status code).
 """
 
 import time
-from api.services.security_service import security_service
-from api.utils.ip import get_client_ip
+
 from django.http import JsonResponse
 from loguru import logger
+
+from api.services.security_service import security_service
+from api.utils.ip import get_client_ip
+from api.utils.redaction import redact_mapping
 
 
 class SecurityMonitoringResponseMiddleware:
@@ -173,11 +176,11 @@ class SecurityMonitoringResponseMiddleware:
         # Extract query params safely
         query_params = None
         if request.GET:
-            query_params = {"GET": dict(request.GET)}
+            query_params = {"GET": redact_mapping(request.GET)}
         if request.method == "POST" and request.content_type != "application/json":
             try:
                 query_params = query_params or {}
-                query_params["POST"] = dict(request.POST)
+                query_params["POST"] = redact_mapping(request.POST)
             except Exception:
                 pass
 

@@ -48,6 +48,7 @@ from api.redis_keys import (
 )
 from api.services.security_service import security_service
 from api.utils.ip import get_client_ip, is_infrastructure_ip
+from api.utils.redaction import redact_mapping
 
 from ..redis_utils import safe_incr
 
@@ -308,9 +309,9 @@ class RateLimitMiddleware:
                     "ip": ip,
                     "endpoint": endpoint,
                     "method": request.method,
-                    "get_params": dict(request.GET),
+                    "get_params": redact_mapping(request.GET),
                     "post_params": (
-                        dict(request.POST) if request.method == "POST" else {}
+                        redact_mapping(request.POST) if request.method == "POST" else {}
                     ),
                     "timestamp": dt.now().isoformat(),
                 }
