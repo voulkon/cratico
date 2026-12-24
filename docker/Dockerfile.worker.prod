@@ -3,8 +3,9 @@
 # Base image contains all heavy dependencies (PyTorch, docling, etc.)
 # This Dockerfile only copies application code for fast rebuilds
 #
-# Used by: docker-compose.prod.yml (Coolify deployments)
-# Local dev uses: Dockerfile.worker (full build)
+# Not wired into compose yet; intended for deployments that use a prebuilt
+# ghcr.io/voulkon/cratico/worker-base image. Local dev and prod compose
+# currently build docker/Dockerfile.worker directly.
 # ──────────────────────────────────────────────────────────
 
 # Use the pre-built base image from GHCR
