@@ -191,3 +191,12 @@ export const getBatchSummary = async (batchId) => {
   const response = await apiClient.get(`/notifications/batches/${batchId}/summary/`);
   return response.data;
 };
+
+// ---------------------------------------------------------------------------
+// Lightweight status polling
+// ---------------------------------------------------------------------------
+
+export const getDecisionAIStatus = async (decisionRef) => {
+  const response = await apiClient.get(`${AI_BASE}/decisions/${decisionRef}/status/`);
+  return response.data;
+};
