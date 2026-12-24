@@ -49,7 +49,6 @@ _NOISY_FRONTEND_PREFIXES: tuple[str, ...] = (
     "/api/notifications/batches/unread-count/",
     "/api/admin/jsi18n/",
     "/api/auth/me/",
-    "/api/system/legal/",
     "/api/system/config/",
 )
 
