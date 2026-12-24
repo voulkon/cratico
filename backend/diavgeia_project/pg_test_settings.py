@@ -88,5 +88,7 @@ CSRF_COOKIE_SECURE = False
 # Make sure DEBUG is True for tests
 DEBUG = True
 
+OPENROUTER_API_KEY = "test-system-key"
+
 # Add a setting to indicate we're using PostgreSQL for tests
 USING_POSTGRESQL_FOR_TESTS = True

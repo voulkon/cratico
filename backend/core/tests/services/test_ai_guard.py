@@ -241,6 +241,134 @@ class TestSystemKeyAllowance:
         finally:
             cache.delete(cache_key)
 
+    def test_allowance_accumulates_and_honours_live_flag_changes(self):
+        from django.core.cache import cache
+
+        cache_key = "feature_flag:AI_SYSTEM_KEY_USER_BUDGET_CENTS"
+        cache.delete(cache_key)
+        flag = FeatureFlag.objects.create(
+            key="AI_SYSTEM_KEY_USER_BUDGET_CENTS",
+            name="System Key Per-User Allowance (cents)",
+            description="test",
+            category="ai",
+            value_type="integer",
+            string_value="5",
+            enabled=True,
+            is_active=True,
+        )
+        try:
+            user = _user()
+            _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.04"))
+            assert guard_ai_call(user, model="qwen/qwen3.7-flash").billed_to == "SYSTEM"
+
+            _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.01"))
+            with pytest.raises(AIBudgetExceededError) as exc:
+                guard_ai_call(user, model="qwen/qwen3.7-flash")
+            assert exc.value.code == "system_key_allowance_exhausted"
+
+            flag.string_value = "10"
+            flag.save(update_fields=["string_value"])
+            assert guard_ai_call(user, model="qwen/qwen3.7-flash").billed_to == "SYSTEM"
+
+            _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.05"))
+            with pytest.raises(AIBudgetExceededError) as exc:
+                guard_ai_call(user, model="qwen/qwen3.7-flash")
+            assert exc.value.code == "system_key_allowance_exhausted"
+
+            flag.string_value = "2"
+            flag.save(update_fields=["string_value"])
+            with pytest.raises(AIBudgetExceededError) as exc:
+                guard_ai_call(user, model="qwen/qwen3.7-flash")
+            assert exc.value.code == "system_key_allowance_exhausted"
+        finally:
+            cache.delete(cache_key)
+
+    @override_settings(OPENROUTER_API_KEY="")
+    def test_allowance_status_reports_missing_system_key(self):
+        from core.services.ai_guard import system_key_allowance_status
+
+        status = system_key_allowance_status(_user())
+        assert status["system_key_configured"] is False
+
+    @override_settings(OPENROUTER_API_KEY="system-key")
+    def test_allowance_status_reports_spend(self):
+        from core.services.ai_guard import system_key_allowance_status
+
+        user = _user()
+        _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.07"))
+        status = system_key_allowance_status(user)
+        assert status["system_key_configured"] is True
+        assert status["system_key_spent_usd"] == "0.07"
+        assert status["system_key_remaining_usd"] == "0.13"
+        assert status["system_key_exhausted"] is False
+
+
+class TestSystemKeyMissing:
+    @override_settings(OPENROUTER_API_KEY="")
+    def test_user_with_system_key_fallback_rejected(self):
+        with pytest.raises(AICallGuardError, match="No system AI API key") as exc:
+            guard_ai_call(_user(), model="qwen/qwen3.7-flash")
+        assert exc.value.code == "system_key_missing"
+
+    @override_settings(OPENROUTER_API_KEY="")
+    def test_system_job_rejected(self):
+        with pytest.raises(AICallGuardError, match="No system AI API key") as exc:
+            guard_ai_call(None, model="qwen/qwen3.7-flash", system=True)
+        assert exc.value.code == "system_key_missing"
+
+    @override_settings(OPENROUTER_API_KEY="")
+    def test_own_key_still_allowed_without_system_key(self):
+        user = _user(consent=False)
+        row = UserAISettings.objects.create(user=user)
+        row.set_api_key("own-key")
+        row.save()
+        access = guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert access.billed_to == "USER"
+        assert access.api_key == "own-key"
+
+    @override_settings(OPENROUTER_API_KEY="")
+    def test_admin_still_rejected_without_any_key(self):
+        user = _user(consent=False, verified=False)
+        user.is_staff = True
+        user.is_superuser = True
+        user.save(update_fields=["is_staff", "is_superuser"])
+        with pytest.raises(AICallGuardError, match="No system AI API key") as exc:
+            guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert exc.value.code == "system_key_missing"
+
+
+class TestAdminBypass:
+    @override_settings(AI_USER_DAILY_BUDGET_USD=0.01)
+    def test_admin_bypasses_consent_verification_budgets_and_allowance(self):
+        user = _user(consent=False, verified=False)
+        user.is_staff = True
+        user.is_superuser = True
+        user.save(update_fields=["is_staff", "is_superuser"])
+        UserAISettings.objects.create(user=user, monthly_budget_usd=Decimal("0.00"))
+        _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.20"))
+        access = guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert access.billed_to == "SYSTEM"
+        assert access.is_system_key is True
+
+    @override_settings(AI_KILL_SWITCH=True)
+    def test_admin_still_blocked_by_kill_switch(self):
+        user = _user(consent=False, verified=False)
+        user.is_staff = True
+        user.is_superuser = True
+        user.save(update_fields=["is_staff", "is_superuser"])
+        with pytest.raises(AICallGuardError) as exc:
+            guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert exc.value.code == "kill_switch"
+
+    def test_admin_still_bound_by_model_allowlist(self):
+        user = _user(consent=False, verified=False)
+        user.is_staff = True
+        user.is_superuser = True
+        user.save(update_fields=["is_staff", "is_superuser"])
+        with pytest.raises(AICallGuardError) as exc:
+            guard_ai_call(user, model="openai/gpt-4o")
+        assert exc.value.code == "model_not_allowed"
+
 
 class TestSystemJobs:
     @override_settings(OPENROUTER_API_KEY="system-key")

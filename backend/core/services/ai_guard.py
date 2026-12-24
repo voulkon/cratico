@@ -52,6 +52,20 @@ def _feature_flag_value(key: str, default=None):
         return default
 
 
+def _system_api_key() -> str:
+    return str(getattr(settings, "OPENROUTER_API_KEY", "") or "").strip()
+
+
+def _is_admin(user) -> bool:
+    return bool(
+        user
+        and (
+            getattr(user, "is_staff", False)
+            or getattr(user, "is_superuser", False)
+        )
+    )
+
+
 class AICallGuardError(Exception):
     """Raised when an AI call is rejected by the spend/consent guard."""
 
@@ -276,6 +290,7 @@ def system_key_allowance_status(user) -> dict:
         "system_key_spent_usd": f"{spent:.2f}",
         "system_key_remaining_usd": f"{remaining:.2f}",
         "system_key_exhausted": (allowance <= 0 or spent >= allowance_decimal),
+        "system_key_configured": bool(_system_api_key()),
     }
 
 
@@ -331,9 +346,15 @@ def guard_ai_call(
                 "AI calls require an authenticated user",
                 code="unauthenticated",
             )
+        api_key = _system_api_key()
+        if not api_key:
+            raise AICallGuardError(
+                "No system AI API key is configured",
+                code="system_key_missing",
+            )
         _check_system_cap()
         return AIAccess(
-            api_key=getattr(settings, "OPENROUTER_API_KEY", "") or "",
+            api_key=api_key,
             billed_to="SYSTEM",
             model=validated_model,
             max_tokens=clamped_tokens,
@@ -361,36 +382,44 @@ def guard_ai_call(
     if ai_settings is not None and ai_settings.is_active:
         own_key = ai_settings.get_api_key()
 
+    is_admin = _is_admin(user)
+
     if own_key:
         api_key = own_key
         billed_to = "USER"
         is_system_key = False
     else:
-        if not getattr(user, "ai_system_key_accepted", False):
-            logger.warning(
-                f"AI call blocked: user {user.pk} has not accepted system key usage"
-            )
+        if not is_admin:
+            if not getattr(user, "ai_system_key_accepted", False):
+                logger.warning(
+                    f"AI call blocked: user {user.pk} has not accepted system key usage"
+                )
+                raise AICallGuardError(
+                    "User has not consented to using the system AI key",
+                    code="consent_required",
+                )
+            if not getattr(user, "email_verified", False):
+                logger.warning(
+                    f"AI call blocked: user {user.pk} is not email-verified for system key"
+                )
+                raise AICallGuardError(
+                    "Email verification is required to use the system AI key",
+                    code="email_verification_required",
+                )
+        api_key = _system_api_key()
+        if not api_key:
             raise AICallGuardError(
-                "User has not consented to using the system AI key",
-                code="consent_required",
+                "No system AI API key is configured",
+                code="system_key_missing",
             )
-        is_verified_or_admin = bool(
-            getattr(user, "email_verified", False)
-            or getattr(user, "is_superuser", False)
-        )
-        if not is_verified_or_admin:
-            logger.warning(
-                f"AI call blocked: user {user.pk} is not email-verified for system key"
-            )
-            raise AICallGuardError(
-                "Email verification is required to use the system AI key",
-                code="email_verification_required",
-            )
-        api_key = getattr(settings, "OPENROUTER_API_KEY", "") or ""
         billed_to = "SYSTEM"
         is_system_key = True
 
-    if ai_settings is not None and ai_settings.monthly_budget_usd is not None:
+    if (
+        not is_admin
+        and ai_settings is not None
+        and ai_settings.monthly_budget_usd is not None
+    ):
         budget = Decimal(str(ai_settings.monthly_budget_usd))
         spent = user_month_spend(user)
         if budget <= 0 or spent >= budget:
@@ -402,24 +431,25 @@ def guard_ai_call(
     if is_system_key:
         _check_system_cap()
 
-    daily_cap = _daily_user_cap()
-    if daily_cap > 0:
-        daily_spent = user_day_spend(user)
-        if daily_spent >= Decimal(str(daily_cap)):
-            raise AIBudgetExceededError(
-                f"Daily AI budget exceeded: ${daily_spent:.2f} >= ${daily_cap:.2f}",
-                code="daily_budget_exceeded",
-            )
+    if not is_admin:
+        daily_cap = _daily_user_cap()
+        if daily_cap > 0:
+            daily_spent = user_day_spend(user)
+            if daily_spent >= Decimal(str(daily_cap)):
+                raise AIBudgetExceededError(
+                    f"Daily AI budget exceeded: ${daily_spent:.2f} >= ${daily_cap:.2f}",
+                    code="daily_budget_exceeded",
+                )
 
-    if is_system_key:
-        allowance = system_key_user_allowance_usd()
-        system_spent = user_system_key_spend(user)
-        if allowance <= 0 or system_spent >= Decimal(str(allowance)):
-            raise AIBudgetExceededError(
-                "System AI key allowance exhausted: "
-                f"${system_spent:.2f} >= ${allowance:.2f}",
-                code="system_key_allowance_exhausted",
-            )
+        if is_system_key:
+            allowance = system_key_user_allowance_usd()
+            system_spent = user_system_key_spend(user)
+            if allowance <= 0 or system_spent >= Decimal(str(allowance)):
+                raise AIBudgetExceededError(
+                    "System AI key allowance exhausted: "
+                    f"${system_spent:.2f} >= ${allowance:.2f}",
+                    code="system_key_allowance_exhausted",
+                )
 
     return AIAccess(
         api_key=api_key,
