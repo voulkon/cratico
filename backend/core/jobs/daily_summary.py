@@ -272,12 +272,23 @@ class DailySummaryJob(BaseAIJob):
             # Get customized prompt for this decision type
             prompt = self.prepare_prompt(item)
 
-            # Get provider instance
-            llm_provider = get_provider(provider, model)
+            from core.services.ai_guard import guard_ai_call
 
-            # Invoke the model
+            access = guard_ai_call(
+                None,
+                provider=provider,
+                model=model,
+                max_tokens=2048,
+                system=True,
+                trigger="daily_summary",
+            )
+            llm_provider = get_provider(provider, model, api_key=access.api_key)
+
             api_result = llm_provider.invoke(
-                text=content, prompt=prompt, temperature=0.7, max_tokens=2048
+                text=content,
+                prompt=prompt,
+                temperature=0.7,
+                max_tokens=access.max_tokens,
             )
 
             if not api_result["success"]:

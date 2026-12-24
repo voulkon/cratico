@@ -33,10 +33,16 @@ pytestmark = pytest.mark.django_db
 
 def _make_context(decisions=None, per_item_outputs=None, steps_output=None):
     """Build a ``PipelineContext`` for step tests."""
+    from conftest import UserFactory
+
+    user = UserFactory()
+    user.ai_system_key_accepted = True
+    user.save(update_fields=["ai_system_key_accepted"])
     return PipelineContext(
         decisions=decisions or [],
         per_item_outputs=per_item_outputs or {},
         steps_output=steps_output or {},
+        user=user,
     )
 
 
@@ -373,7 +379,7 @@ class TestAICallStep:
             "actual_cost_usd": Decimal("0.0001"),
             "latency_ms": 150,
             "provider": "OPENROUTER",
-            "model": "test/model",
+            "model": "deepseek/deepseek-v4-flash",
         }
 
     def _fail_result(self, error="API error"):
@@ -395,7 +401,7 @@ class TestAICallStep:
             name="Summarize",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "prompt_template": "Summarize: {{ text }}",
                 "map_over_items": True,
             },
@@ -507,6 +513,8 @@ class TestAICallStep:
         from core.services.pipeline_steps.ai_call import AICallStep
 
         user = UserFactory()
+        user.ai_system_key_accepted = True
+        user.save(update_fields=["ai_system_key_accepted"])
         UserAIModelPreference.objects.create(user=user, max_tokens=5000)
 
         pipeline_def = PipelineDefinitionFactory()
@@ -541,6 +549,8 @@ class TestAICallStep:
         )
 
         user = UserFactory()
+        user.ai_system_key_accepted = True
+        user.save(update_fields=["ai_system_key_accepted"])
         UserAIModelPreference.objects.create(user=user, max_tokens=999999)
 
         pipeline_def = PipelineDefinitionFactory()
@@ -575,7 +585,7 @@ class TestAICallStep:
             name="Summarize",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "map_over_items": True,
             },
         )
@@ -668,7 +678,7 @@ class TestAICallStep:
             name="Summarize all",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "map_over_items": False,
             },
         )
@@ -753,7 +763,7 @@ class TestAICallStep:
             name="Summarize",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "prompt_template": "Item count: {{ decisions | length }}. Text: {{ text[:10] }}",
                 "map_over_items": False,
             },
@@ -796,7 +806,7 @@ class TestAICallStepOneLinerCache:
             name="Summarize (cached)",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "system_prompt": "Be brief.",
                 "prompt_template": "Summarize: {{ text }}",
                 "map_over_items": True,
@@ -816,7 +826,7 @@ class TestAICallStepOneLinerCache:
             system_prompt="Be brief.",
             prompt_template="Summarize: {{ text }}",
             provider="OPENROUTER",
-            model="test/model",
+            model="deepseek/deepseek-v4-flash",
             temperature=0.3,
             max_tokens=DEFAULT_MAX_TOKENS,
         )
@@ -837,7 +847,7 @@ class TestAICallStepOneLinerCache:
             "actual_cost_usd": Decimal("0.0001"),
             "latency_ms": 150,
             "provider": "OPENROUTER",
-            "model": "test/model",
+            "model": "deepseek/deepseek-v4-flash",
         }
 
     @pytest.mark.django_db
@@ -1117,7 +1127,7 @@ class TestAICallStepOneLinerCache:
             name="Summarize all",
             config={
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "map_over_items": False,
                 "cache_one_liners": True,
             },
@@ -1202,7 +1212,7 @@ class TestAggregateStep:
             config={
                 "strategy": "summarize_each_then_merge",
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
                 "merge_prompt_template": "Merge: {{ text }}",
             },
         )
@@ -1224,7 +1234,7 @@ class TestAggregateStep:
                 "actual_cost_usd": Decimal("0.00005"),
                 "latency_ms": 100,
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             }
             mock_get_provider.return_value = mock_provider
 
@@ -1263,7 +1273,7 @@ class TestAggregateStep:
                 "actual_cost_usd": Decimal("0.00005"),
                 "latency_ms": 100,
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             }
             mock_get_provider.return_value = mock_provider
 
@@ -1282,7 +1292,7 @@ class TestAggregateStep:
             config={
                 "strategy": "summarize_each_then_merge",
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             },
         )
         context = _make_context(per_item_outputs={
@@ -1303,7 +1313,7 @@ class TestAggregateStep:
                 "output_tokens": 0,
                 "actual_cost_usd": Decimal("0"),
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             }
             mock_get_provider.return_value = mock_provider
 
@@ -1338,7 +1348,7 @@ class TestAggregateStep:
             config={
                 "strategy": "summarize_each_then_merge",
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             },
         )
         context = _make_context(per_item_outputs={"A": "S1"})
@@ -1357,7 +1367,7 @@ class TestAggregateStep:
                 "actual_cost_usd": Decimal("0.00005"),
                 "latency_ms": 100,
                 "provider": "OPENROUTER",
-                "model": "test/model",
+                "model": "deepseek/deepseek-v4-flash",
             }
             mock_get_provider.return_value = mock_provider
 

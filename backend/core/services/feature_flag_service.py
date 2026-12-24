@@ -484,6 +484,67 @@ class FeatureFlagService:
             "requires_restart": False,
             "value_type": "integer",
         },
+        # ── AI Spend Controls ──────────────────────────────────────────
+        "AI_KILL_SWITCH": {
+            "name": "AI Kill Switch",
+            "description": "Global emergency switch. When enabled, every AI "
+            "provider call is rejected before a request is made.",
+            "default": False,
+            "env_var": "AI_KILL_SWITCH",
+            "category": "ai",
+            "requires_restart": False,
+        },
+        "AI_ALLOWED_MODELS": {
+            "name": "AI Model Allowlist",
+            "description": "Model IDs allowed for AI provider calls. When empty, "
+            "falls back to AI_ALLOWED_MODELS settings/env and the code default "
+            "(cheap models). Add expensive models here to opt in explicitly.",
+            "default": [],
+            "env_var": "",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "list",
+        },
+        "AI_MAX_TOKENS": {
+            "name": "AI Max Output Tokens",
+            "description": "Hard ceiling applied to every call's max_tokens budget.",
+            "default": 16000,
+            "env_var": "AI_MAX_TOKENS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_USER_DAILY_BUDGET_CENTS": {
+            "name": "User Daily AI Budget (cents)",
+            "description": "Per-user daily AI spend cap in cents. 0 disables the "
+            "daily cap. Defaults to AI_USER_DAILY_BUDGET_USD.",
+            "default": 500,
+            "env_var": "AI_USER_DAILY_BUDGET_CENTS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_SYSTEM_KEY_USER_BUDGET_CENTS": {
+            "name": "System Key Per-User Allowance (cents)",
+            "description": "Lifetime system-key spend allowance per user in "
+            "cents. Once reached, the user cannot use the system key until "
+            "they configure their own key.",
+            "default": 20,
+            "env_var": "SYSTEM_KEY_USER_BUDGET_CENTS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_SYSTEM_MONTHLY_CAP_CENTS": {
+            "name": "System Monthly AI Cap (cents)",
+            "description": "Global cap on SYSTEM-billed AI spend per month in "
+            "cents. 0 disables the cap. Defaults to SYSTEM_AI_MONTHLY_CAP.",
+            "default": 0,
+            "env_var": "SYSTEM_AI_MONTHLY_CAP_CENTS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
         # ── Security & Threat Detection ───────────────────────────────
         "SECURITY_MONITORING_ENABLED": {
             "name": "Security Monitoring",

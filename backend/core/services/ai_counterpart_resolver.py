@@ -26,6 +26,7 @@ import re
 from decimal import Decimal
 
 from core.ai_services.factory import get_provider
+from core.services.ai_guard import AICallGuardError, guard_ai_call
 from core.services.cost_ledger_service import CostLedgerService
 from core.services.non_monetary_value_guard import collect_org_afm
 from core.services.text_processes.afm import is_valid_afm, normalize_afm
@@ -120,13 +121,27 @@ class AICounterpartResolver:
             return result
 
         try:
-            provider = get_provider("OPENROUTER", self.model)
+            access = guard_ai_call(
+                None,
+                provider="OPENROUTER",
+                model=self.model,
+                max_tokens=400,
+                system=True,
+                trigger="counterpart_recovery",
+            )
+            provider = get_provider(
+                "OPENROUTER", self.model, api_key=access.api_key
+            )
             response = provider.invoke(
                 text=user_text,
                 prompt=SYSTEM_PROMPT,
                 temperature=0.0,
-                max_tokens=400,
+                max_tokens=access.max_tokens,
             )
+        except AICallGuardError as exc:
+            result["status"] = "blocked"
+            result["error"] = str(exc)
+            return result
         except Exception as exc:
             result["error"] = str(exc)
             logger.error(
