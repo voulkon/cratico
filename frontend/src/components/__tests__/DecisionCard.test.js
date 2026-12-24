@@ -2,7 +2,12 @@ import React from 'react';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
+import { useAuth } from '../../contexts/AuthContext';
 import DecisionCard from '../DecisionCard';
+
+jest.mock('../../contexts/AuthContext', () => ({
+  useAuth: jest.fn(),
+}));
 
 jest.mock('../../api/client', () => ({
   __esModule: true,
@@ -62,6 +67,8 @@ const calledWith = (url) =>
 
 beforeEach(() => {
   localStorage.setItem('preferred-language', 'en');
+  useAuth.mockReturnValue({ isLoaded: true, isSignedIn: true });
+  getModelPreference.mockClear();
   getModelPreference.mockResolvedValue({ skip_ai_confirmation: false });
   getDecisionAIStatus.mockResolvedValue({
     one_liners: [],
@@ -102,6 +109,13 @@ describe('DecisionCard lazy detail loading', () => {
 
     expect(calledWith('/decisions/123/')).toBe(false);
     expect(calledWith('/decisions/123/content/')).toBe(false);
+  });
+
+  test('does not fetch model preference when signed out', () => {
+    useAuth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+    renderCard();
+
+    expect(getModelPreference).not.toHaveBeenCalled();
   });
 
   test('renders the list one-liner without fetching detail', () => {

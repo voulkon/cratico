@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
+import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../api/client';
 import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
 import { useSkipAiConfirmation } from '../hooks/useSkipAiConfirmation';
@@ -28,7 +29,8 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const docPollRef = useRef(null);
 
   // One-liner (seeded from the list payload; full attempts loaded on demand)
-  const skipAiConfirmation = useSkipAiConfirmation();
+  const { isLoaded, isSignedIn } = useAuth();
+  const skipAiConfirmation = useSkipAiConfirmation(isLoaded && isSignedIn);
   const [oneLinerData, setOneLinerData] = useState(null);
 
   // Content is fetched only when its collapsible section opens.
