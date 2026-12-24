@@ -72,7 +72,6 @@ const EntityDetailPage = () => {
 
   // Decision type filtering state (via shared hook)
   const [isOrganizationsExpanded, setIsOrganizationsExpanded] = useState(true);
-  const [isTimeRangeExpanded, setIsTimeRangeExpanded] = useState(true);
   const [temporalSummary, setTemporalSummary] = useState(null);
 
   const requiresManualStatistics = explorationMode === 'temporal' || (explorationMode === 'entity' && entityType === 'organization');
@@ -604,8 +603,6 @@ const EntityDetailPage = () => {
             activityData={entityDateRange.activity_chart}
             summaryPrefix={explorationMode === 'temporal' ? t('exploration.globalData') : t('exploration.entityData')}
             showDateSpanInfo={true}
-            open={isTimeRangeExpanded}
-            onToggle={setIsTimeRangeExpanded}
           />
         )}
       </div>

@@ -1,48 +1,24 @@
-/* TimeRangeSection: slider & metadata content
+/* TimeRangeSection: slider metadata line
  *
- * Card chrome (shadow, border-radius, summary row, chevron, content
- * divider) is now owned by CollapsibleCard.  This file only contains
- * TimeRangeSection-specific content styles.
+ * Card chrome (border, radius, shadow, body padding) is owned by Card.
+ * This file only contains TimeRangeSection-specific content styles.
  */
 
-/* Date-span info */
-
-.time-range-header {
-  margin-bottom: var(--spacing-md);
-}
-
-.date-span-info {
+.time-range-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 var(--spacing-xxs);
+  margin: var(--spacing-sm) 0 0;
   font-size: var(--font-xs);
   color: var(--muted-text);
-  background-color: var(--hover-bg);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  min-width: 0;
-  max-width: 100%;
+  text-align: center;
   overflow-wrap: anywhere;
   word-break: break-word;
 }
 
-/* Summary count badge (centered below the slider) */
-.summary-count-row {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--spacing-md);
-}
-
-.summary-count {
-  display: inline-flex;
-  align-items: center;
-  font-size: var(--font-xs);
+.time-range-meta__prefix {
   color: var(--accent-text, var(--palette-primary));
-  background-color: var(--palette-bg-subtle);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border: none;
-  border-radius: var(--radius-md);
   font-weight: var(--font-medium);
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }

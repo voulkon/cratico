@@ -103,7 +103,7 @@ describe('dev preview pages', () => {
       expect(container.querySelector('.entity-detail-page')).toBeInTheDocument()
     );
     expect(
-      screen.getAllByText('Δήμος Παραδείγματος').length
+      (await screen.findAllByText('Δήμος Παραδείγματος')).length
     ).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Signer' }));
@@ -171,21 +171,30 @@ describe('dev preview pages', () => {
     expect(await screen.findByText('Sample section')).toBeInTheDocument();
   });
 
-  test('TimeRangePreviewPage renders time range scenarios and state', async () => {
+  test('TimeRangePreviewPage renders time range scenarios', async () => {
     renderPreview(<TimeRangePreviewPage />);
 
-    expect(await screen.findByText('Time Range')).toBeInTheDocument();
     expect(
-      screen.getByText(/available: 2026-01-01 to 2026-11-30 \(333 days\)/)
+      await screen.findByText(/available: 2026-01-01 to 2026-11-30 \(333 days\)/)
     ).toBeInTheDocument();
+    expect(screen.queryByText('Time Range')).not.toBeInTheDocument();
+    expect(
+      document.querySelector('section.time-range-container')
+    ).toHaveAttribute('aria-label', 'Time Range');
+    expect(
+      document.querySelector('section.time-range-container .card__body')
+    ).toBeInTheDocument();
+    expect(
+      document.querySelector('.collapsible-card__summary')
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector('.slider-annotation--start')
+    ).toHaveTextContent('Sep 2026');
+    expect(
+      document.querySelector('.slider-annotation--end')
+    ).toHaveTextContent('Nov 2026');
 
     fireEvent.click(screen.getByRole('button', { name: 'No date range' }));
     expect(screen.queryByText(/available:/)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Collapsed' }));
-    expect(screen.getByRole('button', { name: 'Collapsed' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    );
   });
 });

@@ -23,11 +23,6 @@ const SCENARIOS = [
   { id: 'no-date-range', label: 'No date range' },
 ];
 
-const STATE_OPTIONS = [
-  { id: 'expanded', label: 'Expanded' },
-  { id: 'collapsed', label: 'Collapsed' },
-];
-
 const SCENARIO_CONFIG = {
   full: {
     dateRange: PREVIEW_DATE_RANGE,
@@ -58,7 +53,6 @@ const SCENARIO_CONFIG = {
 const TimeRangePreviewPage = () => {
   const { t } = useTranslation();
   const [scenario, setScenario] = useState(SCENARIOS[0].id);
-  const [open, setOpen] = useState(true);
   const [width, setWidth] = useState('wide');
   const [monthRange, setMonthRange] = useState(() =>
     dynamicDateUtils.getDefaultRange()
@@ -69,24 +63,16 @@ const TimeRangePreviewPage = () => {
   return (
     <PreviewShell
       title="Time range section"
-      description="TimeRangeSection with its collapsible-card time-range-container shell across expanded, collapsed, and data variants."
+      description="TimeRangeSection inside the shared card shell across data variants."
       width={width}
       onWidthChange={setWidth}
       controls={
-        <>
-          <PreviewOptions
-            legend="Scenario"
-            options={SCENARIOS}
-            value={scenario}
-            onChange={setScenario}
-          />
-          <PreviewOptions
-            legend="State"
-            options={STATE_OPTIONS}
-            value={open ? 'expanded' : 'collapsed'}
-            onChange={(next) => setOpen(next === 'expanded')}
-          />
-        </>
+        <PreviewOptions
+          legend="Scenario"
+          options={SCENARIOS}
+          value={scenario}
+          onChange={setScenario}
+        />
       }
     >
       <TimeRangeSection
@@ -101,8 +87,6 @@ const TimeRangePreviewPage = () => {
           config.useSummaryPrefix ? t('exploration.entityData') : null
         }
         showDateSpanInfo={config.showDateSpanInfo}
-        open={open}
-        onToggle={setOpen}
       />
     </PreviewShell>
   );

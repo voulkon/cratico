@@ -41,7 +41,7 @@ const DEV_ROUTES = [
   {
     path: 'time-range',
     label: 'Time range section',
-    description: 'TimeRangeSection (collapsible-card time-range-container) standalone across expanded, collapsed, and data variants.',
+    description: 'TimeRangeSection inside the shared card shell across data variants.',
     element: <TimeRangePreviewPage />,
   },
   {
