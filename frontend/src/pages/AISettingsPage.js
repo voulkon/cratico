@@ -584,6 +584,9 @@ const AISettingsPage = () => {
                   {t('aiSettings.systemKeyExhausted')}
                 </p>
               )}
+              <p className="ai-card-desc">
+                {t('aiSettings.systemKeyResetsMonthly')}
+              </p>
             </div>
           </div>
         )}

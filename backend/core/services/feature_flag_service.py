@@ -537,9 +537,10 @@ class FeatureFlagService:
         },
         "AI_SYSTEM_KEY_USER_BUDGET_CENTS": {
             "name": "System Key Per-User Allowance (cents)",
-            "description": "Lifetime system-key spend allowance per user in "
-            "cents. Once reached, the user cannot use the system key until "
-            "they configure their own key.",
+            "description": "Monthly system-key spend allowance per user in "
+            "cents, resetting at the start of each calendar month. Once "
+            "reached, the user cannot use the system key until the reset "
+            "or until they configure their own key.",
             "default": 20,
             "env_var": "SYSTEM_KEY_USER_BUDGET_CENTS",
             "category": "ai",

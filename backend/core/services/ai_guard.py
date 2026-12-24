@@ -242,7 +242,11 @@ def system_month_spend() -> Decimal:
 def user_system_key_spend(user) -> Decimal:
     if user is None:
         return Decimal("0")
-    return _sum_interactions(user=user, billed_to="SYSTEM")
+    return _sum_interactions(
+        user=user,
+        billed_to="SYSTEM",
+        created_at__gte=_month_start(),
+    )
 
 
 def _daily_user_cap() -> float:

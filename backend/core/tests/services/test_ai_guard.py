@@ -303,6 +303,30 @@ class TestSystemKeyAllowance:
         assert status["system_key_remaining_usd"] == "0.13"
         assert status["system_key_exhausted"] is False
 
+    @override_settings(OPENROUTER_API_KEY="system-key")
+    def test_allowance_resets_each_month(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from core.services.ai_guard import system_key_allowance_status
+
+        user = _user()
+        previous = _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.20"))
+        last_month = timezone.localtime().replace(day=1) - timedelta(days=1)
+        AIInteractionLog.objects.filter(pk=previous.pk).update(created_at=last_month)
+
+        assert guard_ai_call(user, model="qwen/qwen3.7-flash").billed_to == "SYSTEM"
+        status = system_key_allowance_status(user)
+        assert status["system_key_spent_usd"] == "0.00"
+        assert status["system_key_remaining_usd"] == "0.20"
+        assert status["system_key_exhausted"] is False
+
+        _log(user, billed_to="SYSTEM", cost_usd=Decimal("0.20"))
+        with pytest.raises(AIBudgetExceededError) as exc:
+            guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert exc.value.code == "system_key_allowance_exhausted"
+
 
 class TestSystemKeyMissing:
     @override_settings(OPENROUTER_API_KEY="")

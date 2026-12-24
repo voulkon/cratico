@@ -89,6 +89,21 @@ class TestModelPreferenceControls:
         assert data["system_key_remaining_usd"] == "0.00"
         assert data["system_key_exhausted"] is True
 
+    def test_settings_resets_spend_each_month(self, authenticated_client, user):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        row = _spend_system_key(user, "0.20")
+        last_month = timezone.localtime().replace(day=1) - timedelta(days=1)
+        AIInteractionLog.objects.filter(pk=row.pk).update(created_at=last_month)
+        resp = authenticated_client.get("/api/ai/settings/")
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["system_key_spent_usd"] == "0.00"
+        assert data["system_key_remaining_usd"] == "0.20"
+        assert data["system_key_exhausted"] is False
+
     @override_settings(OPENROUTER_API_KEY="")
     def test_settings_reports_missing_system_key(self, authenticated_client):
         resp = authenticated_client.get("/api/ai/settings/")

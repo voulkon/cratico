@@ -733,10 +733,11 @@
     "keyDeleted": "Key deleted successfully.",
     "systemKey": "System Key",
     "systemKeyDesc": "When you don't have an active API key, the platform's shared key is used. Usage may be limited or interrupted unexpectedly.",
-    "systemKeyBudget": "Allowance",
-    "systemKeySpent": "Spent",
-    "systemKeyRemaining": "Remaining",
-    "systemKeyExhausted": "You have used your system-key AI allowance. Add your own API key to continue using AI features.",
+    "systemKeyBudget": "Monthly allowance",
+    "systemKeySpent": "Spent this month",
+    "systemKeyRemaining": "Remaining this month",
+    "systemKeyResetsMonthly": "Resets on the 1st of each month.",
+    "systemKeyExhausted": "You have used this month's system-key AI allowance. It resets next month, or add your own API key to continue now.",
     "systemKeyNotConfigured": "The platform's system AI key is not configured. AI features are unavailable until an operator configures one or you add your own key."
   },
   "rateLimit": {

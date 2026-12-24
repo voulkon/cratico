@@ -63,9 +63,12 @@ beforeEach(() => {
 test('shows system key allowance, spend and remaining amount', async () => {
   renderPage();
 
-  expect(await screen.findByText('Allowance: $0.20')).toBeInTheDocument();
-  expect(screen.getByText('Spent: $0.07')).toBeInTheDocument();
-  expect(screen.getByText('Remaining: $0.13')).toBeInTheDocument();
+  expect(await screen.findByText('Monthly allowance: $0.20')).toBeInTheDocument();
+  expect(screen.getByText('Spent this month: $0.07')).toBeInTheDocument();
+  expect(screen.getByText('Remaining this month: $0.13')).toBeInTheDocument();
+  expect(
+    screen.getByText('Resets on the 1st of each month.')
+  ).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /use system key/i })
   ).not.toBeInTheDocument();
@@ -81,7 +84,7 @@ test('shows the exhausted warning', async () => {
   renderPage();
 
   expect(
-    await screen.findByText(/used your system-key AI allowance/i)
+    await screen.findByText(/used this month's system-key AI allowance/i)
   ).toBeInTheDocument();
 });
 
