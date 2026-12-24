@@ -1,3 +1,9 @@
+.decisions-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-md);
+}
+
 .decision-list-loading {
   padding: var(--spacing-xl);
   text-align: center;
@@ -145,6 +151,10 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .decisions-list {
+    gap: var(--spacing-sm);
+  }
+
   .decisions-header {
     flex-direction: column;
     align-items: flex-start;

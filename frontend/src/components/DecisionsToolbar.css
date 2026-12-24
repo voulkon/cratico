@@ -235,6 +235,10 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .decisions-toolbar-content {
+    padding: var(--spacing-md);
+  }
+
   .decisions-toolbar-header {
     flex-direction: column;
     align-items: stretch;
@@ -251,5 +255,11 @@
   .decisions-toolbar .amount-input {
     width: 100%;
     max-width: 180px;
+  }
+}
+
+@media (max-width: 480px) {
+  .decisions-toolbar-content {
+    padding: var(--spacing-sm);
   }
 }

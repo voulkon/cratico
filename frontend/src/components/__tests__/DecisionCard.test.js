@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
 import DecisionCard from '../DecisionCard';
@@ -12,10 +12,10 @@ const apiClient = require('../../api/client').default;
 
 jest.mock('../../api/aiApi', () => ({
   __esModule: true,
-  getAIModels: jest.fn(),
   getModelPreference: jest.fn(),
+  getDecisionAIStatus: jest.fn(),
 }));
-const { getAIModels, getModelPreference } = require('../../api/aiApi');
+const { getModelPreference, getDecisionAIStatus } = require('../../api/aiApi');
 
 // react-markdown / remark-gfm are pure ESM and jest 27 can't resolve them.
 jest.mock('react-markdown', () => ({ children }) => <div>{children}</div>);
@@ -32,15 +32,6 @@ const BASE_DECISION = {
   signers: [],
   has_document_content: true,
   one_liner: null,
-  ai_analyses: [
-    {
-      id: 7,
-      status: 'COMPLETED',
-      summary: 'Seeded summary.',
-      model_used: 'seeded/model',
-      cost_usd: null,
-    },
-  ],
 };
 
 const makeDecision = (overrides = {}) => ({ ...BASE_DECISION, ...overrides });
@@ -71,10 +62,12 @@ const calledWith = (url) =>
 
 beforeEach(() => {
   localStorage.setItem('preferred-language', 'en');
-  // Never resolves: the model list is unrelated to these tests, and a
-  // resolved promise would schedule a state update outside act().
-  getAIModels.mockReturnValue(new Promise(() => {}));
   getModelPreference.mockResolvedValue({ skip_ai_confirmation: false });
+  getDecisionAIStatus.mockResolvedValue({
+    one_liners: [],
+    default_one_liner_id: null,
+    one_liner_in_flight: false,
+  });
   apiClient.post.mockReset();
   apiClient.post.mockResolvedValue({ data: {} });
   apiClient.get.mockReset();
@@ -94,15 +87,8 @@ beforeEach(() => {
     if (url === '/decisions/123/') {
       return Promise.resolve({
         data: {
-          ai_analyses: [
-            {
-              id: 8,
-              status: 'COMPLETED',
-              summary: 'Fresh summary.',
-              model_used: 'fresh/model',
-              cost_usd: null,
-            },
-          ],
+          one_liners: [],
+          default_one_liner: null,
         },
       });
     }
@@ -118,24 +104,11 @@ describe('DecisionCard lazy detail loading', () => {
     expect(calledWith('/decisions/123/content/')).toBe(false);
   });
 
-  test('seeds AI summaries from the list payload without a fetch', () => {
-    renderCard();
+  test('renders the list one-liner without fetching detail', () => {
+    renderCard(makeDecision({ one_liner: 'Seeded one-liner.' }));
 
-    // The completed analysis rides the list row, so it renders immediately.
-    expect(screen.getByText('seeded/model')).toBeInTheDocument();
+    expect(screen.getByText('Seeded one-liner.')).toBeInTheDocument();
     expect(apiClient.get).not.toHaveBeenCalled();
-  });
-
-  test('expanding the AI section fetches the detail exactly once', async () => {
-    const { container } = renderCard();
-
-    openSection(container, 'details.dc-ai-collapsible');
-
-    await waitFor(() => expect(calledWith('/decisions/123/')).toBe(true));
-    await waitFor(() => expect(screen.getByText('fresh/model')).toBeInTheDocument());
-    expect(
-      apiClient.get.mock.calls.filter(([url]) => url === '/decisions/123/')
-    ).toHaveLength(1);
   });
 
   test('expanding the document section fetches content on demand', async () => {
@@ -155,7 +128,7 @@ describe('DecisionCard lazy detail loading', () => {
 
   test('does not fetch content when the row has none', () => {
     const { container } = renderCard(
-      makeDecision({ has_document_content: false, ai_analyses: [] })
+      makeDecision({ has_document_content: false })
     );
 
     openSection(container, 'details.dc-content-collapsible');
@@ -163,11 +136,11 @@ describe('DecisionCard lazy detail loading', () => {
     expect(calledWith('/decisions/123/content/')).toBe(false);
   });
 
-  test('asks for confirmation before requesting an AI summary', async () => {
+  test('asks for confirmation before requesting a one-liner', async () => {
     window.confirm = jest.fn(() => false);
     renderCard();
 
-    fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
+    fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
 
     await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(
       'Generate an AI summary for this decision? This uses AI credits.'
@@ -178,13 +151,19 @@ describe('DecisionCard lazy detail loading', () => {
   test('skips confirmation when the preference is enabled', async () => {
     window.confirm = jest.fn(() => false);
     getModelPreference.mockResolvedValue({ skip_ai_confirmation: true });
+    apiClient.post.mockResolvedValueOnce({
+      data: { status: 'already_completed' },
+    });
     renderCard();
 
-    fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
 
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith(
-        '/ai/decisions/123/summarize/',
+        '/ai/decisions/123/one-liner/',
         {}
       )
     );
@@ -214,11 +193,11 @@ describe('DecisionCard dual amounts and all counterparts', () => {
     entities,
   });
 
-  test('shows distinct decision total and counterpart amount labels', () => {
+  test('shows the total aligned with the counterpart rows, without an amount label', () => {
     const { container } = renderCard(dualDecision);
 
-    expect(container.querySelector('.amount-label')).not.toBeNull();
-    expect(container.querySelector('.amount-display')).toHaveTextContent('1000000');
+    expect(container.querySelector('.amount-label')).toBeNull();
+    expect(container.querySelector('.counterpart-total-amount')).toHaveTextContent('1000000');
     expect(container.querySelector('.counterpart-amount-display')).toHaveTextContent('15');
     expect(screen.getAllByText('Vendor One').length).toBeGreaterThan(0);
   });
