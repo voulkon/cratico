@@ -88,6 +88,43 @@ def _resolve_user(user_id: int):
     return user
 
 
+def _fail_pending_one_liner(pending_id, error):
+    """Mark a pre-created PENDING one-liner row as FAILED (if still pending)."""
+    if not pending_id:
+        return
+    from django.utils import timezone
+
+    from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+
+    DecisionOneLiner.objects.filter(
+        pk=pending_id, status=OneLinerStatus.PENDING
+    ).update(
+        status=OneLinerStatus.FAILED,
+        error_message=(error or "One-liner generation failed")[:500],
+        updated_at=timezone.now(),
+    )
+
+
+def _finalize_pending_one_liner(pending_id, completed, error=None):
+    """Clean up a PENDING row the pipeline never claimed.
+
+    On a completed run an unclaimed row means a cache hit supplied the
+    result, so the speculative row is removed.  On a failed run it records
+    the failure so the UI does not stay in-flight forever.
+    """
+    if not pending_id:
+        return
+    from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+
+    unclaimed = DecisionOneLiner.objects.filter(
+        pk=pending_id, status=OneLinerStatus.PENDING
+    )
+    if completed:
+        unclaimed.delete()
+    else:
+        _fail_pending_one_liner(pending_id, error)
+
+
 def _extract_pipeline_output(context, run) -> str | None:
     """
     Extract the final output text from a *completed* pipeline run.
@@ -441,7 +478,13 @@ def process_decision_ai(self, decision_id: int, user_id: int, provider: str = No
     task_acks_late=True,
     task_reject_on_worker_lost=True,
 )
-def generate_decision_one_liner(self, decision_id: int, user_id: int, force: bool = False):
+def generate_decision_one_liner(
+    self,
+    decision_id: int,
+    user_id: int,
+    force: bool = False,
+    pending_one_liner_id: int | None = None,
+):
     """
     Generate (or regenerate) the per-decision one-liner via the shared cache.
 
@@ -468,9 +511,14 @@ def generate_decision_one_liner(self, decision_id: int, user_id: int, force: boo
     )
     if decision is None:
         logger.error(f"generate_decision_one_liner: decision {decision_id} not found")
+        _fail_pending_one_liner(pending_one_liner_id, "Decision not found")
         return {"decision_id": decision_id, "status": "not_found"}
 
-    user = _resolve_user(user_id)
+    try:
+        user = _resolve_user(user_id)
+    except Exception as exc:
+        _fail_pending_one_liner(pending_one_liner_id, str(exc))
+        raise
 
     # Ensure text is extracted first (idempotent; mirrors process_decision_ai)
     if _needs_text_extraction(decision):
@@ -482,22 +530,36 @@ def generate_decision_one_liner(self, decision_id: int, user_id: int, force: boo
         )
         if extract_result.get("status") not in ("extracted", "already_extracted"):
             error_msg = extract_result.get("error", "Could not extract text")
+            _fail_pending_one_liner(pending_one_liner_id, error_msg)
             return {
                 "decision_id": decision_id,
                 "status": "extraction_failed",
                 "error": error_msg,
             }
-        decision.refresh_from_db()
+        decision = (
+            Decision.objects.select_related("text_extraction")
+            .filter(id=decision_id)
+            .first()
+        )
 
     from notifications.tasks.ai_summary_tasks import _get_or_create_default_pipeline
 
     pipeline_def = _get_or_create_default_pipeline()
+
+    if pending_one_liner_id is None:
+        from core.models.decision_one_liner import DecisionOneLiner
+
+        pending = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        pending_one_liner_id = pending.id if pending else None
 
     context = PipelineContext(
         decisions=[decision],
         user=user,
     )
     context.metadata["one_liner_force"] = bool(force)
+    # Single decision: the map step already produced the one-liner, so skip the
+    # batch pipeline's merge call (it would synthesize a redundant summary).
+    context.metadata["skip_aggregate"] = True
 
     engine = PipelineEngine()
     run = engine.run(
@@ -509,6 +571,11 @@ def generate_decision_one_liner(self, decision_id: int, user_id: int, force: boo
 
     one_liner = context.per_item_outputs.get(str(decision_id))
     completed = run.status == RunStatus.COMPLETED
+    _finalize_pending_one_liner(
+        pending_one_liner_id,
+        completed=completed,
+        error=run.error_message,
+    )
     logger.info(
         f"Decision {decision_id}: one-liner {run.status} "
         f"(cost: ${run.total_cost_usd}, "
