@@ -1,3 +1,5 @@
+from urllib.parse import urlparse
+
 import jwt
 from django.conf import settings
 from django.core.cache import cache
@@ -9,6 +11,7 @@ from rest_framework.authtoken.models import Token
 from api.redis_keys import TOKEN_AUTH_CACHE_TTL, get_token_auth_cache_key
 from api.utils.auth_methods import (
     clerk_config_issues,
+    get_clerk_expected_issuer,
     get_clerk_jwt_public_key,
 )
 from api.utils.email_verification import user_requires_email_verification
@@ -226,6 +229,53 @@ class EmailVerifiedBasicAuthentication(authentication.BasicAuthentication):
         return user, auth
 
 
+def _clerk_allowed_audiences() -> set[str]:
+    """
+    Values accepted for a Clerk token's `aud`/`azp` claims.
+
+    Clerk session tokens carry the app origin in `azp` and normally omit `aud`;
+    custom templates may emit `aud`. Accept configured frontend origins (with
+    and without scheme) plus the configured instance URL for legacy templates.
+    """
+    allowed: set[str] = set()
+    for domain in getattr(settings, "FRONTEND_DOMAINS", None) or []:
+        raw = (domain or "").strip().rstrip("/")
+        if not raw:
+            continue
+        allowed.add(raw)
+        host = urlparse(raw).netloc
+        if host:
+            allowed.add(host)
+    issuer = get_clerk_expected_issuer()
+    if issuer:
+        allowed.add(issuer)
+    return allowed
+
+
+def _validate_clerk_audience(payload: dict) -> None:
+    """Require the token to be bound to this app's allowed audience/origin."""
+    allowed = _clerk_allowed_audiences()
+    aud = payload.get("aud")
+    azp = payload.get("azp")
+
+    if aud is not None:
+        if isinstance(aud, str):
+            aud_values = [aud]
+        elif isinstance(aud, (list, tuple)):
+            aud_values = [str(v) for v in aud]
+        else:
+            aud_values = []
+        if not any(v.rstrip("/") in allowed for v in aud_values if v):
+            raise jwt.InvalidAudienceError("Token audience is not allowed")
+
+    if azp is not None:
+        if not isinstance(azp, str) or azp.rstrip("/") not in allowed:
+            raise jwt.InvalidAudienceError("Token authorized party is not allowed")
+
+    if aud is None and azp is None:
+        raise jwt.InvalidAudienceError("Token is missing audience claims")
+
+
 class ClerkAuthentication(authentication.BaseAuthentication):
     def authenticate(self, request):
         # Skip Clerk authentication if feature flag is disabled
@@ -258,14 +308,24 @@ class ClerkAuthentication(authentication.BaseAuthentication):
 
         try:
             logger.debug("Attempting JWT decode...")
-            # Verify JWT token with Clerk's public key
-            # Note: Clerk doesn't always include 'aud' claim, so we skip audience verification
+            expected_issuer = get_clerk_expected_issuer()
+            if not expected_issuer:
+                raise jwt.InvalidTokenError("Missing Clerk issuer configuration")
+            # Verify signature, expiry, nbf, and issuer against the configured
+            # Clerk instance. Audience/azp is validated below (PyJWT cannot
+            # fall back to Clerk's `azp` claim for audience binding).
             payload = jwt.decode(
                 token,
                 clerk_public_key,
                 algorithms=["RS256"],
-                options={"verify_exp": True, "verify_aud": False},
+                issuer=expected_issuer,
+                options={
+                    "verify_exp": True,
+                    "verify_aud": False,
+                    "verify_iss": True,
+                },
             )
+            _validate_clerk_audience(payload)
             logger.debug(f"JWT decoded successfully, sub: {payload.get('sub')}")
 
             clerk_id = payload.get("sub")

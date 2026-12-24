@@ -45,8 +45,12 @@ auth_methods += ["django"]    # always available (token/session + email login)
 
 - `USE_CLERK_AUTH` — feature flag (`true`/`false`)
 - `CLERK_JWT_PUBLIC_KEY` — Clerk JWT verification public key (PEM)
-- `CLERK_SECRET_KEY` — Clerk secret key
+- `CLERK_SECRET_KEY` — Clerk secret key (`sk_...`)
 - `CLERK_PUBLISHABLE_KEY` — Clerk publishable key (not a secret; backend-owned)
+- `CLERK_JWT_AUDIENCE` — Clerk Frontend API URL for this instance
+  (e.g. `https://your-app.clerk.accounts.dev`), verified against the JWT `iss`
+  claim. Required when Clerk is enabled. Token `aud`/`azp` must match the
+  configured `FRONTEND_DOMAINS` origins.
 
 ### Frontend Variables
 
@@ -63,6 +67,7 @@ USE_CLERK_AUTH=true
 CLERK_JWT_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----..."
 CLERK_SECRET_KEY=sk_live_xxx
 CLERK_PUBLISHABLE_KEY=pk_live_xxx
+CLERK_JWT_AUDIENCE=https://your-app.clerk.accounts.dev
 ```
 
 **Result**: `auth_methods = ["clerk", "django"]`. The login modal offers both

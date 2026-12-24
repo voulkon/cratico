@@ -153,11 +153,11 @@ methods and the publishable key at runtime via `GET /api/system/config/auth/`
 | `CLERK_JWT_PUBLIC_KEY` | When Clerk enabled | - | Public key for JWT verification (PEM format) |
 | `CLERK_SECRET_KEY` | When Clerk enabled | - | Clerk **secret** key, `sk_test_...` or `sk_live_...` (never `pk_...`) |
 | `CLERK_PUBLISHABLE_KEY` | When Clerk enabled | - | Clerk publishable key (`pk_test_...` / `pk_live_...`; backend-owned, delivered to the frontend at runtime) |
-| `CLERK_JWT_AUDIENCE` | Production | - | JWT audience claim (your Clerk instance URL) |
+| `CLERK_JWT_AUDIENCE` | When Clerk enabled | - | Clerk Frontend API URL for this instance (e.g. `https://your-app.clerk.accounts.dev`); verified against the JWT `iss` claim. Token `aud`/`azp` must match a `FRONTEND_DOMAINS` origin. |
 
-Clerk is only advertised to the frontend when `USE_CLERK_AUTH=true` **and** all
-three Clerk keys are set; otherwise the app runs Django-only with a single
-backend warning. All three values must come from the same Clerk instance. A
+Clerk is only advertised to the frontend when `USE_CLERK_AUTH=true` **and** the
+public key, secret key, publishable key, and `CLERK_JWT_AUDIENCE` are set;
+otherwise the app runs Django-only with a single backend warning. All three values must come from the same Clerk instance. A
 publishable `pk_...` key pasted into `CLERK_SECRET_KEY` is a misconfiguration —
 put it in `CLERK_PUBLISHABLE_KEY` and copy the instance's `sk_...` key into
 `CLERK_SECRET_KEY` (or set `USE_CLERK_AUTH=false`).
