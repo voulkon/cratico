@@ -20,7 +20,6 @@ import {
 } from '../utils/decisionUtils';
 import { useDecisionAI } from '../hooks/useDecisionAI';
 import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
-import { useSkipAiConfirmation } from '../hooks/useSkipAiConfirmation';
 import { useTextProcesses } from '../hooks/useTextProcesses';
 import { useAuth } from '../contexts/AuthContext';
 import CollapsibleCard from '../components/CollapsibleCard';
@@ -163,7 +162,6 @@ const DecisionDetailPage = () => {
   );
   const refreshOneLiner = useCallback(() => fetchDecisionData(true), [fetchDecisionData]);
   const { isLoaded, isSignedIn } = useAuth();
-  const skipAiConfirmation = useSkipAiConfirmation(isLoaded && isSignedIn);
   const { requesting: oneLinerRequesting, requestOneLiner } = useDecisionOneLiner({
     decisionRef: id,
     requestRef: decision?.id ?? id,
@@ -188,7 +186,11 @@ const DecisionDetailPage = () => {
       // Immediately poll — the backend just queued the task
       setDocStatus('PENDING');
     } catch (err) {
-      alert(typeof err === 'string' ? err : t('decisionDetail.extractionFailed'));
+      window.dispatchEvent(new CustomEvent('appAlert', {
+        detail: {
+          message: typeof err === 'string' ? err : t('decisionDetail.extractionFailed')
+        }
+      }));
     } finally {
       setDocRequesting(false);
     }
@@ -226,7 +228,11 @@ const DecisionDetailPage = () => {
       }, 2500);
     } catch (err) {
       setVerifyingAmount(false);
-      alert(typeof err === 'string' ? err : 'Amount verification failed');
+      window.dispatchEvent(new CustomEvent('appAlert', {
+        detail: {
+          message: typeof err === 'string' ? err : t('decisionDetail.amountVerifyFailed', 'Amount verification failed')
+        }
+      }));
     }
   };
 
@@ -442,7 +448,7 @@ const DecisionDetailPage = () => {
           defaultOneLinerId={decision.default_one_liner?.id}
           onRegenerate={() => requestOneLiner(true)}
           requesting={oneLinerRequesting}
-          skipConfirmation={skipAiConfirmation}
+          requiresAuth={isLoaded && !isSignedIn}
         />
 
         {hasDocumentActions && (
@@ -908,7 +914,7 @@ const DecisionDetailPage = () => {
         defaultOneLinerId={decision.default_one_liner?.id}
         onRegenerate={() => requestOneLiner(true)}
         requesting={oneLinerRequesting}
-        skipConfirmation={skipAiConfirmation}
+        requiresAuth={isLoaded && !isSignedIn}
       />
 
       {/* Organizational Context — stat cards (Organization / Signers / Units) */}

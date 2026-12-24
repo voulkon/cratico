@@ -6,7 +6,6 @@ import { useTranslation } from '../contexts/TranslationContext';
 import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../api/client';
 import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
-import { useSkipAiConfirmation } from '../hooks/useSkipAiConfirmation';
 import CollapsibleCard from './CollapsibleCard';
 import DecisionCounterparts from './DecisionCounterparts';
 import OneLinerAttemptsCard from './OneLinerAttemptsCard';
@@ -30,7 +29,6 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
 
   // One-liner (seeded from the list payload; full attempts loaded on demand)
   const { isLoaded, isSignedIn } = useAuth();
-  const skipAiConfirmation = useSkipAiConfirmation(isLoaded && isSignedIn);
   const [oneLinerData, setOneLinerData] = useState(null);
 
   // Content is fetched only when its collapsible section opens.
@@ -234,7 +232,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         defaultOneLinerId={defaultOneLinerId}
         onRegenerate={handleRequestOneLiner}
         requesting={oneLinerRequesting}
-        skipConfirmation={!!skipAiConfirmation}
+        requiresAuth={isLoaded && !isSignedIn}
       />
 
       {/* Organization — first fact under the title, no icon */}

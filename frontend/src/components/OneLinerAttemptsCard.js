@@ -22,7 +22,7 @@ import './DecisionAICards.css';
  *   onRegenerate         – () => void
  *   requesting           – true while the request is in flight
  *   variant              – 'summary' (default) | 'history'
- *   skipConfirmation     – skip the confirmation prompt before spending AI
+ *   requiresAuth         – prompt sign-in instead of running the action
  */
 const OneLinerAttemptsCard = ({
   attempts,
@@ -30,7 +30,7 @@ const OneLinerAttemptsCard = ({
   onRegenerate,
   requesting,
   variant,
-  skipConfirmation,
+  requiresAuth,
 }) => {
   const { t } = useTranslation();
 
@@ -48,12 +48,16 @@ const OneLinerAttemptsCard = ({
     ? t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')
     : t('decisionDetail.createOneLiner', 'Create summary');
 
-  const confirmMessage = current
-    ? t('decisionDetail.confirmRegenerateOneLiner')
-    : t('decisionDetail.confirmCreateOneLiner');
-
   const handleAction = () => {
-    if (!skipConfirmation && !window.confirm(confirmMessage)) return;
+    if (requiresAuth) {
+      window.dispatchEvent(new CustomEvent('authRequired', {
+        detail: {
+          supertitle: t('auth.signInToAi', 'AI Summary'),
+          message: t('auth.aiSignInExplanation', 'Sign in to generate AI summaries. AI usage is tied to your account.')
+        }
+      }));
+      return;
+    }
     onRegenerate?.();
   };
 
@@ -186,7 +190,7 @@ OneLinerAttemptsCard.propTypes = {
   onRegenerate: PropTypes.func,
   requesting: PropTypes.bool,
   variant: PropTypes.oneOf(['summary', 'history']),
-  skipConfirmation: PropTypes.bool,
+  requiresAuth: PropTypes.bool,
 };
 
 OneLinerAttemptsCard.defaultProps = {
@@ -195,7 +199,7 @@ OneLinerAttemptsCard.defaultProps = {
   onRegenerate: () => {},
   requesting: false,
   variant: 'summary',
-  skipConfirmation: false,
+  requiresAuth: false,
 };
 
 export default OneLinerAttemptsCard;

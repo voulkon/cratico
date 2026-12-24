@@ -465,16 +465,6 @@
   margin-top: var(--spacing-md);
 }
 
-.ai-confirm-preference-row {
-  margin-top: var(--spacing-md);
-  justify-content: space-between;
-}
-
-.ai-confirm-preference-text {
-  flex: 1;
-  min-width: 0;
-}
-
 .ai-max-tokens-label {
   font-size: var(--font-sm);
   font-weight: var(--font-semibold);

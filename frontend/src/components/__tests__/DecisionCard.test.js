@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -17,10 +17,9 @@ const apiClient = require('../../api/client').default;
 
 jest.mock('../../api/aiApi', () => ({
   __esModule: true,
-  getModelPreference: jest.fn(),
   getDecisionAIStatus: jest.fn(),
 }));
-const { getModelPreference, getDecisionAIStatus } = require('../../api/aiApi');
+const { getDecisionAIStatus } = require('../../api/aiApi');
 
 // react-markdown / remark-gfm are pure ESM and jest 27 can't resolve them.
 jest.mock('react-markdown', () => ({ children }) => <div>{children}</div>);
@@ -68,8 +67,6 @@ const calledWith = (url) =>
 beforeEach(() => {
   localStorage.setItem('preferred-language', 'en');
   useAuth.mockReturnValue({ isLoaded: true, isSignedIn: true });
-  getModelPreference.mockClear();
-  getModelPreference.mockResolvedValue({ skip_ai_confirmation: false });
   getDecisionAIStatus.mockResolvedValue({
     one_liners: [],
     default_one_liner_id: null,
@@ -111,11 +108,18 @@ describe('DecisionCard lazy detail loading', () => {
     expect(calledWith('/decisions/123/content/')).toBe(false);
   });
 
-  test('does not fetch model preference when signed out', () => {
+  test('prompts sign-in instead of running the one-liner when signed out', () => {
     useAuth.mockReturnValue({ isLoaded: true, isSignedIn: false });
+    const handler = jest.fn();
+    window.addEventListener('authRequired', handler);
     renderCard();
 
-    expect(getModelPreference).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
+
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(apiClient.post).not.toHaveBeenCalled();
+    window.removeEventListener('authRequired', handler);
   });
 
   test('renders the list one-liner without fetching detail', () => {
@@ -150,29 +154,12 @@ describe('DecisionCard lazy detail loading', () => {
     expect(calledWith('/decisions/123/content/')).toBe(false);
   });
 
-  test('asks for confirmation before requesting a one-liner', async () => {
-    window.confirm = jest.fn(() => false);
-    renderCard();
-
-    fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
-
-    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(
-      'Generate an AI summary for this decision? This uses AI credits.'
-    ));
-    expect(apiClient.post).not.toHaveBeenCalled();
-  });
-
-  test('skips confirmation when the preference is enabled', async () => {
-    window.confirm = jest.fn(() => false);
-    getModelPreference.mockResolvedValue({ skip_ai_confirmation: true });
+  test('requests a one-liner immediately without a confirmation dialog', async () => {
     apiClient.post.mockResolvedValueOnce({
       data: { status: 'already_completed' },
     });
     renderCard();
 
-    await act(async () => {
-      await Promise.resolve();
-    });
     fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
 
     await waitFor(() =>
@@ -181,7 +168,31 @@ describe('DecisionCard lazy detail loading', () => {
         {}
       )
     );
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('surfaces AI request errors through the app alert event', async () => {
+    apiClient.post.mockRejectedValueOnce({
+      response: {
+        status: 403,
+        data: {
+          error: 'email_verification_required',
+          detail: 'Email verification is required to use the system AI key',
+        },
+      },
+    });
+    const handler = jest.fn();
+    window.addEventListener('appAlert', handler);
+    renderCard();
+
+    fireEvent.click(screen.getByRole('button', { name: /create summary/i }));
+
+    await waitFor(() => expect(handler).toHaveBeenCalledTimes(1));
+    expect(handler.mock.calls[0][0].detail).toEqual({
+      code: 'email_verification_required',
+      message: 'Email verification is required to use the system AI key',
+    });
+    window.removeEventListener('appAlert', handler);
   });
 });
 

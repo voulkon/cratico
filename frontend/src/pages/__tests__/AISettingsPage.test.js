@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
 import AISettingsPage from '../AISettingsPage';
@@ -55,7 +55,6 @@ beforeEach(() => {
   getModelPreference.mockResolvedValue({
     preferred_model: null,
     max_tokens: null,
-    skip_ai_confirmation: false,
   });
   updateModelPreference.mockResolvedValue({});
 });
@@ -100,15 +99,3 @@ test('shows the missing system key warning', async () => {
   ).toBeInTheDocument();
 });
 
-test('saves the skip-confirmation preference', async () => {
-  renderPage();
-
-  const toggle = await screen.findByRole('checkbox', {
-    name: 'Skip confirmation before AI actions',
-  });
-  fireEvent.click(toggle);
-
-  await waitFor(() =>
-    expect(updateModelPreference).toHaveBeenCalledWith(null, undefined, true)
-  );
-});
