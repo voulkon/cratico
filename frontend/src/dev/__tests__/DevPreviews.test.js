@@ -11,6 +11,7 @@ import EntityDetailPreviewPage from '../EntityDetailPreviewPage';
 import AFMEntityDetailPreviewPage from '../AFMEntityDetailPreviewPage';
 import RelationshipDetailPreviewPage from '../RelationshipDetailPreviewPage';
 import DecisionDetailPreviewPage from '../DecisionDetailPreviewPage';
+import TimeRangePreviewPage from '../TimeRangePreviewPage';
 
 jest.mock('../../contexts/AuthContext', () => ({
   useAuth: () => ({ isSignedIn: true, isLoaded: true }),
@@ -168,5 +169,23 @@ describe('dev preview pages', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'CollapsibleCard' }));
     expect(await screen.findByText('Sample section')).toBeInTheDocument();
+  });
+
+  test('TimeRangePreviewPage renders time range scenarios and state', async () => {
+    renderPreview(<TimeRangePreviewPage />);
+
+    expect(await screen.findByText('Time Range')).toBeInTheDocument();
+    expect(
+      screen.getByText(/available: 2026-01-01 to 2026-11-30 \(333 days\)/)
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'No date range' }));
+    expect(screen.queryByText(/available:/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapsed' }));
+    expect(screen.getByRole('button', { name: 'Collapsed' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
   });
 });

@@ -5,6 +5,7 @@ import DrillLoaderPreviewPage from './DrillLoaderPreviewPage';
 import DecisionCardPreviewPage from './DecisionCardPreviewPage';
 import DecisionCounterpartsPreviewPage from './DecisionCounterpartsPreviewPage';
 import DecisionDetailPreviewPage from './DecisionDetailPreviewPage';
+import TimeRangePreviewPage from './TimeRangePreviewPage';
 import HomePagePreviewPage from './HomePagePreviewPage';
 import CounterpartsPreviewPage from './CounterpartsPreviewPage';
 import EntityDetailPreviewPage from './EntityDetailPreviewPage';
@@ -36,6 +37,12 @@ const DEV_ROUTES = [
     label: 'Decision details',
     description: 'DecisionDetailPage fixtures plus standalone AnnotatedText, AIAnalysesCard, OneLinerAttemptsCard, and CollapsibleCard previews.',
     element: <DecisionDetailPreviewPage />,
+  },
+  {
+    path: 'time-range',
+    label: 'Time range section',
+    description: 'TimeRangeSection (collapsible-card time-range-container) standalone across expanded, collapsed, and data variants.',
+    element: <TimeRangePreviewPage />,
   },
   {
     path: 'homepage',
