@@ -794,7 +794,7 @@
 }
 
 .document-debug-body code {
-  font-family: monospace;
+  font-family: var(--font-mono);
   background: var(--hover-bg);
   padding: 1px var(--spacing-xs);
   border-radius: var(--radius-sm);
@@ -838,7 +838,7 @@
 }
 
 .related-ada {
-  font-family: monospace;
+  font-family: var(--font-mono);
   font-weight: var(--font-bold);
   color: var(--accent-text, var(--palette-primary));
   font-size: var(--font-sm);
@@ -1062,7 +1062,7 @@
 }
 
 .document-content-body code {
-  font-family: monospace;
+  font-family: var(--font-mono);
   background: var(--hover-bg);
   padding: 1px var(--spacing-xs);
   border-radius: var(--radius-sm);

@@ -185,7 +185,7 @@
 }
 
 .ai-analysis-section .ai-summary-text code {
-  font-family: monospace;
+  font-family: var(--font-mono);
   background: var(--hover-bg);
   padding: 1px var(--spacing-xs);
   border-radius: var(--radius-sm);

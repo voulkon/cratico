@@ -458,7 +458,7 @@
 .raw-text {
   margin: 0;
   padding: var(--spacing-md);
-  font-family: 'Courier New', monospace;
+  font-family: var(--font-mono);
   font-size: var(--font-xs);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -555,7 +555,7 @@
 .dc-collapsible-body th,
 .dc-collapsible-body td { border: 1px solid var(--border-color); padding: 2px var(--spacing-xs); }
 .dc-collapsible-body th { background: var(--hover-bg); }
-.dc-collapsible-body code { font-family: monospace; background: var(--hover-bg); padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
+.dc-collapsible-body code { font-family: var(--font-mono); background: var(--hover-bg); padding: 1px 4px; border-radius: 3px; font-size: 0.9em; }
 .dc-collapsible-body pre { background: var(--hover-bg); border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: var(--spacing-xs); overflow-x: auto; }
 .dc-collapsible-body blockquote { border-left: 3px solid var(--palette-primary); margin-left: 0; padding-left: var(--spacing-sm); color: var(--muted-text); }
 

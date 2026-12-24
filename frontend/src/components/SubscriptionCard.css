@@ -221,7 +221,7 @@
 .subscription-target-secondary {
   font-size: var(--font-xs);
   color: var(--muted-text);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 
 /* Filters */
