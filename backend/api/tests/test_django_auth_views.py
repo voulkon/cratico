@@ -30,18 +30,16 @@ User = get_user_model()
 
 
 def generate_strong_password(length=16):
-    """Return a random password with lower, upper, digit and symbol characters.
+    """Return a random letters-and-digits password.
 
-    It is comfortably longer than ``MIN_PASSWORD_LENGTH`` and mixes character
-    classes, so it passes the strength checks regardless of deployment. Each
-    call returns a fresh value; callers that must reuse the exact same password
+    This only needs to satisfy the backend validators: at least
+    ``MIN_PASSWORD_LENGTH``, not common, and not entirely numeric. Each call
+    returns a fresh value; callers that must reuse the exact same password
     (e.g. register then log in) should share one result.
     """
     pools = (
-        string.ascii_lowercase,
-        string.ascii_uppercase,
+        string.ascii_letters,
         string.digits,
-        "!@#$%^&*",
     )
     alphabet = "".join(pools)
     while True:
