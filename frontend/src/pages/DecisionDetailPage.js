@@ -18,6 +18,7 @@ import { formatAmount, formatDate } from '../utils/dateUtils';
 import { getHeroAmount, showInvalidAmountHero } from '../utils/decisionUtils';
 import { useDecisionAI } from '../hooks/useDecisionAI';
 import { useTextProcesses } from '../hooks/useTextProcesses';
+import { useAuth } from '../contexts/AuthContext';
 import CollapsibleCard from '../components/CollapsibleCard';
 import {
   CalendarIcon,
@@ -177,7 +178,9 @@ const DecisionDetailPage = () => {
     if (oneLinerWaitTimeoutRef.current) clearTimeout(oneLinerWaitTimeoutRef.current);
   }, []);
 
+  const { isLoaded, isSignedIn } = useAuth();
   useEffect(() => {
+    if (!isLoaded || !isSignedIn) return undefined;
     let cancelled = false;
     getModelPreference()
       .then((pref) => {
@@ -187,7 +190,7 @@ const DecisionDetailPage = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [isLoaded, isSignedIn]);
 
   const stopOneLinerAwait = useCallback(() => {
     if (oneLinerWaitTimeoutRef.current) {
