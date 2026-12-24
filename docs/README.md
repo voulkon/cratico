@@ -66,5 +66,5 @@ We welcome contributions for Greek translations! See [CONTRIBUTING.md](../CONTRI
 ## Quick Links / Γρήγοροι Σύνδεσμοι
 
 - [Back to Main README](../README.md)
-- [GitHub Repository](https://github.com/voulkon/crati)
-- [Report an Issue](https://github.com/voulkon/crati/issues)
+- [GitHub Repository](https://github.com/voulkon/cratico)
+- [Report an Issue](https://github.com/voulkon/cratico/issues)

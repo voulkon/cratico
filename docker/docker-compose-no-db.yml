@@ -18,17 +18,17 @@ services:
       - "4317:4317"
       - "4318:4318"
     networks:
-      - crati-app-net
+      - cratico-app-net
     restart: unless-stopped
 
   loki:
     image: grafana/loki:latest
-    container_name: crati_loki
+    container_name: cratico_loki
     profiles: ["observability"]
     ports:
       - "3100:3100"
     networks:
-      - crati-app-net
+      - cratico-app-net
     volumes:
       - loki_data:/loki
       - ./loki-config:/etc/loki
@@ -42,7 +42,7 @@ services:
 
   promtail:
     image: grafana/promtail:latest
-    container_name: crati_promtail
+    container_name: cratico_promtail
     profiles: ["observability"]
     volumes:
       - ./promtail-config/promtail.yml:/etc/promtail/config.yml
@@ -50,19 +50,19 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     command: -config.file=/etc/promtail/config.yml
     networks:
-      - crati-app-net
+      - cratico-app-net
     depends_on:
       - loki
     restart: unless-stopped
 
   grafana:
     image: grafana/grafana:latest
-    container_name: crati_grafana
+    container_name: cratico_grafana
     profiles: ["observability"]
     ports:
       - "3001:3000"
     networks:
-      - crati-app-net
+      - cratico-app-net
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=admin
       - GF_USERS_ALLOW_SIGN_UP=false
@@ -76,7 +76,7 @@ services:
   # ───────────────────────── Broker ──────────────────────────
   rabbitmq:
     image: rabbitmq:3.12-management
-    container_name: crati_rabbitmq
+    container_name: cratico_rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
@@ -84,7 +84,7 @@ services:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
     networks:
-      - crati-app-net
+      - cratico-app-net
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -97,11 +97,11 @@ services:
   # ──────────────────────── Cache ─────────────────────────
   redis:
     image: redis:8.0.0-alpine
-    container_name: crati_redis
+    container_name: cratico_redis
     ports:
       - "${REDIS_PORT:-6379}:6379"
     networks:
-      - crati-app-net
+      - cratico-app-net
     volumes:
       - redis_data:/data
     healthcheck:
@@ -116,7 +116,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.backend
-    container_name: crati_backend
+    container_name: cratico_backend
     volumes:
       - ../backend:/code
     ports:
@@ -127,11 +127,11 @@ services:
       - ../.env_files/.env.local.secrets
     environment:
       - DJANGO_DEBUG_PORT=${DJANGO_DEBUG_PORT:-8002}
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-crati_db}:${DB_PORT:-5432}/${POSTGRES_DB}
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-cratico_db}:${DB_PORT:-5432}/${POSTGRES_DB}
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
       - JAEGER_HOST=${JAEGER_HOST:-jaeger}
       - JAEGER_PORT=${JAEGER_PORT:-4317}
-      - OPENSEARCH_URL=${OPENSEARCH_URL:-http://crati_opensearch:9200}
+      - OPENSEARCH_URL=${OPENSEARCH_URL:-http://cratico_opensearch:9200}
       - INDEX_THE_OPENSEARCH=${INDEX_THE_OPENSEARCH:-true}
       - GEMI_API_KEY=${GEMI_API_KEY}
       - STEALTH_MODE=${STEALTH_MODE:-false}
@@ -146,7 +146,7 @@ services:
       - DJANGO_LOG_LEVEL=${BACKEND_LOG_LEVEL:-INFO}
       - DB_LOG_LEVEL=${DB_LOG_LEVEL:-WARNING}
     networks:
-      - crati-app-net
+      - cratico-app-net
     depends_on:
       rabbitmq:
         condition: service_healthy
@@ -158,11 +158,11 @@ services:
       dockerfile: docker/Dockerfile.worker
       args:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
-    container_name: crati_worker
+    container_name: cratico_worker
     command: ["/code/worker_entrypoint.sh"]
     restart: unless-stopped
     networks:
-      - crati-app-net
+      - cratico-app-net
     volumes:
       - ../backend:/code
     ports:
@@ -176,11 +176,11 @@ services:
       - ../.env_files/.env.local.secrets
     environment:
       - CELERY_DEBUG_PORT=${CELERY_DEBUG_PORT:-8004}
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-crati_db}:${DB_PORT:-5432}/${POSTGRES_DB}
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-cratico_db}:${DB_PORT:-5432}/${POSTGRES_DB}
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
       - JAEGER_HOST=${JAEGER_HOST:-jaeger}
       - JAEGER_PORT=${JAEGER_PORT:-4317}
-      - OPENSEARCH_URL=${OPENSEARCH_URL:-http://crati_opensearch:9200}
+      - OPENSEARCH_URL=${OPENSEARCH_URL:-http://cratico_opensearch:9200}
       - INDEX_THE_OPENSEARCH=${INDEX_THE_OPENSEARCH:-true}
       - LIGHT_WORKER=${LIGHT_WORKER:-false}
       - USE_JSON_LOGGING=true
@@ -192,10 +192,10 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.celery-light
-    container_name: crati_beat
+    container_name: cratico_beat
     command: celery -A diavgeia_project beat -l INFO
     networks:
-      - crati-app-net
+      - cratico-app-net
     volumes:
       - ../backend:/code
     depends_on:
@@ -206,7 +206,7 @@ services:
     env_file:
       - ../.env_files/.env.local.secrets
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-crati_db}:${DB_PORT:-5432}/${POSTGRES_DB}
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST:-cratico_db}:${DB_PORT:-5432}/${POSTGRES_DB}
       - CELERY_BROKER_URL=amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//
     restart: unless-stopped
 
@@ -214,10 +214,10 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.celery-light
-    container_name: crati_flower
+    container_name: cratico_flower
     command: celery -A diavgeia_project flower --port=5555  --basic-auth=${FLOWER_BASIC_AUTH}
     networks:
-      - crati-app-net
+      - cratico-app-net
     ports:
       - "5555:5555"
     volumes:
@@ -247,7 +247,7 @@ services:
       # methods + the publishable key at runtime via /api/system/config/auth/
       - REACT_APP_API_URL=${REACT_APP_API_URL:-/api}
     networks:
-      - crati-app-net
+      - cratico-app-net
     restart: unless-stopped
 
   # ──────────────────────── Gateway ──────────────────────────
@@ -269,7 +269,7 @@ services:
     environment:
     - HOST=0.0.0.0
     networks:
-      - crati-app-net
+      - cratico-app-net
     restart: unless-stopped
 
 volumes:
@@ -283,6 +283,6 @@ volumes:
     driver: local
 
 networks:
-  crati-app-net:
+  cratico-app-net:
     driver: bridge
-    name: crati-app-net
+    name: cratico-app-net

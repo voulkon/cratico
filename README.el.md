@@ -47,8 +47,8 @@
 1. **Κλωνοποίηση του αποθετηρίου**
 
 ```bash
-git clone https://github.com/voulkon/crati.git
-cd crati
+git clone https://github.com/voulkon/cratico.git
+cd cratico
 ```
 
 2. **Δημιουργία αρχείου περιβάλλοντος**
@@ -57,9 +57,7 @@ cd crati
 DEV_MODE=true scripts/ci/create_env_file.sh .env_files/.env.local.secrets
 ```
 
-Το script συμπληρώνει όλες τις απαιτούμενες μεταβλητές με ασφαλείς τοπικές
-τιμές και ενεργοποιεί το `DEBUG`. Δεν χρειάζεται να επεξεργαστείτε το αρχείο
-για τοπική στοίβα.
+Το script συμπληρώνει όλες τις απαιτούμενες μεταβλητές με ασφαλείς τοπικές τιμές και ενεργοποιεί το `DEBUG`. Δεν χρειάζεται να επεξεργαστείτε το αρχείο για τοπική στοίβα.
 
 3. **Εκκίνηση του συστήματος**
 
@@ -77,9 +75,7 @@ docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.sec
 
 4. **Πρόσβαση στην εφαρμογή**
 
-Τα migrations, η δημιουργία superuser, η αρχικοποίηση των feature flags και η
-συλλογή static files εκτελούνται αυτόματα στην εκκίνηση του backend (βλ.
-[`backend/entrypoint.sh`](backend/entrypoint.sh)) — δεν χρειάζονται χειροκίνητα βήματα.
+Τα migrations, η δημιουργία superuser, η αρχικοποίηση των feature flags και η συλλογή static files εκτελούνται αυτόματα στην εκκίνηση του backend (βλ. [`backend/entrypoint.sh`](backend/entrypoint.sh)) — δεν χρειάζονται χειροκίνητα βήματα.
 
 - **Frontend**: http://localhost
 - **API**: http://localhost/api/
@@ -93,24 +89,16 @@ docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.sec
 
 5. **Γέμισμα της βάσης με δεδομένα**
 
-Η στοίβα ξεκινά με άδεια βάση. Εισαγάγετε μία πρόσφατη ημέρα με λίγες
-αποφάσεις μέσω του πραγματικού pipeline:
+Η στοίβα ξεκινά με άδεια βάση. Εισαγάγετε μία πρόσφατη ημέρα με λίγες αποφάσεις μέσω του πραγματικού pipeline:
 
 ```bash
 docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.secrets exec backend \
   python manage.py seed_quickstart
 ```
 
-Επιλέγει την πιο πρόσφατη ολοκληρωμένη ημέρα με 100 έως 1.000 αποφάσεις,
-ενεργοποιεί το post-import και βάζει το import στην ουρά. Ο worker δημιουργεί
-αποφάσεις, οργανισμούς, μονάδες, υπογράφοντες και τύπους πράξεων, και το
-post-import γεμίζει την cache και επαληθεύει τα ποσά υψηλής αξίας.
-Χρησιμοποιήστε `--date YYYY-MM-DD`, `--max-count` ή `--dry-run`. Το
-`make sample-data` τρέχει την ίδια εντολή.
+Επιλέγει την πιο πρόσφατη ολοκληρωμένη ημέρα με 100 έως 1.000 αποφάσεις, ενεργοποιεί το post-import και βάζει το import στην ουρά. Ο worker δημιουργεί αποφάσεις, οργανισμούς, μονάδες, υπογράφοντες και τύπους πράξεων, και το post-import γεμίζει την cache και επαληθεύει τα ποσά υψηλής αξίας. Χρησιμοποιήστε `--date YYYY-MM-DD`, `--max-count` ή `--dry-run`. Το `make sample-data` τρέχει την ίδια εντολή.
 
-Παρακολούθηση: http://localhost/admin/core/importjob/ ή
-http://localhost:5555 (Flower). Δείτε το [CONTRIBUTING.md](CONTRIBUTING.md)
-για reference data και backfill.
+Παρακολούθηση: http://localhost/admin/core/importjob/ ή http://localhost:5555 (Flower). Δείτε το [CONTRIBUTING.md](CONTRIBUTING.md) για reference data και backfill.
 
 ## 📚 Τεκμηρίωση
 
@@ -140,8 +128,8 @@ http://localhost:5555 (Flower). Δείτε το [CONTRIBUTING.md](CONTRIBUTING.m
 ## 📧 Υποστήριξη
 
 - **Τεκμηρίωση**: [docs/](docs/)
-- **Ζητήματα**: [GitHub Issues](https://github.com/voulkon/crati/issues)
-- **Συζητήσεις**: [GitHub Discussions](https://github.com/voulkon/crati/discussions)
+- **Ζητήματα**: [GitHub Issues](https://github.com/voulkon/cratico/issues)
+- **Συζητήσεις**: [GitHub Discussions](https://github.com/voulkon/cratico/discussions)
 
 ---
 

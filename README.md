@@ -40,8 +40,8 @@ A modern, scalable platform for processing and analyzing Greek government transp
 
 ```bash
 # Clone the repository / Κλωνοποιήστε το αποθετήριο
-git clone https://github.com/voulkon/crati.git
-cd crati
+git clone https://github.com/voulkon/cratico.git
+cd cratico
 
 # Generate environment file / Δημιουργήστε το αρχείο περιβάλλοντος
 DEV_MODE=true scripts/ci/create_env_file.sh .env_files/.env.local.secrets

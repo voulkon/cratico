@@ -16,7 +16,7 @@ import './Chevron.css';
  */
 const Chevron = ({ open = false, className = '', size = 16 }) => (
   <svg
-    className={`crati-chevron${open ? ' crati-chevron--open' : ''} ${className}`.trim()}
+    className={`cratico-chevron${open ? ' cratico-chevron--open' : ''} ${className}`.trim()}
     width={size}
     height={size}
     viewBox="0 0 16 16"

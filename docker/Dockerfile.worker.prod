@@ -10,7 +10,7 @@
 # Use the pre-built base image from GHCR
 # Change 'latest' to 'preview' or specific tag as needed
 ARG BASE_IMAGE_TAG=latest
-FROM ghcr.io/voulkon/crati/worker-base:${BASE_IMAGE_TAG}
+FROM ghcr.io/voulkon/cratico/worker-base:${BASE_IMAGE_TAG}
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

@@ -223,7 +223,7 @@ Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
 |----------|----------|---------|-------------|
 | `AWS_ACCESS_KEY_ID` | Optional* | - | AWS access key for S3 backups |
 | `AWS_SECRET_ACCESS_KEY` | Optional* | - | AWS secret key |
-| `AWS_STORAGE_BUCKET_NAME` | No | `crati-backups` | S3 bucket name for backups |
+| `AWS_STORAGE_BUCKET_NAME` | No | `cratico-backups` | S3 bucket name for backups |
 | `AWS_S3_REGION_NAME` | No | `eu-north-1` | AWS region |
 | `AWS_DEFAULT_REGION` | No | `eu-north-1` | AWS default region (for OpenSearch snapshot) |
 | `AWS_BEARER_TOKEN_BEDROCK` | No | - | Bearer token for AWS Bedrock (ML features) |

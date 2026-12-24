@@ -73,7 +73,7 @@ class OpenRouterProvider(BaseLLMProvider):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
             # OpenRouter recommends these for analytics:
-            "HTTP-Referer": getattr(settings, "OPENROUTER_REFERER", "") or "https://crati.local",
+            "HTTP-Referer": getattr(settings, "OPENROUTER_REFERER", "") or "https://cratico.local",
             "X-Title": "Crati AI Summarization",
         }
 
