@@ -79,6 +79,20 @@ class TestDecisionEndpointPreflight:
         assert resp.status_code == 403
         assert resp.json()["error"] == "consent_required"
 
+    def test_unverified_user_rejected_for_system_key(
+        self, authenticated_client, user, decision
+    ):
+        user.ai_system_key_accepted = True
+        user.email_verified = False
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
+        resp = authenticated_client.post(
+            f"/api/ai/decisions/{decision.id}/summarize/",
+            {},
+            format="json",
+        )
+        assert resp.status_code == 403
+        assert resp.json()["error"] == "email_verification_required"
+
     def test_declined_consent_rejected_for_one_liner(
         self, authenticated_client, decision
     ):
@@ -94,7 +108,8 @@ class TestDecisionEndpointPreflight:
         self, authenticated_client, user, decision
     ):
         user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
         UserAISettings.objects.create(user=user, monthly_budget_usd=Decimal("10.00"))
         AIInteractionLog.objects.create(
             user=user,

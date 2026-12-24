@@ -494,11 +494,22 @@ class FeatureFlagService:
             "category": "ai",
             "requires_restart": False,
         },
+        "AI_ALLOW_ALL": {
+            "name": "Allow All AI Models",
+            "description": "Bypass the model allowlist and accept any non-empty "
+            "model ID. Kill switch, consent, budgets, and token clamps still apply. "
+            "Use with caution; keep off unless you want every model selectable.",
+            "default": False,
+            "env_var": "AI_ALLOW_ALL",
+            "category": "ai",
+            "requires_restart": False,
+        },
         "AI_ALLOWED_MODELS": {
             "name": "AI Model Allowlist",
             "description": "Model IDs allowed for AI provider calls. When empty, "
             "falls back to AI_ALLOWED_MODELS settings/env and the code default "
-            "(cheap models). Add expensive models here to opt in explicitly.",
+            "(cheap models). Add expensive models here to opt in explicitly. "
+            "Ignored when AI_ALLOW_ALL is enabled.",
             "default": [],
             "env_var": "",
             "category": "ai",

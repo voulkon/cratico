@@ -31,8 +31,18 @@ AI_KILL_SWITCH = os.getenv("AI_KILL_SWITCH", "False").lower() in (
     "on",
 )
 
+# When enabled, any non-empty model ID is accepted (allowlist bypass).
+# Still subject to kill switch, budgets, consent, and token clamps.
+AI_ALLOW_ALL = os.getenv("AI_ALLOW_ALL", "False").lower() in (
+    "true",
+    "1",
+    "t",
+    "yes",
+    "on",
+)
+
 # Explicit operator opt-in allowlist for AI models (comma-separated IDs).
-# Empty = AI_DEFAULT_ALLOWED_MODELS below.
+# Empty = AI_ALLOWED_MODELS below.
 AI_ALLOWED_MODELS = [
     model.strip()
     for model in os.getenv("AI_ALLOWED_MODELS", "").split(",")

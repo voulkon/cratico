@@ -30,13 +30,14 @@ def _mock_encryption():
         yield
 
 
-def _user(*, consent=True, enabled=True):
+def _user(*, consent=True, enabled=True, verified=True):
     from conftest import UserFactory
 
     user = UserFactory()
     user.ai_enabled = enabled
     user.ai_system_key_accepted = consent
-    user.save(update_fields=["ai_enabled", "ai_system_key_accepted"])
+    user.email_verified = verified
+    user.save(update_fields=["ai_enabled", "ai_system_key_accepted", "email_verified"])
     return user
 
 
@@ -80,6 +81,31 @@ class TestUserConsentAndKeys:
         with pytest.raises(AICallGuardError, match="consented") as exc:
             guard_ai_call(user, model="qwen/qwen3.7-flash")
         assert exc.value.code == "consent_required"
+
+    @override_settings(OPENROUTER_API_KEY="system-key")
+    def test_unverified_user_rejected_for_system_key(self):
+        user = _user(verified=False)
+        with pytest.raises(AICallGuardError, match="verification") as exc:
+            guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert exc.value.code == "email_verification_required"
+
+    @override_settings(OPENROUTER_API_KEY="system-key")
+    def test_unverified_user_can_use_own_key(self):
+        user = _user(consent=False, verified=False)
+        row = UserAISettings.objects.create(user=user)
+        row.set_api_key("own-key")
+        row.save()
+        access = guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert access.billed_to == "USER"
+
+    @override_settings(OPENROUTER_API_KEY="system-key")
+    def test_superuser_can_use_system_key_without_verification(self):
+        user = _user(verified=False)
+        user.is_superuser = True
+        user.is_staff = True
+        user.save(update_fields=["is_superuser", "is_staff"])
+        access = guard_ai_call(user, model="qwen/qwen3.7-flash")
+        assert access.billed_to == "SYSTEM"
 
     @override_settings(OPENROUTER_API_KEY="system-key")
     def test_accepted_consent_allows_system_key(self):
@@ -263,6 +289,33 @@ class TestModelsAndTokens:
         user = _user()
         access = guard_ai_call(user, model="openai/gpt-4o")
         assert access.model == "openai/gpt-4o"
+
+    @override_settings(AI_ALLOW_ALL=True)
+    def test_allow_all_bypasses_allowlist(self):
+        user = _user()
+        access = guard_ai_call(user, model="openai/gpt-4o")
+        assert access.model == "openai/gpt-4o"
+
+    def test_allow_all_feature_flag_override(self):
+        from django.core.cache import cache
+
+        cache_key = "feature_flag:AI_ALLOW_ALL"
+        cache.delete(cache_key)
+        try:
+            FeatureFlag.objects.create(
+                key="AI_ALLOW_ALL",
+                name="Allow All AI Models",
+                description="test",
+                category="ai",
+                value_type="boolean",
+                enabled=True,
+                is_active=True,
+            )
+            user = _user()
+            access = guard_ai_call(user, model="openai/gpt-4o")
+            assert access.model == "openai/gpt-4o"
+        finally:
+            cache.delete(cache_key)
 
     def test_max_tokens_clamped(self):
         user = _user()

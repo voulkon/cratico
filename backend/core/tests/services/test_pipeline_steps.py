@@ -37,7 +37,8 @@ def _make_context(decisions=None, per_item_outputs=None, steps_output=None):
 
     user = UserFactory()
     user.ai_system_key_accepted = True
-    user.save(update_fields=["ai_system_key_accepted"])
+    user.email_verified = True
+    user.save(update_fields=["ai_system_key_accepted", "email_verified"])
     return PipelineContext(
         decisions=decisions or [],
         per_item_outputs=per_item_outputs or {},
@@ -514,7 +515,8 @@ class TestAICallStep:
 
         user = UserFactory()
         user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
         UserAIModelPreference.objects.create(user=user, max_tokens=5000)
 
         pipeline_def = PipelineDefinitionFactory()
@@ -550,7 +552,8 @@ class TestAICallStep:
 
         user = UserFactory()
         user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
         UserAIModelPreference.objects.create(user=user, max_tokens=999999)
 
         pipeline_def = PipelineDefinitionFactory()

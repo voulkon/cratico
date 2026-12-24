@@ -8,7 +8,10 @@ from django.forms.models import model_to_dict
 from django.test import override_settings
 from django.urls import reverse
 
-from admin_custom.admin_classes.feature_flags import FeatureFlagForm
+from admin_custom.admin_classes.feature_flags import (
+    AIModelSelectorWidget,
+    FeatureFlagForm,
+)
 from core.models.feature_flags import FeatureFlag
 
 pytestmark = pytest.mark.django_db
@@ -76,6 +79,19 @@ def test_form_lists_openrouter_catalogue_and_defaults():
     assert "~anthropic/claude-haiku-latest" in field.initial
     assert "qwen/qwen4-35b-a3b" in field.initial
 
+    assert isinstance(field.widget, AIModelSelectorWidget)
+    html = str(form["selected_ai_models"])
+    assert "data-ai-model-selector" in html
+    assert 'data-sort-key="priceIn"' in html
+    assert 'data-sort-key="priceOut"' in html
+    assert 'data-sort-key="context"' in html
+    assert "ai-model-search" in html
+    assert "anthropic/claude-sonnet-4.5" in html
+    assert "Claude Sonnet 4.5" in html
+    assert "200k" in html
+    assert "$3.000" in html
+    assert "$15.00" in html
+
 
 @override_settings(OPENROUTER_API_KEY="test-key")
 def test_clean_merges_selected_and_additional_models():
@@ -121,8 +137,20 @@ def test_admin_change_page_renders_model_selector(client, admin_user):
     assert response.status_code == 200
     form = response.context["adminform"].form
     field = form.fields["selected_ai_models"]
-    assert "SelectMultiple" in field.widget.__class__.__name__
+    assert isinstance(field.widget, AIModelSelectorWidget)
     assert "anthropic/claude-sonnet-4.5" in dict(field.choices)
+    html = response.content.decode()
+    assert "data-ai-model-selector" in html
+    assert 'data-sort-key="priceOut"' in html
+    assert "anthropic/claude-sonnet-4.5" in html
+
+
+def test_ai_allow_all_flag_is_registered():
+    from core.services.feature_flag_service import feature_flags
+
+    metadata = feature_flags.KNOWN_FLAGS["AI_ALLOW_ALL"]
+    assert metadata["category"] == "ai"
+    assert metadata["default"] is False
 
 
 def test_other_list_flags_hide_ai_selector():

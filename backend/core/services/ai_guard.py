@@ -95,6 +95,15 @@ def ai_kill_switch_engaged() -> bool:
     return False
 
 
+def ai_allow_all_models() -> bool:
+    if bool(getattr(settings, "AI_ALLOW_ALL", False)):
+        return True
+    env_value = os.getenv("AI_ALLOW_ALL")
+    if env_value and env_value.strip().lower() in _KILL_SWITCH_TRUTHY:
+        return True
+    return bool(_feature_flag_value("AI_ALLOW_ALL", default=False))
+
+
 def allowed_models() -> set[str]:
     flag_models = _feature_flag_value("AI_ALLOWED_MODELS", default=[])
     if flag_models:
@@ -135,7 +144,7 @@ def validate_ai_model(model_name: str | None) -> str | None:
     model = str(model_name).strip()
     if not model:
         raise AICallGuardError("AI model is required", code="model_not_allowed")
-    if model not in allowed_models():
+    if not ai_allow_all_models() and model not in allowed_models():
         logger.warning(f"Rejected non-allowlisted AI model: {model}")
         raise AICallGuardError(
             f"AI model '{model}' is not in the allowlist",
@@ -364,6 +373,18 @@ def guard_ai_call(
             raise AICallGuardError(
                 "User has not consented to using the system AI key",
                 code="consent_required",
+            )
+        is_verified_or_admin = bool(
+            getattr(user, "email_verified", False)
+            or getattr(user, "is_superuser", False)
+        )
+        if not is_verified_or_admin:
+            logger.warning(
+                f"AI call blocked: user {user.pk} is not email-verified for system key"
+            )
+            raise AICallGuardError(
+                "Email verification is required to use the system AI key",
+                code="email_verification_required",
             )
         api_key = getattr(settings, "OPENROUTER_API_KEY", "") or ""
         billed_to = "SYSTEM"

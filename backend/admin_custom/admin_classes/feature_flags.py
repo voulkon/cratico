@@ -42,7 +42,7 @@ def _load_openrouter_models_for_admin():
         return cached
 
     models = []
-    if getattr(settings, "OPENROUTER_API_KEY", ""):
+    if getattr(settings, "OPENROUTER_API_KEY", "") or getattr(settings, "DEBUG", False):
         try:
             from core.ai_services.providers.openrouter import OpenRouterProvider
 
@@ -56,42 +56,161 @@ def _load_openrouter_models_for_admin():
         try:
             from core.models.ai_pricing import AIModelPricing
 
-            models = [
-                {
-                    "id": row.model_name,
-                    "name": row.display_name or row.model_name,
-                }
-                for row in AIModelPricing.objects.filter(
-                    provider="OPENROUTER", is_active=True
-                ).only("model_name", "display_name")
-            ]
+            models = []
+            for row in AIModelPricing.objects.filter(
+                provider="OPENROUTER", is_active=True
+            ).only(
+                "model_name",
+                "display_name",
+                "context_window",
+                "pricing_unit",
+                "input_price",
+                "output_price",
+            ):
+                models.append(
+                    {
+                        "id": row.model_name,
+                        "name": row.display_name or row.model_name,
+                        "context_length": row.context_window,
+                        "pricing": {
+                            "prompt": str(row.get_input_price_per_token()),
+                            "completion": str(row.get_output_price_per_token()),
+                        },
+                    }
+                )
         except Exception:
             models = []
     return models
 
 
-def _build_ai_model_choices(current_values=()):
-    known = {}
+def _price_to_per_million(raw):
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    if value < 0:
+        return -1.0
+    return value * 1_000_000.0
+
+
+def _format_per_million(value):
+    if value is None:
+        return "n/a"
+    if value < 0:
+        return "dynamic"
+    if value >= 10:
+        return f"${value:.2f}"
+    if value >= 1:
+        return f"${value:.3f}"
+    if value >= 0.01:
+        return f"${value:.4f}"
+    return f"${value:.6f}"
+
+
+def _sort_text(value):
+    if value is None or value == -1.0:
+        return ""
+    return f"{value:.6f}"
+
+
+def _build_ai_model_records(current_values=()):
+    records = {}
     for model in _load_openrouter_models_for_admin():
-        model_id = model.get("id")
+        model_id = str(model.get("id") or "").strip()
         if not model_id:
             continue
-        known[model_id] = model.get("name") or model_id
+        pricing = model.get("pricing") or {}
+        context_length = model.get("context_length")
+        try:
+            context_length = int(context_length) if context_length is not None else None
+        except (TypeError, ValueError):
+            context_length = None
+        prompt_ppm = _price_to_per_million(pricing.get("prompt"))
+        completion_ppm = _price_to_per_million(pricing.get("completion"))
+        records[model_id] = {
+            "id": model_id,
+            "name": model.get("name") or model_id,
+            "in_catalogue": True,
+            "badge": "",
+            "context_length": context_length,
+            "context_sort": "" if context_length is None else context_length,
+            "context_display": (
+                f"{(context_length / 1000):.0f}k"
+                if context_length is not None
+                else "n/a"
+            ),
+            "price_in_sort": _sort_text(prompt_ppm),
+            "price_out_sort": _sort_text(completion_ppm),
+            "price_in_display": _format_per_million(prompt_ppm),
+            "price_out_display": _format_per_million(completion_ppm),
+        }
 
     extras = list(current_values)
     extras.extend(getattr(settings, "AI_DEFAULT_ALLOWED_MODELS", []) or [])
     extras.extend(getattr(settings, "AI_ALLOWED_MODELS", []) or [])
+    default_model = getattr(settings, "AI_DEFAULT_MODEL", "")
+    if default_model:
+        extras.append(default_model)
     for model_id in extras:
         model_id = str(model_id).strip()
-        if model_id and model_id not in known:
-            known[model_id] = f"{model_id} (custom/alias)"
+        if model_id and model_id not in records:
+            records[model_id] = {
+                "id": model_id,
+                "name": model_id,
+                "in_catalogue": False,
+                "badge": "custom/alias",
+                "context_length": None,
+                "context_sort": "",
+                "context_display": "n/a",
+                "price_in_sort": "",
+                "price_out_sort": "",
+                "price_in_display": "n/a",
+                "price_out_display": "n/a",
+            }
 
-    choices = []
-    for model_id in sorted(known):
-        label = known[model_id]
-        display = model_id if label == model_id else f"{model_id} — {label}"
-        choices.append((model_id, display))
-    return choices
+    return [records[model_id] for model_id in sorted(records)]
+
+
+def _build_ai_model_choices(records):
+    return [(record["id"], record["id"]) for record in records]
+
+
+class AIModelSelectorWidget(forms.Widget):
+    template_name = "admin/widgets/ai_model_selector.html"
+
+    def __init__(self, attrs=None):
+        super().__init__(attrs)
+        self.records = []
+
+    def get_context(self, name, value, attrs):
+        context = super().get_context(name, value, attrs)
+        if value is None:
+            selected = set()
+        elif isinstance(value, str):
+            selected = {value}
+        else:
+            selected = {str(item) for item in value}
+        records = []
+        for record in self.records:
+            item = dict(record)
+            item["checked"] = record["id"] in selected
+            records.append(item)
+        context["widget"]["records"] = records
+        return context
+
+    def value_from_datadict(self, data, files, name):
+        if hasattr(data, "getlist"):
+            values = data.getlist(name)
+        else:
+            values = data.get(name, [])
+            if isinstance(values, str):
+                values = [values]
+            elif values is None:
+                values = []
+        return [str(value) for value in values if str(value).strip()]
+
+    def value_omitted_from_data(self, data, files, name):
+        return name not in data
 
 
 class FeatureFlagForm(forms.ModelForm):
@@ -207,16 +326,12 @@ class FeatureFlagForm(forms.ModelForm):
     # Dynamic field for AI_ALLOWED_MODELS
     selected_ai_models = forms.MultipleChoiceField(
         required=False,
-        widget=forms.SelectMultiple(
-            attrs={
-                "size": 20,
-                "style": "min-width: 720px; font-family: monospace;",
-            }
-        ),
+        widget=AIModelSelectorWidget(),
         help_text=(
-            "Select allowed models from the OpenRouter /models catalogue (plus "
-            "current/default models). The effective list is pre-selected; "
-            "unchecking everything falls back to the default allowlist."
+            "Select allowed models from the OpenRouter /models catalogue with "
+            "context window and price columns. Filter or click a column to sort. "
+            "The effective list is pre-selected; unchecking everything falls "
+            "back to the default allowlist. Enable AI_ALLOW_ALL to bypass this."
         ),
         label="Allowed AI Models",
     )
@@ -286,9 +401,11 @@ class FeatureFlagForm(forms.ModelForm):
                 current_values = [str(v).strip() for v in self.instance.list_value if str(v).strip()]
             if not current_values:
                 current_values = sorted(allowed_models())
+            records = _build_ai_model_records(current_values)
             self.fields["selected_ai_models"].choices = _build_ai_model_choices(
-                current_values
+                records
             )
+            self.fields["selected_ai_models"].widget.records = records
             self.fields["selected_ai_models"].initial = current_values
 
         # Customize checkbox labels to show "UID - Label" format
@@ -574,6 +691,8 @@ class FeatureFlagForm(forms.ModelForm):
                     )
                 elif self.instance.key == _AI_ALLOWED_MODELS_FLAG:
                     self.fields["list_value"].widget = forms.HiddenInput()
+                    self.fields["string_value"].widget = forms.HiddenInput()
+                    self.fields["selected_integer"].widget = forms.HiddenInput()
                     self.fields["selected_decision_types"].widget = forms.HiddenInput()
                     self.fields["selected_exempt_prefixes"].widget = forms.HiddenInput()
                     self.fields["always_exempt_prefixes_display"].widget = (
@@ -662,9 +781,15 @@ class FeatureFlagForm(forms.ModelForm):
                 self.fields["prerequisite_status_display"].widget = forms.HiddenInput()
                 self.fields["selected_recording_mode"].widget = forms.HiddenInput()
 
-        if (self.instance.key if self.instance and self.instance.pk else instance_key) != _AI_ALLOWED_MODELS_FLAG:
+        if (
+            self.instance.key if self.instance and self.instance.pk else instance_key
+        ) != _AI_ALLOWED_MODELS_FLAG:
             self.fields["selected_ai_models"].widget = forms.HiddenInput()
             self.fields["additional_ai_models"].widget = forms.HiddenInput()
+        else:
+            self.fields["string_value"].widget = forms.HiddenInput()
+            if not (self.instance and self.instance.pk):
+                self.fields["list_value"].widget = forms.HiddenInput()
 
     def clean(self):
         cleaned_data = super().clean()

@@ -103,7 +103,8 @@ class TestRequestOneLinerEndpoint:
 
     def test_dispatches_on_miss(self, authenticated_client, user, decision):
         user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
         with patch(
             "core.tasks.tasks_decision_ai.generate_decision_one_liner.delay"
         ) as mock_delay:
@@ -120,7 +121,8 @@ class TestRequestOneLinerEndpoint:
         from conftest import DocumentExtractionFactory
 
         user.ai_system_key_accepted = True
-        user.save(update_fields=["ai_system_key_accepted"])
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
         extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
         _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
 
