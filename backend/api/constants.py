@@ -34,6 +34,12 @@ DEFAULT_SEARCH_HISTORY_TRACK_THROTTLE_RATES = {
 # Notification summary override throttle: requests/window per user.
 DEFAULT_AI_OVERRIDE_THROTTLE_RATE = "5/h"
 
+# Manual notification check throttle: requests/window per user.
+DEFAULT_NOTIFICATION_CHECK_THROTTLE_RATE = "10/h"
+
+# Worker greeting test endpoint throttle: requests/window per user.
+DEFAULT_SAY_HI_THROTTLE_RATE = "20/h"
+
 # Public SSE search stream throttle: requests/window per identity and per IP.
 DEFAULT_SEARCH_STREAM_THROTTLE_RATES = {
     "identity": "30/m",
