@@ -12,7 +12,7 @@
   width: 100%;
   max-width: 60ch;
   margin: var(--spacing-xs) auto var(--spacing-md);
-  text-align: left;
+  text-align: center;
 }
 
 /* Compact request controls (model picker + AI Summary / Regenerate) */
@@ -102,17 +102,28 @@
   margin: 0;
 }
 
-/* Current one-liner: text strip + icon-only regenerate/create control */
+/* Current one-liner: centered text with the icon-only regenerate/create
+   control pinned to the right edge */
 .ai-one-liner-current {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: var(--spacing-sm);
 }
 
 .ai-one-liner-current .ai-summary-text {
   flex: 1 1 auto;
   min-width: 0;
+  text-align: center;
+  padding-inline: calc(26px + var(--spacing-sm));
+}
+
+.ai-one-liner-current .ai-summary-icon-btn {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 .ai-one-liner-empty {
