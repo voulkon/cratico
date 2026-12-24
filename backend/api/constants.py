@@ -30,3 +30,6 @@ DEFAULT_SEARCH_HISTORY_TRACK_THROTTLE_RATES = {
     "identity": "60/m",
     "ip": "300/m",
 }
+
+# Notification summary override throttle: requests/window per user.
+DEFAULT_AI_OVERRIDE_THROTTLE_RATE = "5/h"

@@ -912,6 +912,23 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        if override:
+            from api.utils.ai_rate_limit import check_ai_override_rate_limit
+            from notifications.services.ai_budget import user_has_ai_budget
+
+            throttled = check_ai_override_rate_limit(request, user=request.user)
+            if throttled is not None:
+                return throttled
+
+            if not request.user.is_staff and not user_has_ai_budget(batch.user_id):
+                return Response(
+                    {
+                        "error": "ai_budget_exhausted",
+                        "detail": "AI budget exhausted; cannot override summary limits.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         task = summarize_notification_batch.delay(
             batch_id=batch.id,
             manual_override=override,

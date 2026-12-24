@@ -23,6 +23,12 @@ from rest_framework.response import Response
 from core.ai_services.providers.openrouter import OpenRouterProvider
 from core.models.user_ai_model_preference import UserAIModelPreference
 from core.models.user_ai_settings import UserAISettings
+from core.services.ai_guard import (
+    AICallGuardError,
+    clamp_max_tokens,
+    system_key_allowance_status,
+    validate_ai_model,
+)
 from core.services.openrouter_sync_service import OpenRouterModelSyncService
 
 _MODELS_CACHE_KEY = "openrouter_models_v1"
@@ -107,6 +113,7 @@ def ai_settings(request):
             r.has_own_key for r in UserAISettings.objects.filter(user=request.user)
         )
         payload["key_mode"] = "BYOK" if has_active_byok else "SYSTEM"
+        payload.update(system_key_allowance_status(request.user))
         return Response(payload)
 
     # PUT — update (or lazily create) the default row
@@ -284,6 +291,14 @@ def model_preference(request):
     model = request.data.get("preferred_model")
     if model == "":
         model = None
+    if model is not None:
+        try:
+            model = validate_ai_model(model)
+        except AICallGuardError as exc:
+            return Response(
+                {"error": exc.code, "detail": str(exc)},
+                status=400,
+            )
     pref.preferred_model = model
 
     update_fields = ["preferred_model", "updated_at"]
@@ -293,7 +308,7 @@ def model_preference(request):
             pref.max_tokens = None
         else:
             try:
-                pref.max_tokens = int(raw)
+                pref.max_tokens = clamp_max_tokens(int(raw))
             except (TypeError, ValueError):
                 return Response(
                     {"error": "max_tokens must be an integer"},

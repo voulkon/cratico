@@ -20,6 +20,32 @@ from core.models.decision_ai_analysis import AnalysisStatus, DecisionAIAnalysis
 from core.models.decision_one_liner import DecisionOneLiner
 from core.models.decisions import Decision
 from core.models.document_analysis import DocumentExtraction, ProcessingStatus
+from core.models.user_ai_model_preference import UserAIModelPreference
+from core.services.ai_guard import AICallGuardError, guard_ai_call
+
+
+def _preflight_ai_request(request, model):
+    """Reject blocked/unconsented/over-budget requests before queueing work."""
+    from django.conf import settings
+
+    resolved_model = (
+        model
+        or UserAIModelPreference.get_preferred_model(request.user)
+        or getattr(settings, "AI_DEFAULT_MODEL", "")
+    )
+    try:
+        guard_ai_call(request.user, model=resolved_model or None)
+    except AICallGuardError as exc:
+        http_status = (
+            status.HTTP_400_BAD_REQUEST
+            if exc.code == "model_not_allowed"
+            else status.HTTP_403_FORBIDDEN
+        )
+        return Response(
+            {"error": exc.code, "detail": str(exc)},
+            status=http_status,
+        )
+    return None
 
 
 @api_view(["POST"])
@@ -127,6 +153,10 @@ def request_summary(request, decision_ref: str):
             "status": "already_running",
         }, status=status.HTTP_202_ACCEPTED)
 
+    blocked = _preflight_ai_request(request, model)
+    if blocked is not None:
+        return blocked
+
     # Enqueue via the queue service.
     # Always use force=True to bypass the Redis queue's per-decision completed
     # check — the DB-level check above already confirmed we need a new analysis
@@ -181,6 +211,10 @@ def request_one_liner(request, decision_ref: str):
                 "cost_usd": str(default.cost_usd or 0),
                 "completed_at": default.completed_at,
             })
+
+    blocked = _preflight_ai_request(request, None)
+    if blocked is not None:
+        return blocked
 
     from core.tasks.tasks_decision_ai import generate_decision_one_liner
 

@@ -64,6 +64,8 @@ def user_has_ai_budget(user_id):
     ).first()
     if ai_settings is None or ai_settings.monthly_budget_usd is None:
         return True
+    if ai_settings.monthly_budget_usd <= 0:
+        return False
 
     month_start = timezone.localtime().replace(
         day=1, hour=0, minute=0, second=0, microsecond=0
