@@ -117,6 +117,11 @@ urlpatterns = [
         name="afm_entity_date_range",
     ),
     path(
+        "entity/afm/<str:afm>/gemi-status/",
+        entities_views.afm_entity_gemi_status,
+        name="afm_entity_gemi_status",
+    ),
+    path(
         "entity/afm/<str:afm>/request-fetch/",
         entities_views.request_afm_fetch,
         name="afm_entity_request_fetch",

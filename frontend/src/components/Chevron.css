@@ -6,13 +6,13 @@
  * No positioning (position / top / right / margin) lives here.
  */
 
-.crati-chevron {
+.cratico-chevron {
   display: block;
   flex-shrink: 0;
   color: var(--muted-text);
   transition: transform 0.3s ease;
 }
 
-.crati-chevron--open {
+.cratico-chevron--open {
   transform: rotate(180deg);
 }

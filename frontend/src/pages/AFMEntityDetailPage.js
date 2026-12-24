@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
+import { createAdaptivePoller } from '../utils/adaptivePolling';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import useUrlFilters from '../hooks/useUrlFilters';
@@ -29,6 +30,8 @@ const AFMEntityDetailPage = () => {
   const [error, setError] = useState(null);
   const [companyInfo, setCompanyInfo] = useState(null);
   const [gemiFetchStatus, setGemiFetchStatus] = useState(null); // null | 'loading' | 'queued' | 'already_queued' | 'already_fetched' | 'rate_limited' | 'error'
+  const gemiBaselineRef = useRef(null);
+  const gemiWaitTimeoutRef = useRef(null);
 
   // Enhanced date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
@@ -210,9 +213,102 @@ const AFMEntityDetailPage = () => {
     return () => { cancelled = true; };
   }, [afm]);
 
+  useEffect(() => () => {
+    if (gemiWaitTimeoutRef.current) clearTimeout(gemiWaitTimeoutRef.current);
+  }, []);
+
+  const refreshGemiData = useCallback(async () => {
+    const [entityRes, companyRes] = await Promise.all([
+      apiClient.get(`/entity/afm/${afm}/`).catch(() => null),
+      apiClient.get(`/companies/afm/${afm}/`).catch(() => null),
+    ]);
+    const nextEntity = entityRes?.data?.entity || null;
+    if (nextEntity) setEntity(nextEntity);
+    const nextCompany = companyRes?.data || null;
+    if (nextCompany) setCompanyInfo(nextCompany);
+    return { entity: nextEntity, company: nextCompany };
+  }, [afm]);
+
+  const gemiQueued =
+    entity?.queue_status === 'pending' || entity?.queue_status === 'processing';
+  const gemiAwaitingLocal =
+    gemiFetchStatus === 'queued' || gemiFetchStatus === 'already_queued';
+  const shouldPollGemi = gemiQueued || gemiAwaitingLocal;
+
+  // Poll the lightweight GEMI status endpoint while queued/processing, then
+  // fetch the full entity + company payload once the fetch reaches a terminal
+  // state. Pauses in hidden tabs and backs off (2s → 5s → 10s).
+  useEffect(() => {
+    if (!shouldPollGemi) return undefined;
+
+    return createAdaptivePoller({
+      intervals: [2000, 5000, 10000],
+      maxDurationMs: 600000,
+      poll: async () => {
+        let statusData;
+        try {
+          const response = await apiClient.get(`/entity/afm/${afm}/gemi-status/`);
+          statusData = response.data;
+        } catch {
+          return true;
+        }
+
+        const nextQueueStatus = statusData?.queue_status || null;
+        setEntity((prev) => (prev ? {
+          ...prev,
+          gemi_lookup_attempted: statusData?.gemi_lookup_attempted,
+          gemi_lookup_success: statusData?.gemi_lookup_success,
+          gemi_companies_count: statusData?.gemi_companies_count,
+          queue_status: nextQueueStatus,
+        } : prev));
+
+        const stillQueued =
+          nextQueueStatus === 'pending' || nextQueueStatus === 'processing';
+        if (stillQueued) return true;
+
+        const baseline = gemiBaselineRef.current;
+        if (baseline) {
+          const entityChanged =
+            statusData?.gemi_lookup_attempted !== baseline.gemi_lookup_attempted ||
+            statusData?.gemi_lookup_success !== baseline.gemi_lookup_success ||
+            statusData?.gemi_companies_count !== baseline.gemi_companies_count;
+          if (!entityChanged) {
+            // Queue gap: the request was accepted but the worker has not
+            // touched the entity yet — keep polling.
+            return true;
+          }
+        }
+
+        if (gemiWaitTimeoutRef.current) {
+          clearTimeout(gemiWaitTimeoutRef.current);
+          gemiWaitTimeoutRef.current = null;
+        }
+        gemiBaselineRef.current = null;
+        setGemiFetchStatus((prev) =>
+          prev === 'queued' || prev === 'already_queued' ? null : prev
+        );
+        await refreshGemiData();
+        return false;
+      },
+    });
+  }, [shouldPollGemi, afm, refreshGemiData]);
+
   const { fetchContent: handleViewDocumentContent } = useDocumentContent();
 
   const handleRequestGemiFetch = async () => {
+    gemiBaselineRef.current = entity ? {
+      gemi_lookup_attempted: entity.gemi_lookup_attempted,
+      gemi_lookup_success: entity.gemi_lookup_success,
+      gemi_companies_count: entity.gemi_companies_count,
+    } : null;
+    if (gemiWaitTimeoutRef.current) clearTimeout(gemiWaitTimeoutRef.current);
+    gemiWaitTimeoutRef.current = setTimeout(() => {
+      gemiBaselineRef.current = null;
+      gemiWaitTimeoutRef.current = null;
+      setGemiFetchStatus((prev) =>
+        prev === 'queued' || prev === 'already_queued' ? null : prev
+      );
+    }, 60000);
     setGemiFetchStatus('loading');
     try {
       const response = await apiClient.post(`/entity/afm/${afm}/request-fetch/`);
@@ -222,11 +318,27 @@ const AFMEntityDetailPage = () => {
       } else if (status === 'already_queued') {
         setGemiFetchStatus('already_queued');
       } else if (status === 'already_fetched') {
+        if (gemiWaitTimeoutRef.current) {
+          clearTimeout(gemiWaitTimeoutRef.current);
+          gemiWaitTimeoutRef.current = null;
+        }
+        gemiBaselineRef.current = null;
         setGemiFetchStatus('already_fetched');
+        refreshGemiData();
       } else {
+        if (gemiWaitTimeoutRef.current) {
+          clearTimeout(gemiWaitTimeoutRef.current);
+          gemiWaitTimeoutRef.current = null;
+        }
+        gemiBaselineRef.current = null;
         setGemiFetchStatus('error');
       }
     } catch (err) {
+      if (gemiWaitTimeoutRef.current) {
+        clearTimeout(gemiWaitTimeoutRef.current);
+        gemiWaitTimeoutRef.current = null;
+      }
+      gemiBaselineRef.current = null;
       if (err.response?.status === 429) {
         setGemiFetchStatus('rate_limited');
       } else if (err.response?.status === 503) {

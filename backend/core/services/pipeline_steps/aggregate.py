@@ -14,6 +14,7 @@ from decimal import Decimal
 
 from core.ai_services.factory import get_provider
 from core.models.pipeline import PipelineStepRun
+from core.services.ai_guard import guard_ai_call
 from core.services.cost_ledger_service import CostLedgerService
 from core.services.pipeline_engine import PipelineContext
 from loguru import logger
@@ -91,15 +92,20 @@ class AggregateStep:
         model_name = ai_call._resolve_model(context, model_name)
         context.metadata["model_used"] = model_name
 
-        # Resolve API key
-        api_key = ai_call._resolve_api_key(context.user)
-        provider = get_provider(provider_name, model_name, api_key=api_key)
+        access = guard_ai_call(
+            context.user,
+            provider=provider_name,
+            model=model_name,
+            max_tokens=max_tokens,
+            trigger=getattr(run, "trigger", None),
+        )
+        provider = get_provider(provider_name, model_name, api_key=access.api_key)
 
         result = provider.invoke(
             text=rendered,
             prompt=config.get("system_prompt", "You are a legal analyst."),
             temperature=temperature,
-            max_tokens=max_tokens,
+            max_tokens=access.max_tokens,
         )
 
         # Log the interaction

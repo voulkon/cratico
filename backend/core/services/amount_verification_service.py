@@ -943,6 +943,7 @@ class AmountVerificationService:
         usually near the beginning of Greek government decisions.
         """
         from core.ai_services.factory import get_provider
+        from core.services.ai_guard import AICallGuardError, guard_ai_call
 
         # Truncate to control token usage (amount is usually in first ~15k chars)
         max_chars = 15000
@@ -953,12 +954,33 @@ class AmountVerificationService:
         # Render prompt
         prompt_text = AMOUNT_VERIFICATION_PROMPT_TEMPLATE.replace("{{ text }}", text)
 
-        llm = get_provider(provider, model)
+        try:
+            access = guard_ai_call(
+                None,
+                provider=provider,
+                model=model,
+                max_tokens=50,
+                system=True,
+                trigger="amount_verification",
+            )
+        except AICallGuardError as exc:
+            return {
+                "raw_response": "",
+                "amount": None,
+                "candidates": [],
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cost_usd": Decimal("0"),
+                "success": False,
+                "error": str(exc),
+            }
+
+        llm = get_provider(provider, model, api_key=access.api_key)
         result = llm.invoke(
             text=prompt_text,
             prompt=AMOUNT_VERIFICATION_SYSTEM_PROMPT,
             temperature=0.0,  # deterministic — we want factual extraction
-            max_tokens=50,  # only need a number
+            max_tokens=access.max_tokens,
         )
 
         raw_response = (result.get("text") or "").strip()

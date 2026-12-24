@@ -140,6 +140,49 @@ class DecisionOneLiner(models.Model):
         )
 
     @classmethod
+    def ensure_pending(cls, decision, user, pipeline_def):
+        """Return an existing PENDING row of the one-liner lineage, or create
+        the next attempt as PENDING.
+
+        Returns ``None`` when the pipeline's AI_CALL step does not use the
+        one-liner cache (nothing would ever claim the row).  The row is claimed
+        PENDING → RUNNING by ``AICallStep`` when the worker reaches the step.
+        """
+        from core.ai_services.summary_prompts import CACHE_ONE_LINERS_FLAG
+        from core.services.pipeline_steps.ai_call import AICallStep
+
+        step = (
+            pipeline_def.steps.filter(step_type="AI_CALL", is_active=True)
+            .order_by("order")
+            .first()
+        )
+        config_data = getattr(step, "config", None) if step is not None else None
+        if not isinstance(config_data, dict) or not config_data.get(CACHE_ONE_LINERS_FLAG):
+            return None
+
+        extraction = getattr(decision, "text_extraction", None)
+        extraction_id = extraction.id if extraction else None
+        config = AICallStep.resolve_one_liner_config(user, config_data)
+        existing_pending = (
+            cls.objects.filter(
+                decision=decision,
+                extraction_id=extraction_id,
+                config=config,
+                status=OneLinerStatus.PENDING,
+            )
+            .order_by("attempt")
+            .first()
+        )
+        if existing_pending is not None:
+            return existing_pending
+        return cls.new_attempt(
+            decision=decision,
+            config=config,
+            extraction_id=extraction_id,
+            status=OneLinerStatus.PENDING,
+        )
+
+    @classmethod
     def claim_pending(cls, decision, config, extraction_id=None):
         """Atomically claim (PENDING → RUNNING) the oldest leftover PENDING
         row of this lineage.  Returns the claimed row or ``None``.

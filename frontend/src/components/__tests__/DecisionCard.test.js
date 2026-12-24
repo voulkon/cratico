@@ -13,8 +13,9 @@ const apiClient = require('../../api/client').default;
 jest.mock('../../api/aiApi', () => ({
   __esModule: true,
   getAIModels: jest.fn(),
+  getModelPreference: jest.fn(),
 }));
-const { getAIModels } = require('../../api/aiApi');
+const { getAIModels, getModelPreference } = require('../../api/aiApi');
 
 // react-markdown / remark-gfm are pure ESM and jest 27 can't resolve them.
 jest.mock('react-markdown', () => ({ children }) => <div>{children}</div>);
@@ -69,9 +70,13 @@ const calledWith = (url) =>
   apiClient.get.mock.calls.some(([requested]) => requested === url);
 
 beforeEach(() => {
+  localStorage.setItem('preferred-language', 'en');
   // Never resolves: the model list is unrelated to these tests, and a
   // resolved promise would schedule a state update outside act().
   getAIModels.mockReturnValue(new Promise(() => {}));
+  getModelPreference.mockResolvedValue({ skip_ai_confirmation: false });
+  apiClient.post.mockReset();
+  apiClient.post.mockResolvedValue({ data: {} });
   apiClient.get.mockReset();
   apiClient.get.mockImplementation((url) => {
     if (url === '/decisions/123/content/') {
@@ -156,6 +161,34 @@ describe('DecisionCard lazy detail loading', () => {
     openSection(container, 'details.dc-content-collapsible');
 
     expect(calledWith('/decisions/123/content/')).toBe(false);
+  });
+
+  test('asks for confirmation before requesting an AI summary', async () => {
+    window.confirm = jest.fn(() => false);
+    renderCard();
+
+    fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
+
+    await waitFor(() => expect(window.confirm).toHaveBeenCalledWith(
+      'Generate an AI summary for this decision? This uses AI credits.'
+    ));
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  test('skips confirmation when the preference is enabled', async () => {
+    window.confirm = jest.fn(() => false);
+    getModelPreference.mockResolvedValue({ skip_ai_confirmation: true });
+    renderCard();
+
+    fireEvent.click(screen.getByRole('button', { name: /generate summary/i }));
+
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/ai/decisions/123/summarize/',
+        {}
+      )
+    );
+    expect(window.confirm).not.toHaveBeenCalled();
   });
 });
 

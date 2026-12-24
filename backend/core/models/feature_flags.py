@@ -25,6 +25,7 @@ class FeatureFlag(models.Model):
 
     FLAG_CATEGORIES = [
         ("authentication", "Authentication & Access"),
+        ("ai", "AI Spend Controls"),
         ("data_indexing", "Data Indexing"),
         ("data_extraction", "Data Extraction"),
         ("data_enrichment", "Data Enrichment"),

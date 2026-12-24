@@ -10,6 +10,7 @@ Tests for AI Settings endpoints:
 from unittest.mock import patch
 
 import pytest
+from django.test import override_settings
 from django.urls import reverse
 
 from core.models.user_ai_settings import UserAISettings
@@ -263,10 +264,23 @@ class TestKeyValidation:
 
 @pytest.mark.django_db
 class TestListModels:
-    _SAMPLE_MODELS = [{"id": "openai/gpt-4o", "name": "GPT-4o"}]
+    _SAMPLE_MODELS = [
+        {"id": "qwen/qwen3.7-flash", "name": "Qwen Flash"},
+        {"id": "openai/gpt-4o", "name": "GPT-4o"},
+    ]
+    _ALLOWED_SAMPLE = [_SAMPLE_MODELS[0]]
+
+    @pytest.fixture(autouse=True)
+    def _clear_caches(self):
+        from django.core.cache import cache
+
+        cache.delete("openrouter_models_v1")
+        cache.delete("feature_flag:AI_ALLOWED_MODELS")
+        cache.delete("feature_flag:AI_ALLOW_ALL")
+        yield
 
     def test_returns_cached_models(self, authenticated_client):
-        """Cache hit returns cached=True."""
+        """Cache hit returns cached=True and filters by the allowlist."""
         from django.core.cache import cache
 
         cache.set("openrouter_models_v1", self._SAMPLE_MODELS, 60)
@@ -275,13 +289,11 @@ class TestListModels:
         assert resp.status_code == 200
         data = resp.json()
         assert data["cached"] is True
-        assert data["models"] == self._SAMPLE_MODELS
+        assert data["models"] == self._ALLOWED_SAMPLE
 
     def test_fetches_and_caches_on_miss(self, authenticated_client):
-        """Cache miss fetches from OpenRouter."""
+        """Cache miss fetches from OpenRouter; raw catalogue is cached."""
         from django.core.cache import cache
-
-        cache.delete("openrouter_models_v1")
 
         with patch(
             "api.views.ai.ai_settings.OpenRouterProvider.list_models",
@@ -291,14 +303,45 @@ class TestListModels:
             assert resp.status_code == 200
             data = resp.json()
             assert data["cached"] is False
-            assert data["models"] == self._SAMPLE_MODELS
+            assert data["models"] == self._ALLOWED_SAMPLE
+        assert cache.get("openrouter_models_v1") == self._SAMPLE_MODELS
+
+    def test_allow_all_bypasses_filter(self, authenticated_client):
+        """AI_ALLOW_ALL returns the whole catalogue."""
+        from django.core.cache import cache
+
+        cache.set("openrouter_models_v1", self._SAMPLE_MODELS, 60)
+
+        with override_settings(AI_ALLOW_ALL=True):
+            resp = authenticated_client.get(_url("models_list"))
+            assert resp.status_code == 200
+            assert resp.json()["models"] == self._SAMPLE_MODELS
+
+    def test_feature_flag_allowlist_filters_catalogue(self, authenticated_client):
+        """DB feature flag overrides the code-default allowlist."""
+        from django.core.cache import cache
+
+        from core.models import FeatureFlag
+
+        FeatureFlag.objects.create(
+            key="AI_ALLOWED_MODELS",
+            name="AI Model Allowlist",
+            description="test",
+            category="ai",
+            value_type="list",
+            list_value=["openai/gpt-4o"],
+            enabled=True,
+            is_active=True,
+        )
+        cache.delete("feature_flag:AI_ALLOWED_MODELS")
+        cache.set("openrouter_models_v1", self._SAMPLE_MODELS, 60)
+
+        resp = authenticated_client.get(_url("models_list"))
+        assert resp.status_code == 200
+        assert [m["id"] for m in resp.json()["models"]] == ["openai/gpt-4o"]
 
     def test_handles_provider_error(self, authenticated_client):
         """Provider failure returns 502."""
-        from django.core.cache import cache
-
-        cache.delete("openrouter_models_v1")
-
         with patch(
             "api.views.ai.ai_settings.OpenRouterProvider.list_models",
             side_effect=Exception("Service unavailable"),
@@ -309,10 +352,6 @@ class TestListModels:
 
     def test_public_access(self, api_client):
         """Models list is public — no authentication required."""
-        from django.core.cache import cache
-
-        cache.delete("openrouter_models_v1")
-
         with patch(
             "api.views.ai.ai_settings.OpenRouterProvider.list_models",
             return_value=self._SAMPLE_MODELS,
@@ -321,7 +360,7 @@ class TestListModels:
             assert resp.status_code == 200
             data = resp.json()
             assert data["cached"] is False
-            assert data["models"] == self._SAMPLE_MODELS
+            assert data["models"] == self._ALLOWED_SAMPLE
 
 
 # ============================================================================

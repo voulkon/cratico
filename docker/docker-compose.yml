@@ -219,7 +219,7 @@ services:
   beat:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.celery-light
+      dockerfile: docker/Dockerfile.backend
     # Retries via beat_entrypoint.sh: DatabaseScheduler needs
     # django_celery_beat_* tables, created by backend migrations.
     command: ["/code/beat_entrypoint.sh"]
@@ -244,7 +244,7 @@ services:
   flower:
     build:
       context: ..
-      dockerfile: docker/Dockerfile.celery-light
+      dockerfile: docker/Dockerfile.backend
     command: celery -A diavgeia_project flower --port=5555  --basic-auth=${FLOWER_BASIC_AUTH}
     networks:
       - diavgeia-net

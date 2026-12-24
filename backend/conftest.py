@@ -65,6 +65,12 @@ def clear_rate_limit_cache(db):
         for key in redis.scan_iter("warmup:*"):
             redis.delete(key)
 
+        # Clear cached AI feature-flag values so override_settings()/DB rows
+        # from previous tests or the running dev server don't leak in.
+        cache.delete_pattern("feature_flag:AI_*")
+        for key in redis.scan_iter("feature_flag:AI_*"):
+            redis.delete(key)
+
         # Clear all security-related keys (velocity, strikes, errors,
         # scan detection, banned set, flagged set) so tests that use
         # the real SecurityService don't leak state into other tests.

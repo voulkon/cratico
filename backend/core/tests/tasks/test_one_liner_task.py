@@ -12,7 +12,7 @@ pytestmark = pytest.mark.django_db
 
 
 class TestGenerateDecisionOneLiner:
-    def _run_task(self, decision, user, force=False):
+    def _run_task(self, decision, user, force=False, pending_one_liner_id=None):
         """Run the task with extraction + engine mocked.
 
         Returns (result, captured) where ``captured`` holds the engine-run
@@ -49,7 +49,10 @@ class TestGenerateDecisionOneLiner:
             mock_engine.run.side_effect = _fake_run
 
             result = tasks_decision_ai.generate_decision_one_liner(
-                decision_id=decision.id, user_id=user.id, force=force
+                decision_id=decision.id,
+                user_id=user.id,
+                force=force,
+                pending_one_liner_id=pending_one_liner_id,
             )
 
         mock_extract.assert_called_once_with(
@@ -74,6 +77,7 @@ class TestGenerateDecisionOneLiner:
         assert captured["trigger"] == "decision_one_liner"
         assert captured["trigger_ref"] == f"decision:{decision.id}"
         assert captured["metadata"]["one_liner_force"] is False
+        assert captured["metadata"]["skip_aggregate"] is True
 
     def test_force_metadata_seeded(self, user, decision):
         """``force=True`` bypasses cache hits inside AICallStep."""
@@ -98,6 +102,70 @@ class TestGenerateDecisionOneLiner:
         assert result["status"] == "extraction_failed"
         assert "download failed" in result["error"]
         mock_engine_cls.assert_not_called()
+
+    def test_extraction_failure_marks_pending_row_failed(self, user, decision):
+        from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+        from core.models.one_liner_config import OneLinerConfig
+        from core.tasks import tasks_decision_ai
+
+        config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=3000,
+        )
+        pending = DecisionOneLiner.objects.create(
+            decision=decision,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.PENDING,
+        )
+
+        with patch.object(
+            tasks_decision_ai,
+            "extract_decision_text",
+            return_value={"status": "failed", "error": "download failed"},
+        ):
+            result = tasks_decision_ai.generate_decision_one_liner(
+                decision_id=decision.id,
+                user_id=user.id,
+                pending_one_liner_id=pending.id,
+            )
+
+        assert result["status"] == "extraction_failed"
+        pending.refresh_from_db()
+        assert pending.status == OneLinerStatus.FAILED
+        assert "download failed" in pending.error_message
+
+    def test_unclaimed_pending_row_removed_on_completed_run(self, user, decision):
+        from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+        from core.models.one_liner_config import OneLinerConfig
+
+        config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=3000,
+        )
+        pending = DecisionOneLiner.objects.create(
+            decision=decision,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.PENDING,
+        )
+
+        result, _ = self._run_task(
+            decision, user, pending_one_liner_id=pending.id
+        )
+
+        assert result["status"] == "completed"
+        assert not DecisionOneLiner.objects.filter(pk=pending.pk).exists()
 
     def test_pipeline_failure_reports_failed(self, user, decision):
         from core.models.pipeline import RunStatus
@@ -129,3 +197,54 @@ class TestGenerateDecisionOneLiner:
         assert result["status"] == "failed"
         assert "quota" in result["error"]
         assert result["one_liner"] is None
+
+    def test_pipeline_failure_marks_unclaimed_pending_failed(self, user, decision):
+        from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+        from core.models.one_liner_config import OneLinerConfig
+        from core.models.pipeline import RunStatus
+        from core.tests.services.conftest import PipelineRunFactory
+        from core.tasks import tasks_decision_ai
+
+        config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=3000,
+        )
+        pending = DecisionOneLiner.objects.create(
+            decision=decision,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.PENDING,
+        )
+        failed_run = PipelineRunFactory(
+            status=RunStatus.FAILED,
+            error_message="AI call failed for item X: quota",
+        )
+
+        with patch.object(
+            tasks_decision_ai,
+            "extract_decision_text",
+            return_value={"status": "already_extracted"},
+        ), patch(
+            "core.services.pipeline_engine.PipelineEngine"
+        ) as mock_engine_cls, patch(
+            "notifications.tasks.ai_summary_tasks._get_or_create_default_pipeline"
+        ):
+            mock_engine = Mock()
+            mock_engine_cls.return_value = mock_engine
+            mock_engine.run.return_value = failed_run
+
+            result = tasks_decision_ai.generate_decision_one_liner(
+                decision_id=decision.id,
+                user_id=user.id,
+                pending_one_liner_id=pending.id,
+            )
+
+        assert result["status"] == "failed"
+        pending.refresh_from_db()
+        assert pending.status == OneLinerStatus.FAILED
+        assert "quota" in pending.error_message

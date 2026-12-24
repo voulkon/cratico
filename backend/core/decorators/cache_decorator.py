@@ -25,17 +25,139 @@ Key features:
 - Respects cache-control headers
 """
 
-from datetime import datetime
+import hashlib
+import math
+import re
+from datetime import datetime, timezone as dt_timezone
 from functools import wraps
 from typing import Any, Callable, List, Optional, Union
 
 from django.utils import timezone
-from django.utils.dateparse import parse_date
+from django.utils.dateparse import parse_date, parse_datetime
 from loguru import logger
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
 from core.services.response_cache_service import response_cache
+
+
+# ── Cache-key canonicalization ────────────────────────────────────────────
+# Cache keys must not grow arbitrarily: only allowlisted params are read, date
+# values are canonicalized, numeric pagination values are clamped, and very
+# long/control-bearing values are hashed to a fixed-length digest.
+MAX_CACHE_VALUE_LENGTH = 120
+
+_CACHE_INT_BOUNDS = {
+    "limit": (0, 200),
+    "page_size": (1, 200),
+    "offset": (0, 100_000),
+    "page": (1, 100_000),
+}
+_CACHE_DATE_PARAMS = frozenset({"start_date", "end_date", "date_from", "date_to"})
+_CACHE_FLOAT_PARAMS = frozenset({"min_amount", "max_amount"})
+_CACHE_SORT_ALIASES = {
+    "entity_amount_desc": "amount_desc",
+    "entity_amount_asc": "amount_asc",
+}
+_CACHE_SORT_VALUES = frozenset(
+    {"recent", "oldest", "amount_desc", "amount_asc", "amount", "frequency"}
+)
+_CACHE_ENUM_PARAMS = {
+    "source": frozenset({"temporal", "entity", "afm", "relationship", "batch", "subscription"}),
+    "view": frozenset({"decisions", "date_range", "statistics", "decision_types"}),
+    "entity_type": frozenset(
+        {"organization", "unit", "signer", "company", "companyperson", "afm", "afmentity"}
+    ),
+    "type": frozenset(
+        {"all", "organization", "unit", "signer", "company", "companyperson", "afmentity"}
+    ),
+}
+_CACHE_BOOL_PARAMS = frozenset({"direct_assignments_only"})
+_DATE_ONLY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def canonicalize_cache_value(name: str, value: Any) -> str:
+    """Return a bounded, deterministic cache-key value for one param."""
+    if value is None:
+        return ""
+    text = str(value)
+
+    if name in _CACHE_DATE_PARAMS:
+        if not text:
+            return ""
+        if _DATE_ONLY_RE.fullmatch(text):
+            parsed_date = parse_date(text)
+            return parsed_date.isoformat() if parsed_date else "invalid-date"
+        try:
+            parsed_dt = parse_datetime(text)
+        except ValueError:
+            parsed_dt = None
+        if parsed_dt is None:
+            return "invalid-date"
+        if timezone.is_aware(parsed_dt):
+            parsed_dt = parsed_dt.astimezone(dt_timezone.utc)
+        return parsed_dt.isoformat()
+
+    if name in _CACHE_INT_BOUNDS:
+        if not text:
+            return ""
+        lower, upper = _CACHE_INT_BOUNDS[name]
+        try:
+            number = int(text)
+        except (TypeError, ValueError):
+            return "invalid-int"
+        number = max(lower, min(number, upper))
+        return str(number)
+
+    if name in _CACHE_FLOAT_PARAMS:
+        if not text:
+            return ""
+        try:
+            number = float(text)
+        except (TypeError, ValueError):
+            return "invalid-number"
+        if not math.isfinite(number):
+            return "invalid-number"
+        return str(number)
+
+    if name == "sort":
+        if not text:
+            return ""
+        normalized = text.strip().lower()
+        return normalized if normalized in {"asc", "desc"} else "invalid"
+
+    if name == "sort_by":
+        normalized = text.strip().lower()
+        if not normalized:
+            return ""
+        normalized = _CACHE_SORT_ALIASES.get(normalized, normalized)
+        # Unknown sorts fall back to the default ordering in the views.
+        return normalized if normalized in _CACHE_SORT_VALUES else "recent"
+
+    if name == "letter":
+        if not text:
+            return ""
+        normalized = text.strip()
+        if len(normalized) == 1 and normalized.isalpha():
+            return normalized.upper()
+        return "invalid"
+
+    if name in _CACHE_ENUM_PARAMS:
+        if not text:
+            return ""
+        normalized = text.strip().lower()
+        return normalized if normalized in _CACHE_ENUM_PARAMS[name] else "invalid"
+
+    if name in _CACHE_BOOL_PARAMS:
+        if not text:
+            return ""
+        return "true" if text.strip().lower() in {"true", "1", "yes", "t"} else "false"
+
+    if len(text) > MAX_CACHE_VALUE_LENGTH or any(ord(ch) < 32 for ch in text):
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        return f"sha256:{digest}"
+    return text
+
 
 # ── Defer-on-miss status constants ──────────────────────────────────────
 WARMUP_STATUS_IN_PROGRESS = "in_progress"
@@ -70,8 +192,9 @@ def cached_view(
 
     Args:
         cache_prefix: Prefix for cache key (e.g., "explore_orgs")
-        cache_params: List of query param names to include in cache key.
-                     If None, includes all query params.
+        cache_params: List of query param names to include in cache key
+                     (allowlist; unknown query params are ignored).  If None,
+                     no query params are included in the key.
         end_date_param: Name of the end_date parameter for smart TTL.
                        If provided, uses historical (24h) or current (5m) TTL.
         ttl: Override TTL in seconds. If provided, ignores end_date_param.
@@ -149,17 +272,22 @@ def cached_view(
                     )
                 return view_func(request, *args, **kwargs)
 
-            # Build cache key from request params
-            if cache_params is None:
-                # Include all query params
-                key_params = {k: v for k, v in request.GET.items()}
+            # Build cache key from the explicit allowlist of params only.
+            # ``cache_params=None`` includes no query params (the old
+            # "include everything" behaviour let arbitrary params flood Redis).
+            if not cache_params:
+                key_params = {}
             else:
-                # Only include specified params
-                key_params = {k: request.GET.get(k, "") for k in cache_params}
+                key_params = {
+                    k: canonicalize_cache_value(k, request.GET.get(k, ""))
+                    for k in cache_params
+                }
 
             if cache_path_params:
                 for name in cache_path_params:
-                    key_params[name] = _resolve_path_param(name, kwargs)
+                    key_params[name] = canonicalize_cache_value(
+                        name, _resolve_path_param(name, kwargs)
+                    )
 
             cache_key = response_cache.build_key(cache_prefix, **key_params)
 

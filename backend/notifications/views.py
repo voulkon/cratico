@@ -34,6 +34,7 @@ from notifications.serializers import (
 from notifications.utils import optimize_batch_decision_queryset
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from api.utils.request_bounds import parse_page_size
 from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -98,6 +99,13 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+
         try:
             subscription = serializer.save()
         except (IntegrityError, ValidationError) as e:
@@ -132,6 +140,15 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
             instance, data=request.data, partial=partial
         )
         serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
         serializer.save()
         return Response(serializer.data)
 
@@ -430,7 +447,7 @@ class NotificationSubscriptionViewSet(viewsets.ModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page
@@ -783,7 +800,7 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
 
         # Paginate
         paginator = PageNumberPagination()
-        paginator.page_size = min(int(request.query_params.get("page_size", 20)), 100)
+        paginator.page_size = parse_page_size(request, 20, max=100)
         page = paginator.paginate_queryset(queryset, request)
 
         # Bulk-compute entity relationships + calculated amounts for the page
@@ -912,6 +929,23 @@ class NotificationBatchViewSet(viewsets.ReadOnlyModelViewSet):
                 status=status.HTTP_409_CONFLICT,
             )
 
+        if override:
+            from api.utils.ai_rate_limit import check_ai_override_rate_limit
+            from notifications.services.ai_budget import user_has_ai_budget
+
+            throttled = check_ai_override_rate_limit(request, user=request.user)
+            if throttled is not None:
+                return throttled
+
+            if not request.user.is_staff and not user_has_ai_budget(batch.user_id):
+                return Response(
+                    {
+                        "error": "ai_budget_exhausted",
+                        "detail": "AI budget exhausted; cannot override summary limits.",
+                    },
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
         task = summarize_notification_batch.delay(
             batch_id=batch.id,
             manual_override=override,
@@ -999,6 +1033,40 @@ class NotificationPreferenceViewSet(viewsets.ModelViewSet):
         return NotificationPreference.objects.filter(
             user=self.request.user
         ).select_related("user")
+
+    def create(self, request, *args, **kwargs):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        if serializer.validated_data.get("ai_summary_enabled"):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_create(serializer)
+        headers = self.get_success_headers(serializer.data)
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED,
+            headers=headers,
+        )
+
+    def update(self, request, *args, **kwargs):
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        if (
+            serializer.validated_data.get("ai_summary_enabled")
+            and not instance.ai_summary_enabled
+        ):
+            from api.utils.ai_preflight import preflight_ai_request
+
+            blocked = preflight_ai_request(request.user)
+            if blocked is not None:
+                return blocked
+        self.perform_update(serializer)
+        return Response(serializer.data)
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)

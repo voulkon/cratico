@@ -3,6 +3,8 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
+import { getDecisionAIStatus, getModelPreference } from '../api/aiApi';
+import { createAdaptivePoller } from '../utils/adaptivePolling';
 import OneLinerAttemptsCard from '../components/OneLinerAttemptsCard';
 import AnnotatedText from '../components/AnnotatedText';
 import TopBarSlot from '../components/TopBarSlot';
@@ -60,7 +62,9 @@ const DecisionDetailPage = () => {
   const [docLoading, setDocLoading] = useState(false);       // fetching content
   const [docRequesting, setDocRequesting] = useState(false); // requesting extraction
   const pollRef = useRef(null);
-  const aiPollRef = useRef(null);
+  const oneLinerWaitTimeoutRef = useRef(null);
+  const oneLinerBaselineIdsRef = useRef(null);
+  const oneLinerLastInFlightRef = useRef(false);
 
   const fetchDocumentContent = useCallback(async () => {
     try {
@@ -145,12 +149,15 @@ const DecisionDetailPage = () => {
     fetchDecisionData();
   }, [fetchDecisionData]);
 
-  const { aiAnalyses, requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
+  const { requestExtraction, requestAmountVerification, requestOneLiner } = useDecisionAI(decision, fetchDecisionData);
 
   // One-liner attempts history (all attempts, newest first)
   const oneLinerAttempts = useMemo(
     () => decision?.one_liners || [],
     [decision]
+  );
+  const oneLinerRunning = oneLinerAttempts.some(
+    (a) => a.status === 'RUNNING' || a.status === 'PENDING'
   );
 
   const {
@@ -163,24 +170,90 @@ const DecisionDetailPage = () => {
   } = useTextProcesses(id, fetchDocumentContent);
 
   const [oneLinerRequesting, setOneLinerRequesting] = useState(false);
+  const [oneLinerAwaiting, setOneLinerAwaiting] = useState(false);
+  const [skipAiConfirmation, setSkipAiConfirmation] = useState(false);
 
-  // AI summary / one-liner polling while anything is RUNNING
+  useEffect(() => () => {
+    if (oneLinerWaitTimeoutRef.current) clearTimeout(oneLinerWaitTimeoutRef.current);
+  }, []);
+
   useEffect(() => {
-    const hasRunning = aiAnalyses.some(a => a.status === 'RUNNING')
-      || oneLinerAttempts.some(a => a.status === 'RUNNING' || a.status === 'PENDING');
-    if (hasRunning) {
-      if (aiPollRef.current) clearInterval(aiPollRef.current);
-      aiPollRef.current = setInterval(fetchDecisionData, 4000);
-    } else {
-      if (aiPollRef.current) {
-        clearInterval(aiPollRef.current);
-        aiPollRef.current = null;
-      }
-    }
+    let cancelled = false;
+    getModelPreference()
+      .then((pref) => {
+        if (!cancelled) setSkipAiConfirmation(!!pref?.skip_ai_confirmation);
+      })
+      .catch(() => {});
     return () => {
-      if (aiPollRef.current) clearInterval(aiPollRef.current);
+      cancelled = true;
     };
-  }, [aiAnalyses, oneLinerAttempts, fetchDecisionData]);
+  }, []);
+
+  const stopOneLinerAwait = useCallback(() => {
+    if (oneLinerWaitTimeoutRef.current) {
+      clearTimeout(oneLinerWaitTimeoutRef.current);
+      oneLinerWaitTimeoutRef.current = null;
+    }
+    oneLinerBaselineIdsRef.current = null;
+    setOneLinerAwaiting(false);
+  }, []);
+
+  // Poll the lightweight status endpoint while a one-liner is in flight,
+  // then fetch the full decision once it reaches a terminal state.
+  const shouldPollOneLiner = oneLinerAwaiting || oneLinerRunning;
+  useEffect(() => {
+    if (!shouldPollOneLiner) return undefined;
+
+    return createAdaptivePoller({
+      intervals: [2000, 5000, 10000],
+      maxDurationMs: 120000,
+      poll: async () => {
+        let statusData;
+        try {
+          statusData = await getDecisionAIStatus(id);
+        } catch {
+          return true;
+        }
+
+        const attempts = statusData?.one_liners || [];
+        const inFlight = !!statusData?.one_liner_in_flight;
+        const baseline = oneLinerBaselineIdsRef.current;
+        const newAttempts = baseline
+          ? attempts.filter((a) => !baseline.has(a.id))
+          : attempts;
+        const hasNewTerminal = newAttempts.some(
+          (a) => a.status === 'COMPLETED' || a.status === 'FAILED'
+        );
+        const runningNow =
+          inFlight ||
+          newAttempts.some(
+            (a) => a.status === 'RUNNING' || a.status === 'PENDING'
+          );
+
+        if (runningNow && !oneLinerLastInFlightRef.current) {
+          oneLinerLastInFlightRef.current = true;
+          fetchDecisionData(true);
+        } else if (!runningNow) {
+          oneLinerLastInFlightRef.current = false;
+        }
+
+        if (baseline) {
+          if (hasNewTerminal && !runningNow) {
+            stopOneLinerAwait();
+            fetchDecisionData(true);
+            return false;
+          }
+          return true;
+        }
+
+        if (!inFlight) {
+          fetchDecisionData(true);
+          return false;
+        }
+        return true;
+      },
+    });
+  }, [shouldPollOneLiner, id, fetchDecisionData, stopOneLinerAwait]);
 
   const handleRequestContent = async () => {
     try {
@@ -198,10 +271,22 @@ const DecisionDetailPage = () => {
   const handleRequestOneLiner = async (force = false) => {
     try {
       setOneLinerRequesting(true);
-      await requestOneLiner(force);
-      // Refresh immediately to pick up the new RUNNING attempt
-      fetchDecisionData();
+      oneLinerBaselineIdsRef.current = new Set(oneLinerAttempts.map((a) => a.id));
+      oneLinerLastInFlightRef.current = false;
+      setOneLinerAwaiting(true);
+      if (oneLinerWaitTimeoutRef.current) {
+        clearTimeout(oneLinerWaitTimeoutRef.current);
+      }
+      oneLinerWaitTimeoutRef.current = setTimeout(stopOneLinerAwait, 120000);
+      const result = await requestOneLiner(force);
+      if (result?.status === 'already_completed') {
+        stopOneLinerAwait();
+      }
+      // Refresh immediately; polling covers the gap before the task creates
+      // its PENDING/RUNNING attempt row.
+      fetchDecisionData(true);
     } catch (err) {
+      stopOneLinerAwait();
       alert(typeof err === 'string' ? err : t('decisionDetail.oneLinerFailed', 'Η δημιουργία σύνοψης απέτυχε'));
     } finally {
       setOneLinerRequesting(false);
@@ -477,6 +562,7 @@ const DecisionDetailPage = () => {
           defaultOneLinerId={decision.default_one_liner?.id}
           onRegenerate={() => handleRequestOneLiner(true)}
           requesting={oneLinerRequesting}
+          skipConfirmation={skipAiConfirmation}
         />
 
         {hasDocumentActions && (
@@ -942,6 +1028,7 @@ const DecisionDetailPage = () => {
         defaultOneLinerId={decision.default_one_liner?.id}
         onRegenerate={() => handleRequestOneLiner(true)}
         requesting={oneLinerRequesting}
+        skipConfirmation={skipAiConfirmation}
       />
 
       {/* Organizational Context — stat cards (Organization / Signers / Units) */}

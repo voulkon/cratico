@@ -1,7 +1,10 @@
-import hashlib
-from datetime import date
-
-from api.utils.common import get_client_ip
+from api.utils.afm_fetch_guard import (
+    DEFAULT_DAILY_LIMIT,
+    DEFAULT_GLOBAL_DAILY_LIMIT,
+    check_afm_fetch_rate_limit,
+    normalize_and_validate_afm,
+    reserve_afm_fetch_quota,
+)
 from core.models.entities import AFMEntity, DecisionEntityRelationship
 from core.services.decision_facets import (
     effective_linked_amount_sum,
@@ -15,8 +18,25 @@ from django_redis import get_redis_connection
 from loguru import logger
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_page, parse_page_size
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny
+
+
+def _get_afm_queue_status(afm):
+    """Return 'processing' | 'pending' | None for an AFM in the fetch queue."""
+    try:
+        redis_client = get_redis_connection("default")
+        from api.redis_keys import AFM_FETCH_QUEUE_ACTIVE, AFM_FETCH_QUEUE_PENDING
+
+        if redis_client.sismember(AFM_FETCH_QUEUE_ACTIVE, afm):
+            return "processing"
+        if redis_client.zscore(AFM_FETCH_QUEUE_PENDING, afm) is not None:
+            return "pending"
+    except Exception:
+        # Redis may be temporarily unavailable; degrade gracefully
+        pass
+    return None
 
 
 @api_view(["GET"])
@@ -60,25 +80,37 @@ def afm_entity_detail(request, afm):
 
         # Check if this AFM is currently in the fetch queue (pending or being processed).
         # This lets the frontend show "in queue" / "processing" across page reloads.
-        queue_status = None
-        try:
-            redis_client = get_redis_connection("default")
-            from api.redis_keys import AFM_FETCH_QUEUE_ACTIVE, AFM_FETCH_QUEUE_PENDING
-
-            if redis_client.sismember(AFM_FETCH_QUEUE_ACTIVE, afm):
-                queue_status = "processing"
-            elif redis_client.zscore(AFM_FETCH_QUEUE_PENDING, afm) is not None:
-                queue_status = "pending"
-        except Exception:
-            # Redis may be temporarily unavailable; degrade gracefully
-            pass
-
-        entity_data["queue_status"] = queue_status
+        entity_data["queue_status"] = _get_afm_queue_status(afm)
 
         return Response({"entity": entity_data})
 
     except AFMEntity.DoesNotExist:
         return Response({"error": "AFM entity not found"}, status=404)
+
+
+@api_view(["GET"])
+@permission_classes([PublicReadOnly])
+def afm_entity_gemi_status(request, afm):
+    """Lightweight GEMI fetch status for frontend polling."""
+    try:
+        entity = AFMEntity.objects.only(
+            "afm",
+            "gemi_lookup_attempted",
+            "gemi_lookup_success",
+            "gemi_companies_count",
+        ).get(afm=afm)
+    except AFMEntity.DoesNotExist:
+        return Response({"error": "AFM entity not found"}, status=404)
+
+    return Response(
+        {
+            "afm": entity.afm,
+            "gemi_lookup_attempted": entity.gemi_lookup_attempted,
+            "gemi_lookup_success": entity.gemi_lookup_success,
+            "gemi_companies_count": entity.gemi_companies_count,
+            "queue_status": _get_afm_queue_status(afm),
+        }
+    )
 
 
 @api_view(["GET"])
@@ -90,8 +122,8 @@ def afm_entity_decisions(request, afm):
         entity = AFMEntity.objects.get(afm=afm)
 
         # Get query parameters
-        page = int(request.GET.get("page", 1))
-        page_size = int(request.GET.get("page_size", 20))
+        page = parse_page(request, 1)
+        page_size = parse_page_size(request, 20, max=100)
         sort_by = request.GET.get("sort", "recent")
         roles_filter = (
             request.GET.get("roles", "").split(",") if request.GET.get("roles") else []
@@ -433,48 +465,64 @@ def request_afm_fetch(request, afm):
     Endpoint to request GEMI data fetching for a specific AFM.
 
     Access control and rate limiting are driven by feature flags:
-      - GEMI_FETCH_REQUEST_PUBLIC_ACCESS  : allow unauthenticated users (default True)
-      - GEMI_FETCH_REQUEST_DAILY_LIMIT    : max requests per IP per UTC day (default 10)
+      - GEMI_FETCH_REQUEST_PUBLIC_ACCESS  : allow unauthenticated users (default False)
+      - GEMI_FETCH_REQUEST_DAILY_LIMIT    : max requests per verified IP/user per UTC day (default 10)
+      - GEMI_FETCH_GLOBAL_DAILY_LIMIT     : max requests across all callers per UTC day (default 200)
     """
     # --- Auth gate (driven by feature flag) ---
     if not feature_flags.is_enabled("GEMI_FETCH_REQUEST_PUBLIC_ACCESS"):
         if not request.user or not request.user.is_authenticated:
             return Response(
-                {"status": "auth_required", "message": "You must be logged in to request a company data fetch."},
+                {
+                    "status": "auth_required",
+                    "message": "You must be logged in to request a company data fetch.",
+                },
                 status=401,
             )
 
-    # --- IP-based rate limiting via Redis ---
-    ip = get_client_ip(request)
-    # Hash the IP so we don't store PII in plain text in Redis
-    ip_hash = hashlib.sha256((ip or "unknown").encode()).hexdigest()[:16]
-    today = date.today().isoformat()
-    rate_key = f"gemi_fetch_req:{ip_hash}:{today}"
-
-    daily_limit = feature_flags.get_value("GEMI_FETCH_REQUEST_DAILY_LIMIT")
-    if not isinstance(daily_limit, int) or daily_limit <= 0:
-        daily_limit = 10  # safe fallback
-
-    redis_client = get_redis_connection("default")
-    current_count = redis_client.incr(rate_key)
-    if current_count == 1:
-        # First hit today — set key to expire at end of the UTC day
-        from datetime import datetime, timedelta, timezone as tz
-
-        now = datetime.now(tz.utc)
-        midnight = datetime(now.year, now.month, now.day, tzinfo=tz.utc)
-        seconds_until_midnight = int((midnight + timedelta(days=1) - now).total_seconds())
-        redis_client.expire(rate_key, seconds_until_midnight)
-
-    if current_count > daily_limit:
-        logger.info(f"Rate limit hit for GEMI fetch request (ip_hash={ip_hash})")
+    # --- Validate AFM shape + checksum before consuming any quota/queueing ---
+    normalized_afm = normalize_and_validate_afm(afm)
+    if normalized_afm is None:
         return Response(
             {
-                "status": "rate_limited",
-                "message": f"You have reached the daily limit of {daily_limit} fetch requests. Please try again tomorrow.",
+                "status": "invalid_afm",
+                "message": "Invalid AFM. Provide a valid 9-digit Greek tax number.",
             },
-            status=429,
+            status=400,
         )
+    afm = normalized_afm
+
+    user = getattr(request, "user", None)
+    user_id = (
+        user.id
+        if user is not None and getattr(user, "is_authenticated", False)
+        else None
+    )
+
+    # --- Short-window throttle (verified IP + authenticated user) ---
+    throttled = check_afm_fetch_rate_limit(request, user_id=user_id)
+    if throttled is not None:
+        return throttled
+
+    # --- Daily quota (verified IP / authenticated user + global cap) ---
+    daily_limit = feature_flags.get_value("GEMI_FETCH_REQUEST_DAILY_LIMIT")
+    if not isinstance(daily_limit, int) or daily_limit <= 0:
+        daily_limit = DEFAULT_DAILY_LIMIT
+    global_limit = feature_flags.get_value("GEMI_FETCH_GLOBAL_DAILY_LIMIT")
+    if not isinstance(global_limit, int) or global_limit <= 0:
+        global_limit = DEFAULT_GLOBAL_DAILY_LIMIT
+
+    limited = reserve_afm_fetch_quota(
+        request,
+        daily_limit=daily_limit,
+        global_limit=global_limit,
+    )
+    if limited is not None:
+        logger.info(
+            "Rate limit hit for GEMI fetch request (ip verified, user_id={})",
+            user_id,
+        )
+        return limited
 
     # --- Validate entity exists ---
     try:
@@ -502,7 +550,11 @@ def request_afm_fetch(request, afm):
     )
 
     if added:
-        logger.info(f"User-requested GEMI fetch queued for AFM {afm} (ip_hash={ip_hash})")
+        logger.info(
+            "User-requested GEMI fetch queued for AFM {} (user_id={})",
+            afm,
+            user_id,
+        )
         return Response(
             {
                 "status": "queued",

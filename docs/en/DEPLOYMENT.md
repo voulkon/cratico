@@ -50,8 +50,8 @@ This guide covers deploying the Crati.Co platform in various configurations, fro
 ### 1. Clone Repository
 
 ```bash
-git clone https://github.com/voulkon/crati.git
-cd crati
+git clone https://github.com/voulkon/cratico.git
+cd cratico
 ```
 
 ### 2. Create Environment File
@@ -60,10 +60,7 @@ cd crati
 DEV_MODE=true scripts/ci/create_env_file.sh .env_files/.env.local.secrets
 ```
 
-The script fills every required variable with safe local values and turns
-`DEBUG` on. It also keeps `INDEX_THE_OPENSEARCH=false` and
-`LIGHT_WORKER=true`, so the stack starts without the search profile or the
-Docling worker layer.
+The script fills every required variable with safe local values and turns `DEBUG` on. It also keeps `INDEX_THE_OPENSEARCH=false` and `LIGHT_WORKER=true`, so the stack starts without the search profile or the Docling worker layer.
 
 ### 3. Start Services
 
@@ -104,24 +101,15 @@ Only when started with `--profile observability`:
 
 ### 7. Load Sample Data
 
-The database starts empty. Import one recent low-volume day through the real
-pipeline:
+The database starts empty. Import one recent low-volume day through the real pipeline:
 
 ```bash
 docker-compose exec backend python manage.py seed_quickstart
 ```
 
-The command picks the most recent completed day with 100 to 1,000 decisions,
-enables the post-import work, and queues a global `DAILY` import. Recent
-weekdays usually carry 25,000 or more decisions, so this normally selects a
-weekend or holiday. The worker creates the decisions, organizations, units,
-signers, and act types, then post-import warms the cache and verifies
-high-value amounts.
+The command picks the most recent completed day with 100 to 1,000 decisions, enables the post-import work, and queues a global `DAILY` import. Recent weekdays usually carry 25,000 or more decisions, so this normally selects a weekend or holiday. The worker creates the decisions, organizations, units, signers, and act types, then post-import warms the cache and verifies high-value amounts.
 
-Monitor progress at http://localhost/admin/core/importjob/ or Flower on port
-5555. Use `--date YYYY-MM-DD` to pin a day, `--max-count` to change the slice,
-or `--dry-run` to resolve the date without queueing. `make sample-data` runs
-the same command against the configured stack.
+Monitor progress at http://localhost/admin/core/importjob/ or Flower on port 5555. Use `--date YYYY-MM-DD` to pin a day, `--max-count` to change the slice, or `--dry-run` to resolve the date without queueing. `make sample-data` runs the same command against the configured stack.
 
 ### 8. Stop Services
 
@@ -162,8 +150,8 @@ docker network create coolify
 #### 2. Clone and Configure
 
 ```bash
-git clone https://github.com/voulkon/crati.git
-cd crati
+git clone https://github.com/voulkon/cratico.git
+cd cratico
 ```
 
 Create production environment file:
@@ -176,7 +164,7 @@ nano .env_files/.env.production.secrets
 # Database
 POSTGRES_USER=prod_user
 POSTGRES_PASSWORD=$(openssl rand -base64 32)
-POSTGRES_DB=crati_production
+POSTGRES_DB=cratico_production
 DB_HOST=db
 DB_PORT=5432
 
@@ -199,7 +187,7 @@ DJANGO_SUPERUSER_PASSWORD=$(openssl rand -base64 32)
 DJANGO_SUPERUSER_AUTO_UPDATE=false
 
 # RabbitMQ
-RABBITMQ_USER=crati_rabbitmq
+RABBITMQ_USER=cratico_rabbitmq
 RABBITMQ_PASSWORD=$(openssl rand -base64 32)
 
 # Redis
@@ -224,7 +212,7 @@ CLERK_JWT_AUDIENCE=https://your-app.clerk.accounts.dev
 # AWS (S3 backups + SES email)
 AWS_ACCESS_KEY_ID=AKIA...
 AWS_SECRET_ACCESS_KEY=...
-AWS_STORAGE_BUCKET_NAME=crati-prod-backups
+AWS_STORAGE_BUCKET_NAME=cratico-prod-backups
 AWS_S3_REGION_NAME=eu-north-1
 AWS_SES_ACCESS_KEY_ID=AKIA...
 AWS_SES_SECRET_ACCESS_KEY=...
@@ -255,12 +243,7 @@ BACKEND_LOG_LEVEL=INFO
 WORKER_LOG_LEVEL=INFO
 ```
 
-The production compose files pass these values into backend, worker, beat, and
-flower explicitly, from the `--env-file` environment. If you deploy through
-Coolify, set them in the application's Environment Variables UI (Coolify
-generates its own `.env` at deploy time; `.env_files/` is not in the build).
-`docker-compose.prod.yml` fails to render if `DJANGO_SECRET_KEY` or
-`FRONTEND_DOMAINS` is missing.
+The production compose files pass these values into backend, worker, beat, and flower explicitly, from the `--env-file` environment. If you deploy through Coolify, set them in the application's Environment Variables UI (Coolify generates its own `.env` at deploy time; `.env_files/` is not in the build). `docker-compose.prod.yml` fails to render if `DJANGO_SECRET_KEY` or `FRONTEND_DOMAINS` is missing.
 
 #### 3. Deploy
 
@@ -276,19 +259,13 @@ docker-compose -f docker-compose.prod.yml exec backend python manage.py migrate
 
 #### 5. Create Superuser
 
-Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, and a strong unique
-`DJANGO_SUPERUSER_PASSWORD` in `.env_files/.env.production.secrets` (see the
-step 2 example) before starting the stack. The entrypoint only runs
-`create_superuser` when `DJANGO_SUPERUSER_PASSWORD` is explicitly set and
-non-empty; leaving it unset creates no superuser. You can also create one
-manually after boot:
+Set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, and a strong unique `DJANGO_SUPERUSER_PASSWORD` in `.env_files/.env.production.secrets` (see the step 2 example) before starting the stack. The entrypoint only runs `create_superuser` when `DJANGO_SUPERUSER_PASSWORD` is explicitly set and non-empty; leaving it unset creates no superuser. You can also create one manually after boot:
 
 ```bash
 docker-compose -f docker-compose.prod.yml exec backend python manage.py createsuperuser
 ```
 
-`DJANGO_SUPERUSER_AUTO_UPDATE=true` updates the existing superuser on restart
-and requires the same explicit password.
+`DJANGO_SUPERUSER_AUTO_UPDATE=true` updates the existing superuser on restart and requires the same explicit password.
 
 #### 6. Configure Reverse Proxy (Caddy/Nginx)
 
@@ -340,7 +317,7 @@ You'll need to set up PostgreSQL and OpenSearch separately:
 
 ```bash
 # On application server (e.g., <app-server-ip>)
-cd crati
+cd cratico
 docker-compose -f docker-compose.prod-no-db.yml --env-file=.env_files/.env.app.secrets up -d
 ```
 
@@ -349,7 +326,7 @@ docker-compose -f docker-compose.prod-no-db.yml --env-file=.env_files/.env.app.s
 # Database (external)
 POSTGRES_USER=prod_user
 POSTGRES_PASSWORD=<strong-password>
-POSTGRES_DB=crati_production
+POSTGRES_DB=cratico_production
 DB_HOST=<database-host-or-ip>  # Your PostgreSQL server
 DB_PORT=5432
 
@@ -530,21 +507,14 @@ docker-compose exec redis redis-cli ping
 
 ### Accessing Monitoring Tools
 
-The monitoring UIs are **not proxied through Nginx** — Grafana's assets don't work
-reliably behind the app's reverse proxy, and Flower's proxy location is commented
-out in `nginx/default.conf`. Access them via one of the following:
+The monitoring UIs are **not proxied through Nginx** — Grafana's assets don't work reliably behind the app's reverse proxy, and Flower's proxy location is commented out in `nginx/default.conf`. Access them via one of the following:
 
-- **Coolify (recommended for production)**: attach each service to a dedicated
-  domain (e.g. `grafana.example.com`, `flower.example.com`) and let Coolify's
-  proxy handle TLS and routing.
-- **Direct host port**: `http://<host>:3001` (Grafana), `http://<host>:5555`
-  (Flower), `http://<host>:15672` (RabbitMQ Management).
+- **Coolify (recommended for production)**: attach each service to a dedicated domain (e.g. `grafana.example.com`, `flower.example.com`) and let Coolify's proxy handle TLS and routing.
+- **Direct host port**: `http://<host>:3001` (Grafana), `http://<host>:5555` (Flower), `http://<host>:15672` (RabbitMQ Management).
 - **Jaeger**: `http://<host>:16686`
 - **OpenSearch Dashboards**: `http://search-server:5601`
 
-All admin UIs remain protected by their own basic auth (`FLOWER_BASIC_AUTH`,
-`GRAFANA_ADMIN_PASSWORD`, RabbitMQ credentials) — see
-[Architecture → Admin UI Access](./ARCHITECTURE.md#admin-ui-access).
+All admin UIs remain protected by their own basic auth (`FLOWER_BASIC_AUTH`, `GRAFANA_ADMIN_PASSWORD`, RabbitMQ credentials) — see [Architecture → Admin UI Access](./ARCHITECTURE.md#admin-ui-access).
 
 ### Setting Up Alerts
 
@@ -578,7 +548,7 @@ Configure alerts in Grafana for:
 docker-compose exec db pg_dump -U $POSTGRES_USER $POSTGRES_DB > backup_$(date +%Y%m%d).sql
 
 # Or with docker exec
-docker exec diavgeia_db pg_dump -U postgres crati_production > backup.sql
+docker exec diavgeia_db pg_dump -U postgres cratico_production > backup.sql
 ```
 
 #### Restore from Backup
@@ -605,7 +575,7 @@ curl -X PUT "opensearch:9200/_snapshot/s3_repository" -H 'Content-Type: applicat
 {
   "type": "s3",
   "settings": {
-    "bucket": "crati-opensearch-snapshots",
+    "bucket": "cratico-opensearch-snapshots",
     "region": "eu-north-1"
   }
 }'
@@ -752,4 +722,4 @@ For additional help:
 - [Architecture Overview](./ARCHITECTURE.md)
 - [Environment Variables Reference](./ENVIRONMENT_VARIABLES.md)
 - [Component Documentation](./components/)
-- GitHub Issues: https://github.com/voulkon/crati/issues
+- GitHub Issues: https://github.com/voulkon/cratico/issues

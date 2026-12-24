@@ -78,7 +78,7 @@ regexes = [
   '''^password$''',
   '''^pass$''',
   '''^postgres$''',
-  '''^crati_password$''',
+  '''^cratico_password$''',
   '''^changeme$''',
   '''^Str0ng-Passw0rd-123$''',
   '''^default=_EMPTY$''',

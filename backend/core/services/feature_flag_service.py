@@ -396,19 +396,28 @@ class FeatureFlagService:
             "name": "GEMI Fetch Request — Public Access",
             "description": "Allow unauthenticated (not logged-in) users to request company data "
             "fetching from the GEMI registry via the public API button. "
-            "When disabled, only authenticated users can trigger a fetch.",
-            "default": True,
+            "Disabled by default; when disabled, only authenticated users can trigger a fetch.",
+            "default": False,
             "env_var": "GEMI_FETCH_REQUEST_PUBLIC_ACCESS",
             "category": "data_enrichment",
             "requires_restart": False,
         },
         "GEMI_FETCH_REQUEST_DAILY_LIMIT": {
-            "name": "GEMI Fetch Request — Daily Limit per IP",
+            "name": "GEMI Fetch Request — Daily Limit per IP/User",
             "description": "Maximum number of user-triggered GEMI company fetch requests "
-            "allowed per IP address per UTC day. "
-            "Applies to both authenticated and unauthenticated users.",
+            "allowed per verified IP address and per authenticated user per UTC day.",
             "default": 10,
             "env_var": "GEMI_FETCH_REQUEST_DAILY_LIMIT",
+            "category": "data_enrichment",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "GEMI_FETCH_GLOBAL_DAILY_LIMIT": {
+            "name": "GEMI Fetch Request — Global Daily Limit",
+            "description": "Maximum total user-triggered GEMI company fetch requests "
+            "allowed across all callers per UTC day.",
+            "default": 200,
+            "env_var": "GEMI_FETCH_GLOBAL_DAILY_LIMIT",
             "category": "data_enrichment",
             "requires_restart": False,
             "value_type": "integer",
@@ -481,6 +490,79 @@ class FeatureFlagService:
             "default": DEFAULT_ANON_API_DAILY_LIMIT,
             "env_var": "ANON_API_DAILY_LIMIT",
             "category": "security",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        # ── AI Spend Controls ──────────────────────────────────────────
+        "AI_KILL_SWITCH": {
+            "name": "AI Kill Switch",
+            "description": "Global emergency switch. When enabled, every AI "
+            "provider call is rejected before a request is made.",
+            "default": False,
+            "env_var": "AI_KILL_SWITCH",
+            "category": "ai",
+            "requires_restart": False,
+        },
+        "AI_ALLOW_ALL": {
+            "name": "Allow All AI Models",
+            "description": "Bypass the model allowlist and accept any non-empty "
+            "model ID. Kill switch, consent, budgets, and token clamps still apply. "
+            "Use with caution; keep off unless you want every model selectable.",
+            "default": False,
+            "env_var": "AI_ALLOW_ALL",
+            "category": "ai",
+            "requires_restart": False,
+        },
+        "AI_ALLOWED_MODELS": {
+            "name": "AI Model Allowlist",
+            "description": "Model IDs allowed for AI provider calls. When empty, "
+            "falls back to AI_ALLOWED_MODELS settings/env and the code default "
+            "(cheap models). Add expensive models here to opt in explicitly. "
+            "Ignored when AI_ALLOW_ALL is enabled.",
+            "default": [],
+            "env_var": "",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "list",
+        },
+        "AI_MAX_TOKENS": {
+            "name": "AI Max Output Tokens",
+            "description": "Hard ceiling applied to every call's max_tokens budget.",
+            "default": 16000,
+            "env_var": "AI_MAX_TOKENS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_USER_DAILY_BUDGET_CENTS": {
+            "name": "User Daily AI Budget (cents)",
+            "description": "Per-user daily AI spend cap in cents. 0 disables the "
+            "daily cap. Defaults to AI_USER_DAILY_BUDGET_USD.",
+            "default": 500,
+            "env_var": "AI_USER_DAILY_BUDGET_CENTS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_SYSTEM_KEY_USER_BUDGET_CENTS": {
+            "name": "System Key Per-User Allowance (cents)",
+            "description": "Monthly system-key spend allowance per user in "
+            "cents, resetting at the start of each calendar month. Once "
+            "reached, the user cannot use the system key until the reset "
+            "or until they configure their own key.",
+            "default": 20,
+            "env_var": "SYSTEM_KEY_USER_BUDGET_CENTS",
+            "category": "ai",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
+        "AI_SYSTEM_MONTHLY_CAP_CENTS": {
+            "name": "System Monthly AI Cap (cents)",
+            "description": "Global cap on SYSTEM-billed AI spend per month in "
+            "cents. 0 disables the cap. Defaults to SYSTEM_AI_MONTHLY_CAP.",
+            "default": 0,
+            "env_var": "SYSTEM_AI_MONTHLY_CAP_CENTS",
+            "category": "ai",
             "requires_restart": False,
             "value_type": "integer",
         },

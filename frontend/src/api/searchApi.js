@@ -26,7 +26,10 @@ export const superSearch = async (query, options = {}) => {
   });
 
   try {
-    const response = await apiClient.get(`/search/super/?${params}`, { signal });
+    const response = await apiClient.get(`/search/super/?${params}`, {
+      signal,
+      withCredentials: true
+    });
     return response.data;
   } catch (error) {
     if (error?.code !== 'ERR_CANCELED') {
@@ -74,7 +77,10 @@ export const searchEntitiesFast = async (query, limit = 5, signal = null) => {
   });
 
   try {
-    const response = await apiClient.get(`/search/entities-fast/?${params}`, { signal });
+    const response = await apiClient.get(`/search/entities-fast/?${params}`, {
+      signal,
+      withCredentials: true
+    });
     return response.data;
   } catch (error) {
     if (error?.code !== 'ERR_CANCELED') {
@@ -302,7 +308,10 @@ export const searchCategories = async (query, categoryLimits = {}, signal = null
       limit: maxEntityLimit
     });
 
-    const entityResponse = await apiClient.get(`/search/entities-fast/?${entityParams}`, { signal });
+    const entityResponse = await apiClient.get(`/search/entities-fast/?${entityParams}`, {
+      signal,
+      withCredentials: true
+    });
     const results = {
       query: query,
       results: {},
@@ -378,7 +387,7 @@ export const trackSearchSelection = async (query, resultType, resultId, resultNa
       result_id: resultId,
       result_name: resultName,
       result_url: resultUrl
-    });
+    }, { withCredentials: true });
     return response.data;
   } catch (error) {
     // Don't throw error - tracking failures shouldn't break user experience
@@ -402,7 +411,9 @@ export const getRecentlyVisited = async (limit = 10, unique = true) => {
   });
 
   try {
-    const response = await apiClient.get(`/search/history/recently-visited/?${params}`);
+    const response = await apiClient.get(`/search/history/recently-visited/?${params}`, {
+      withCredentials: true
+    });
     return response.data;
   } catch (error) {
     console.error('Failed to fetch recently visited:', error);
@@ -418,7 +429,8 @@ export const getRecentlyVisited = async (limit = 10, unique = true) => {
 export const deleteSingleHistoryItem = async (timestamp) => {
   try {
     const response = await apiClient.delete('/search/history/item/', {
-      data: { timestamp }
+      data: { timestamp },
+      withCredentials: true
     });
     return response.data;
   } catch (error) {
@@ -433,7 +445,9 @@ export const deleteSingleHistoryItem = async (timestamp) => {
  */
 export const clearSearchHistory = async () => {
   try {
-    const response = await apiClient.post('/search/history/clear/');
+    const response = await apiClient.post('/search/history/clear/', {}, {
+      withCredentials: true
+    });
     return response.data;
   } catch (error) {
     console.error('Failed to clear search history:', error);

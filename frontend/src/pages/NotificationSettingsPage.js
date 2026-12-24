@@ -111,7 +111,9 @@ const NotificationSettingsPage = () => {
       setForm((prev) => ({ ...prev, digest_hours_local: hours }));
       setSaved(true);
     } catch (err) {
-      setError(t('notificationSettings.saveError'));
+      setError(
+        err?.response?.data?.detail || t('notificationSettings.saveError')
+      );
     } finally {
       setSaving(false);
     }

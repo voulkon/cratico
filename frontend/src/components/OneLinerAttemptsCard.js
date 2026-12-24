@@ -22,6 +22,7 @@ import './DecisionAICards.css';
  *   onRegenerate         – () => void
  *   requesting           – true while the request is in flight
  *   variant              – 'summary' (default) | 'history'
+ *   skipConfirmation     – skip the confirmation prompt before spending AI
  */
 const OneLinerAttemptsCard = ({
   attempts,
@@ -29,6 +30,7 @@ const OneLinerAttemptsCard = ({
   onRegenerate,
   requesting,
   variant,
+  skipConfirmation,
 }) => {
   const { t } = useTranslation();
 
@@ -45,6 +47,15 @@ const OneLinerAttemptsCard = ({
   const actionLabel = current
     ? t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')
     : t('decisionDetail.createOneLiner', 'Create summary');
+
+  const confirmMessage = current
+    ? t('decisionDetail.confirmRegenerateOneLiner')
+    : t('decisionDetail.confirmCreateOneLiner');
+
+  const handleAction = () => {
+    if (!skipConfirmation && !window.confirm(confirmMessage)) return;
+    onRegenerate?.();
+  };
 
   const renderHistoryItem = (a) => {
     const isDefault = defaultOneLinerId === a.id;
@@ -132,7 +143,7 @@ const OneLinerAttemptsCard = ({
           <button
             type="button"
             className="ai-summary-icon-btn"
-            onClick={onRegenerate}
+            onClick={handleAction}
             disabled={requesting}
             title={actionLabel}
             aria-label={actionLabel}
@@ -145,7 +156,7 @@ const OneLinerAttemptsCard = ({
           <button
             type="button"
             className="ai-summary-icon-btn ai-summary-icon-btn--create"
-            onClick={onRegenerate}
+            onClick={handleAction}
             disabled={requesting}
             title={actionLabel}
             aria-label={actionLabel}
@@ -175,6 +186,7 @@ OneLinerAttemptsCard.propTypes = {
   onRegenerate: PropTypes.func,
   requesting: PropTypes.bool,
   variant: PropTypes.oneOf(['summary', 'history']),
+  skipConfirmation: PropTypes.bool,
 };
 
 OneLinerAttemptsCard.defaultProps = {
@@ -183,6 +195,7 @@ OneLinerAttemptsCard.defaultProps = {
   onRegenerate: () => {},
   requesting: false,
   variant: 'summary',
+  skipConfirmation: false,
 };
 
 export default OneLinerAttemptsCard;

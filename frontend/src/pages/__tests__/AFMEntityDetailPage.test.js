@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, waitFor } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
 import { ThemeProvider } from '../../contexts/ThemeContext';
@@ -141,5 +141,107 @@ describe('AFMEntityDetailPage date-window seeding', () => {
 
     expect(lastDecisionsParams.start_date).toBe('2024-01-01');
     expect(lastDecisionsParams.end_date).toBe('2026-09-30');
+  });
+});
+
+describe('AFMEntityDetailPage GEMI status polling', () => {
+  test('shows company data once a requested GEMI fetch completes', async () => {
+    let gemiDone = false;
+    const baseEntity = {
+      afm: '802388731',
+      name: 'Γ ΓΑΒΡΙΗΛΙΔΗΣ ΣΙΑ Ε Ε',
+      total_appearances: 42,
+      first_seen: '2024-01-15',
+      last_seen: '2026-09-28',
+      gemi_lookup_attempted: null,
+      gemi_lookup_success: false,
+      gemi_companies_count: 0,
+      queue_status: null,
+    };
+    const company = {
+      afm: '802388731',
+      ar_gemi: '012345678000',
+      co_name_el: 'TEST GEMI COMPANY AE',
+      legal_type_name: 'Α.Ε.',
+      status_name: 'Ενεργή',
+      persons: [],
+      activities: [],
+      capital: [],
+      stocks: [],
+    };
+
+    apiClient.post.mockReset();
+    apiClient.post.mockResolvedValue({ data: { status: 'queued' } });
+    apiClient.get.mockReset();
+    apiClient.get.mockImplementation((url) => {
+      if (url.includes('/system/config/auth/')) {
+        return Promise.resolve({
+          data: {
+            authentication: { required: false, allowlist_enabled: false },
+            password_requirements: { min_length: 8 },
+            auth_methods: ['django'],
+            clerk_publishable_key: null,
+            search: { debounce_ms: 300 },
+          },
+        });
+      }
+      if (url.includes('view=date_range')) {
+        return Promise.resolve({ data: DATE_RANGE_PAYLOAD });
+      }
+      if (url.includes('/companies/afm/')) {
+        return gemiDone
+          ? Promise.resolve({ data: company })
+          : Promise.reject(new Error('not found'));
+      }
+      if (url.includes('/gemi-status/')) {
+        gemiDone = true;
+        return Promise.resolve({
+          data: {
+            afm: '802388731',
+            gemi_lookup_attempted: '2026-09-28T12:00:00Z',
+            gemi_lookup_success: true,
+            gemi_companies_count: 1,
+            queue_status: null,
+          },
+        });
+      }
+      if (/\/entity\/afm\/[^/]+\/$/.test(url)) {
+        return Promise.resolve({
+          data: {
+            entity: {
+              ...baseEntity,
+              gemi_lookup_attempted: gemiDone ? '2026-09-28T12:00:00Z' : null,
+              gemi_lookup_success: gemiDone,
+              gemi_companies_count: gemiDone ? 1 : 0,
+            },
+          },
+        });
+      }
+      return Promise.resolve({
+        data: { results: [], pagination: { total_count: 0 } },
+      });
+    });
+
+    const { container } = renderPage(
+      '/entity/afm/802388731?start_date=2025-09-29&end_date=2026-09-28'
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector('.gemi-fetch-button')).not.toBeNull()
+    );
+    fireEvent.click(container.querySelector('.gemi-fetch-button'));
+
+    await waitFor(() =>
+      expect(container.textContent).toContain('TEST GEMI COMPANY AE')
+    );
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/entity/afm/802388731/request-fetch/'
+    );
+    expect(
+      apiClient.get.mock.calls.some(([url]) =>
+        url.includes('/entity/afm/802388731/gemi-status/')
+      )
+    ).toBe(true);
+    expect(container.querySelector('.gemi-fetch-request')).toBeNull();
   });
 });

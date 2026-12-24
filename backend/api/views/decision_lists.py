@@ -58,6 +58,7 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
 from rest_framework.response import Response
 
 from datetime import datetime
@@ -162,8 +163,8 @@ def top_payments_api(request):
     if err is not None:
         return err
 
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
 
     from core.services.analytics_precalc_service import compute_top_payments
 
@@ -205,8 +206,8 @@ def top_direct_assignments_api(request):
     if err is not None:
         return err
 
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
 
     from core.services.analytics_precalc_service import compute_top_direct_assignments
 
@@ -249,8 +250,8 @@ def top_by_amount_api(request):
     if err is not None:
         return err
 
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
 
     from core.services.analytics_precalc_service import compute_top_by_amount
 
@@ -299,8 +300,8 @@ def top_banded_da_receivers_api(request):
     if err is not None:
         return err
 
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
 
     from core.services.analytics_precalc_service import compute_top_banded_da_receivers
 
@@ -348,8 +349,8 @@ def top_banded_da_givers_api(request):
     if err is not None:
         return err
 
-    limit = int(request.GET.get("limit", 5))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 5, max=100)
+    offset = parse_offset(request, 0)
 
     from core.services.analytics_precalc_service import compute_top_banded_da_givers
 

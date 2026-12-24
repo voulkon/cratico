@@ -18,6 +18,7 @@ from drf_yasg.utils import swagger_auto_schema
 from loguru import logger
 from rest_framework.decorators import api_view, permission_classes
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_page, parse_page_size
 from rest_framework.response import Response
 
 
@@ -381,8 +382,8 @@ def relationship_decisions_api(request, afm, orgUid):
     if err:
         return err
 
-    page = int(request.GET.get("page", 1))
-    page_size = int(request.GET.get("page_size", 20))
+    page = parse_page(request, 1)
+    page_size = parse_page_size(request, 20, max=100)
 
     try:
         decisions_qs = _get_relationship_decisions_qs(afm, orgUid)

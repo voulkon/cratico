@@ -9,15 +9,26 @@ This module contains all API endpoints related to user search behavior tracking:
 - History clearing
 """
 
-from api.utils.common import get_client_ip
-from core.services.search_history_service import SearchHistoryService
-from django.conf import settings
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework.decorators import api_view, permission_classes
-from api.permissions import PublicReadOnly
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
-from rest_framework.permissions import AllowAny, IsAuthenticated
+
+from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
+from api.utils.common import get_client_ip
+from api.utils.search_history import (
+    ANON_COOKIE_NAME,
+    get_anonymous_history_id,
+    get_history_owner,
+    validate_track_selection_payload,
+    with_search_history_identity,
+)
+from api.utils.search_history_rate_limit import (
+    check_search_history_track_rate_limit,
+)
+from core.services.search_history_service import SearchHistoryService
 
 
 @swagger_auto_schema(
@@ -39,35 +50,28 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 )
 @api_view(["GET"])
 @permission_classes([PublicReadOnly])
+@with_search_history_identity
 def personal_search_history_api(request):
     """
-    Get personal search history for the current user or IP.
+    Get personal search history for the current user or signed anonymous session.
 
     Returns recent searches in chronological order (newest first).
-    For authenticated users, returns their personal history.
-    For anonymous users, returns history associated with their IP.
+    Authenticated users only see their own user-scoped history.
     """
-    limit = int(request.GET.get("limit", 20))
-    offset = int(request.GET.get("offset", 0))
+    limit = parse_limit(request, 20, max=100)
+    offset = parse_offset(request, 0)
 
     service = SearchHistoryService()
-
-    # Get user and IP
-    user_id = request.user.id if request.user.is_authenticated else None
-    ip_address = get_client_ip(request)
-
-    # Retrieve history
-    history = []
+    user_id, anon_id = get_history_owner(request, create_anonymous=True)
 
     if user_id:
-        # Authenticated user: get their history
         history = service.get_user_history(user_id, limit=limit, offset=offset)
-    elif ip_address:
-        # Anonymous user: get IP history
-        history = service.get_ip_history(ip_address, limit=limit, offset=offset)
+    elif anon_id:
+        history = service.get_anon_history(anon_id, limit=limit, offset=offset)
+    else:
+        history = []
 
-    # Get statistics
-    stats = service.get_history_stats(user_id=user_id, ip_address=ip_address)
+    stats = service.get_history_stats(user_id=user_id, anon_id=anon_id)
 
     return Response(
         {
@@ -94,22 +98,20 @@ def personal_search_history_api(request):
 )
 @api_view(["GET"])
 @permission_classes([PublicReadOnly])
+@with_search_history_identity
 def recent_search_queries_api(request):
     """
     Get recent search query strings (for autocomplete/suggestions).
 
-    Returns only the query strings (deduplicated) from the user's history.
-    Useful for "continue where you left off" autocomplete functionality.
+    Returns only the query strings (deduplicated) from the caller's own scope.
     """
-    limit = int(request.GET.get("limit", 10))
+    limit = parse_limit(request, 10, max=50)
 
     service = SearchHistoryService()
-
-    user_id = request.user.id if request.user.is_authenticated else None
-    ip_address = get_client_ip(request)
+    user_id, anon_id = get_history_owner(request, create_anonymous=True)
 
     queries = service.get_recent_queries(
-        user_id=user_id, ip_address=ip_address, limit=limit, unique=True
+        user_id=user_id, anon_id=anon_id, limit=limit, unique=True
     )
 
     return Response(
@@ -148,13 +150,12 @@ def recent_search_queries_api(request):
     },
 )
 @api_view(["DELETE"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def delete_single_history_item_api(request):
     """
-    Delete a single item from the user's search history.
+    Delete a single item from the caller's search history.
 
     Requires the timestamp of the item to delete (from the history list).
-    This allows users to remove specific items without clearing their entire history.
     """
     timestamp = request.data.get("timestamp")
 
@@ -173,10 +174,14 @@ def delete_single_history_item_api(request):
     service = SearchHistoryService()
 
     user_id = request.user.id if request.user.is_authenticated else None
+    anon_id = get_anonymous_history_id(request, create=False)
     ip_address = get_client_ip(request)
 
     success = service.delete_single_item(
-        item_timestamp=timestamp, user_id=user_id, ip_address=ip_address
+        item_timestamp=timestamp,
+        user_id=user_id,
+        anon_id=anon_id,
+        ip_address=ip_address,
     )
 
     if success:
@@ -191,21 +196,27 @@ def delete_single_history_item_api(request):
 
 @swagger_auto_schema(method="post")
 @api_view(["POST"])
-@permission_classes([IsAuthenticated])
+@permission_classes([AllowAny])
 def clear_search_history_api(request):
     """
-    Clear the current user's search history.
-    Privacy feature - allows users to delete their search history.
+    Clear every search-history scope owned by the caller.
     """
     service = SearchHistoryService()
 
-    user_id = request.user.id
-    success = service.clear_user_history(user_id)
+    user_id = request.user.id if request.user.is_authenticated else None
+    anon_id = get_anonymous_history_id(request, create=False)
+    ip_address = get_client_ip(request)
+
+    success = service.clear_history_for_caller(
+        user_id=user_id, anon_id=anon_id, ip_address=ip_address
+    )
 
     if success:
-        return Response(
+        response = Response(
             {"success": True, "message": "Search history cleared successfully"}
         )
+        response.delete_cookie(ANON_COOKIE_NAME, path="/")
+        return response
     else:
         return Response(
             {"success": False, "message": "Failed to clear search history"}, status=500
@@ -255,28 +266,21 @@ def clear_search_history_api(request):
 )
 @api_view(["GET"])
 @permission_classes([PublicReadOnly])
+@with_search_history_identity
 def recently_visited_api(request):
     """
-    Get recently visited items from search selections.
+    Get recently visited items from search selections for the caller's own scope.
 
-    Returns only items that were actually clicked (is_selection=True),
-    with full details (name, URL, type) for easy revisiting.
-
-    Entity details are automatically enriched from the database if missing,
-    so this works even for items tracked before the name/URL fields were added.
-
-    Perfect for "Recently Visited" or "Continue Where You Left Off" features.
+    Entity details are automatically enriched from the database if missing.
     """
-    limit = int(request.GET.get("limit", 10))
+    limit = parse_limit(request, 10, max=50)
     unique = request.GET.get("unique", "true").lower() in ("true", "1", "t", "yes")
 
     service = SearchHistoryService()
-
-    user_id = request.user.id if request.user.is_authenticated else None
-    ip_address = get_client_ip(request)
+    user_id, anon_id = get_history_owner(request, create_anonymous=True)
 
     visited = service.get_recently_visited(
-        user_id=user_id, ip_address=ip_address, limit=limit, unique=unique
+        user_id=user_id, anon_id=anon_id, limit=limit, unique=unique
     )
 
     return Response(
@@ -317,42 +321,37 @@ def recently_visited_api(request):
 )
 @api_view(["POST"])
 @permission_classes([AllowAny])
+@with_search_history_identity
 def track_search_selection_api(request):
     """
     Track when a user clicks on a search result.
 
-    This is used to record search selections separately from typed queries,
-    allowing the feature flag SEARCH_HISTORY_RECORDING_MODE to control
-    whether we track all keystrokes or just final selections.
-
-    Stores the selected item details (ID, name, URL) so users can easily
-    revisit items from their search history.
+    Payload is strictly validated and the endpoint is throttled per caller
+    identity and client IP.
     """
-    query = request.data.get("query", "").strip()
-    result_type = request.data.get("result_type")
-    result_id = request.data.get("result_id")
-    result_name = request.data.get("result_name")
-    result_url = request.data.get("result_url")
-
-    if not query:
-        return Response({"success": False, "message": "Query is required"}, status=400)
+    payload, error = validate_track_selection_payload(request.data)
+    if error:
+        return Response({"success": False, "message": error}, status=400)
 
     try:
         service = SearchHistoryService()
+        user_id, anon_id = get_history_owner(request, create_anonymous=True)
 
-        user_id = request.user.id if request.user.is_authenticated else None
-        ip_address = get_client_ip(request)
+        throttled = check_search_history_track_rate_limit(
+            request, user_id=user_id, anon_id=anon_id
+        )
+        if throttled is not None:
+            return throttled
 
-        # Track the search with is_selection=True and item details
         service.track_search(
-            query=query,
+            query=payload["query"],
             user_id=user_id,
-            ip_address=ip_address,
-            entity_type=result_type,
+            anon_id=anon_id,
+            entity_type=payload["result_type"],
             is_selection=True,
-            selected_item_id=result_id,
-            selected_item_name=result_name,
-            selected_item_url=result_url,
+            selected_item_id=payload["result_id"],
+            selected_item_name=payload["result_name"],
+            selected_item_url=payload["result_url"],
         )
 
         return Response({"success": True, "message": "Selection tracked successfully"})

@@ -23,3 +23,25 @@ DEFAULT_AUTH_THROTTLE_RATES = {
     "verify_email": "20/15m",
     "verify_reset_token": "20/15m",
 }
+
+# Search-history selection tracking throttle: requests/window per identity and
+# per IP. Window units: s, m, h, d.
+DEFAULT_SEARCH_HISTORY_TRACK_THROTTLE_RATES = {
+    "identity": "60/m",
+    "ip": "300/m",
+}
+
+# Notification summary override throttle: requests/window per user.
+DEFAULT_AI_OVERRIDE_THROTTLE_RATE = "5/h"
+
+# Public SSE search stream throttle: requests/window per identity and per IP.
+DEFAULT_SEARCH_STREAM_THROTTLE_RATES = {
+    "identity": "30/m",
+    "ip": "60/m",
+}
+
+# Public AFM/GEMI fetch-request throttle: requests/window per identity and IP.
+DEFAULT_AFM_FETCH_THROTTLE_RATES = {
+    "identity": "10/m",
+    "ip": "30/m",
+}

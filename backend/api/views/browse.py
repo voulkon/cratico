@@ -7,6 +7,7 @@ companyperson, afmentity.
 """
 
 from api.permissions import PublicReadOnly
+from api.utils.request_bounds import parse_limit, parse_offset
 from core.constants.search_service import BROWSABLE_ENTITY_TYPES
 from core.services.browse_service import BrowseService
 from core.decorators.cache_decorator import cached_view
@@ -68,7 +69,7 @@ from rest_framework.response import Response
 @permission_classes([PublicReadOnly])
 @cached_view(
     cache_prefix="browse",
-    cache_params=None,  # include all present query params in cache key
+    cache_params=["type", "letter", "sort", "offset", "limit"],
     ttl=60 * 60 * 24,  # 24h — data only changes on daily import
     should_cache_fn=lambda req: not req.GET.get("q"),  # skip free-text searches
 )
@@ -123,20 +124,8 @@ def browse_entities_api(request):
         )
 
     # Parse pagination params — return 400 (not 500) on bad input
-    try:
-        offset = int(request.GET.get("offset", 0))
-        limit = int(request.GET.get("limit", 50))
-    except (TypeError, ValueError):
-        return Response(
-            {"error": "offset and limit must be integers"},
-            status=400,
-        )
-    if offset < 0 or limit < 0:
-        return Response(
-            {"error": "offset and limit must be non-negative"},
-            status=400,
-        )
-    limit = min(limit, 200)
+    limit = parse_limit(request, 50, max=200)
+    offset = parse_offset(request, 0)
 
     try:
         service = BrowseService()
