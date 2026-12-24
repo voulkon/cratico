@@ -23,10 +23,10 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
     Identity-linking rules (unified-auth step 06):
     1. Match on clerk_id first — the fast path for returning Clerk users.
     2. Otherwise LINK to an existing Django-registered account with the same
-       email (case-insensitive). Clerk only issues sessions for verified
-       emails, so "same verified email = same person" — the industry-standard
-       behavior (Auth0/Firebase/Supabase). Prefer verified rows, tie-break
-       oldest-first for determinism when legacy duplicates exist.
+       verified email (case-insensitive). The `email_verified` claim must be
+       explicitly true; an absent or false claim never links. Prefer verified
+       rows, tie-break oldest-first for determinism when legacy duplicates
+       exist.
     3. Otherwise provision a new user with a collision-safe username.
 
     Race-safe: provisioning runs in a transaction with an IntegrityError
@@ -34,11 +34,8 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
     exactly one row (the loser re-resolves via clerk_id/email lookup).
     """
     email = (payload.get("email") or "").strip().lower()
-    # Clerk's session token template emits a top-level `email_verified` user
-    # property (see docs/implementation-tasks/04. unified-auth/06-...md).
-    # Fallback: a Clerk session can only exist for a verified primary email,
-    # so a present email is treated as verified when the claim is absent.
-    email_verified = bool(payload.get("email_verified", bool(email)))
+    # Explicit opt-in only: a missing claim is unverified, never trusted.
+    email_verified = payload.get("email_verified") is True
 
     # 1. Fast path: existing Clerk-linked user.
     user = CustomUser.objects.filter(clerk_id=clerk_id).first()
@@ -52,7 +49,8 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
 
     # 2. Link to an existing same-email Django account before creating a new
     #    row — this is what keeps bookmarks/subscription/AI spend unified.
-    if email:
+    #    Only a verified Clerk email may link.
+    if email and email_verified:
         existing = (
             CustomUser.objects.filter(email__iexact=email)
             .order_by("-email_verified", "date_joined")
@@ -68,8 +66,7 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
                 )
             else:
                 existing.clerk_id = clerk_id
-                if email_verified:
-                    existing.email_verified = True
+                existing.email_verified = True
                 existing.save(update_fields=["clerk_id", "email_verified"])
                 logger.info(f"Linked Clerk identity {clerk_id} to user {existing.pk}")
                 return existing
@@ -97,10 +94,13 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
                 return user
         except IntegrityError:
             # Concurrent login created the row first — re-resolve and return.
-            user = (
-                CustomUser.objects.filter(clerk_id=clerk_id).first()
-                or CustomUser.objects.filter(email__iexact=email).first()
-            )
+            user = CustomUser.objects.filter(clerk_id=clerk_id).first()
+            if not user and email and email_verified:
+                candidate = CustomUser.objects.filter(email__iexact=email).first()
+                if candidate and (
+                    not candidate.clerk_id or candidate.clerk_id == clerk_id
+                ):
+                    user = candidate
             if user:
                 return user
     raise exceptions.AuthenticationFailed("Could not resolve Clerk identity")
