@@ -145,6 +145,7 @@
     "aiSummaryFailed": "AI summary failed",
     "noAISummary": "No AI summary available",
     "requestAISummary": "Generate Summary",
+    "confirmRequestAISummary": "Generate an AI summary for this decision? This uses AI credits.",
     "retry": "Retry",
     "defaultModel": "Default",
     "expand": "Expand",
@@ -289,6 +290,8 @@
     "aiAnalysesHistory": "Past AI analyses ({count})",
     "createOneLiner": "Create summary",
     "regenerateOneLiner": "Regenerate one-liner",
+    "confirmCreateOneLiner": "Generate an AI summary for this decision? This uses AI credits.",
+    "confirmRegenerateOneLiner": "Regenerate this AI summary? This uses AI credits.",
     "viewEntityDetails": "View entity details"
   },
   "afmEntityDetail": {
@@ -687,6 +690,8 @@
     "maxTokensDesc": "Output-token budget for each AI call. Leave blank to use the system default.",
     "maxTokensInvalid": "Enter a positive whole number of tokens.",
     "maxTokensPlaceholder": "System default",
+    "skipAiConfirmation": "Skip confirmation before AI actions",
+    "skipAiConfirmationDesc": "When enabled, creating a summary or regenerating a one-liner runs without asking for confirmation first.",
     "usePipelineDefault": "Use pipeline default",
     "usingModel": "Using: {model}",
     "ctx": "ctx",
@@ -728,9 +733,11 @@
     "keyDeleted": "Key deleted successfully.",
     "systemKey": "System Key",
     "systemKeyDesc": "When you don't have an active API key, the platform's shared key is used. Usage may be limited or interrupted unexpectedly.",
-    "systemKeyPrompt": "Please acknowledge that you understand and accept using the platform's shared AI key.",
-    "acceptSystemKey": "I Understand, Use System Key",
-    "systemKeyAccepted": "You have accepted using the system key."
+    "systemKeyBudget": "Allowance",
+    "systemKeySpent": "Spent",
+    "systemKeyRemaining": "Remaining",
+    "systemKeyExhausted": "You have used your system-key AI allowance. Add your own API key to continue using AI features.",
+    "systemKeyNotConfigured": "The platform's system AI key is not configured. AI features are unavailable until an operator configures one or you add your own key."
   },
   "rateLimit": {
     "title": "Rate Limit Exceeded",

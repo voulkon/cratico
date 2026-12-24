@@ -126,12 +126,19 @@ export const getModelPreference = async () => {
   return response.data;
 };
 
-export const updateModelPreference = async (preferredModel, maxTokens) => {
+export const updateModelPreference = async (
+  preferredModel,
+  maxTokens,
+  skipAiConfirmation
+) => {
   const payload = {
     preferred_model: preferredModel,
   };
   if (maxTokens !== undefined) {
     payload.max_tokens = maxTokens;
+  }
+  if (skipAiConfirmation !== undefined) {
+    payload.skip_ai_confirmation = skipAiConfirmation;
   }
   const response = await apiClient.put(`${AI_BASE}/model-preference/`, payload);
   return response.data;

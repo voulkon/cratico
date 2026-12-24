@@ -40,11 +40,16 @@ const AISettingsPage = () => {
   const [models, setModels] = useState([]);
   const [rows, setRows] = useState([]);            // all UserAISettings rows
   const [aiEnabled, setAiEnabled] = useState(true);
-  const [systemKeyAccepted, setSystemKeyAccepted] = useState(false);
   const [keyMode, setKeyMode] = useState('SYSTEM'); // BYOK | SYSTEM
   const [preferredModel, setPreferredModel] = useState(null); // user's model choice (independent of key)
   const [maxTokens, setMaxTokens] = useState(null);           // user's output-token budget (independent of key)
   const [maxTokensDraft, setMaxTokensDraft] = useState('');   // draft value for the token input
+  const [skipAiConfirmation, setSkipAiConfirmation] = useState(false);
+  const [systemKeyBudget, setSystemKeyBudget] = useState(null);
+  const [systemKeySpent, setSystemKeySpent] = useState(null);
+  const [systemKeyRemaining, setSystemKeyRemaining] = useState(null);
+  const [systemKeyExhausted, setSystemKeyExhausted] = useState(false);
+  const [systemKeyConfigured, setSystemKeyConfigured] = useState(true);
 
   // ---------- inline "add / edit" form state ----------
   const [editingRow, setEditingRow] = useState(null); // null | row-id | 'new'
@@ -62,14 +67,19 @@ const AISettingsPage = () => {
       const data = await getAISettings();
       setRows(data.rows || []);
       setAiEnabled(data.ai_enabled ?? true);
-      setSystemKeyAccepted(data.ai_system_key_accepted ?? false);
       setKeyMode(data.key_mode || 'SYSTEM');
+      setSystemKeyBudget(data.system_key_budget_usd ?? null);
+      setSystemKeySpent(data.system_key_spent_usd ?? null);
+      setSystemKeyRemaining(data.system_key_remaining_usd ?? null);
+      setSystemKeyExhausted(!!data.system_key_exhausted);
+      setSystemKeyConfigured(data.system_key_configured !== false);
       // Load model preference (independent endpoint)
       try {
         const pref = await getModelPreference();
         setPreferredModel(pref.preferred_model || null);
         setMaxTokens(pref.max_tokens ?? null);
         setMaxTokensDraft(pref.max_tokens ?? '');
+        setSkipAiConfirmation(!!pref.skip_ai_confirmation);
       } catch {
         // non-critical — model preference might not be available yet
       }
@@ -141,17 +151,21 @@ const AISettingsPage = () => {
       setError(err.response?.data?.error || t('aiSettings.saveError'));
     }
   };
-  const handleAcceptSystemKey = async () => {
+  const handleToggleSkipAiConfirmation = async () => {
     clearMessages();
+    const next = !skipAiConfirmation;
     try {
-      await updateAISettings({ ai_system_key_accepted: true });
-      setSystemKeyAccepted(true);
+      await updateModelPreference(
+        preferredModel || null,
+        maxTokens ?? undefined,
+        next
+      );
+      setSkipAiConfirmation(next);
       setSuccess(t('aiSettings.saved'));
     } catch (err) {
       setError(err.response?.data?.error || t('aiSettings.saveError'));
     }
   };
-
   // ---------- row CRUD ----------
   const startAdd = () => {
     setEditingRow('new');
@@ -360,6 +374,26 @@ const AISettingsPage = () => {
             />
           </div>
           <p className="ai-card-desc">{t('aiSettings.maxTokensDesc')}</p>
+          <div className="ai-model-preference-row ai-confirm-preference-row">
+            <div className="ai-confirm-preference-text">
+              <div className="ai-max-tokens-label">
+                {t('aiSettings.skipAiConfirmation')}
+              </div>
+              <p className="ai-card-desc">
+                {t('aiSettings.skipAiConfirmationDesc')}
+              </p>
+            </div>
+            <label className="ai-toggle">
+              <input
+                type="checkbox"
+                checked={skipAiConfirmation}
+                onChange={handleToggleSkipAiConfirmation}
+                disabled={disabled}
+                aria-label={t('aiSettings.skipAiConfirmation')}
+              />
+              <span className="ai-toggle-slider" />
+            </label>
+          </div>
         </div>
 
         {/* ================================================================ */}
@@ -528,23 +562,29 @@ const AISettingsPage = () => {
                 </p>
               </div>
             </div>
-            {!systemKeyAccepted ? (
-              <div className="ai-system-key-prompt">
-                <p>{t('aiSettings.systemKeyPrompt')}</p>
-                <button
-                  className="ai-btn ai-btn--primary"
-                  onClick={handleAcceptSystemKey}
-                  disabled={disabled}
-                >
-                  {t('aiSettings.acceptSystemKey')}
-                </button>
+            <div className="ai-system-key-allowance">
+              {!systemKeyConfigured && (
+                <p className="ai-system-key-warning">
+                  {t('aiSettings.systemKeyNotConfigured')}
+                </p>
+              )}
+              <div className="ai-system-key-metrics">
+                <span>
+                  {t('aiSettings.systemKeyBudget')}: ${systemKeyBudget ?? '0.00'}
+                </span>
+                <span>
+                  {t('aiSettings.systemKeySpent')}: ${systemKeySpent ?? '0.00'}
+                </span>
+                <span>
+                  {t('aiSettings.systemKeyRemaining')}: ${systemKeyRemaining ?? '0.00'}
+                </span>
               </div>
-            ) : (
-              <div className="ai-system-key-accepted">
-                <span className="ai-check-icon">✓</span>
-                {t('aiSettings.systemKeyAccepted')}
-              </div>
-            )}
+              {systemKeyExhausted && (
+                <p className="ai-system-key-warning">
+                  {t('aiSettings.systemKeyExhausted')}
+                </p>
+              )}
+            </div>
           </div>
         )}
       </div>
