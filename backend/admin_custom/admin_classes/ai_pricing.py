@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.core.cache import cache
 from django.db.models import Sum
 from django.urls import reverse
 from django.utils.html import format_html
@@ -89,7 +90,24 @@ class AIModelPricingAdmin(admin.ModelAdmin):
     output_price_display.short_description = "Output Price"
     output_price_display.admin_order_field = "output_price"
 
-    actions = ["activate_pricing", "deactivate_pricing"]
+    actions = ["sync_from_openrouter", "activate_pricing", "deactivate_pricing"]
+
+    def sync_from_openrouter(self, request, queryset):
+        """Refresh the OpenRouter catalogue and upsert AIModelPricing rows."""
+        from core.services.openrouter_sync_service import OpenRouterModelSyncService
+
+        result = OpenRouterModelSyncService.sync_models()
+        cache.delete("openrouter_models_v1")
+        self.message_user(
+            request,
+            "OpenRouter sync complete: "
+            f"{result.get('synced', 0)} synced, "
+            f"{result.get('created', 0)} created, "
+            f"{result.get('updated', 0)} updated, "
+            f"{result.get('errors', 0)} errors.",
+        )
+
+    sync_from_openrouter.short_description = "Sync models from OpenRouter /models"
 
     def activate_pricing(self, request, queryset):
         """Mark selected pricing as active"""

@@ -21,13 +21,77 @@ from core.services.feature_flag_service import (
     feature_flags,
 )
 from django import forms
+from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.shortcuts import redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
 
 User = get_user_model()
+
+_AI_MODELS_CACHE_KEY = "openrouter_models_v1"
+_AI_MODELS_CACHE_TTL = 3600
+_AI_ALLOWED_MODELS_FLAG = "AI_ALLOWED_MODELS"
+
+
+def _load_openrouter_models_for_admin():
+    cached = cache.get(_AI_MODELS_CACHE_KEY)
+    if cached:
+        return cached
+
+    models = []
+    if getattr(settings, "OPENROUTER_API_KEY", ""):
+        try:
+            from core.ai_services.providers.openrouter import OpenRouterProvider
+
+            models = OpenRouterProvider.list_models()
+            if models:
+                cache.set(_AI_MODELS_CACHE_KEY, models, _AI_MODELS_CACHE_TTL)
+        except Exception:
+            models = []
+
+    if not models:
+        try:
+            from core.models.ai_pricing import AIModelPricing
+
+            models = [
+                {
+                    "id": row.model_name,
+                    "name": row.display_name or row.model_name,
+                }
+                for row in AIModelPricing.objects.filter(
+                    provider="OPENROUTER", is_active=True
+                ).only("model_name", "display_name")
+            ]
+        except Exception:
+            models = []
+    return models
+
+
+def _build_ai_model_choices(current_values=()):
+    known = {}
+    for model in _load_openrouter_models_for_admin():
+        model_id = model.get("id")
+        if not model_id:
+            continue
+        known[model_id] = model.get("name") or model_id
+
+    extras = list(current_values)
+    extras.extend(getattr(settings, "AI_DEFAULT_ALLOWED_MODELS", []) or [])
+    extras.extend(getattr(settings, "AI_ALLOWED_MODELS", []) or [])
+    for model_id in extras:
+        model_id = str(model_id).strip()
+        if model_id and model_id not in known:
+            known[model_id] = f"{model_id} (custom/alias)"
+
+    choices = []
+    for model_id in sorted(known):
+        label = known[model_id]
+        display = model_id if label == model_id else f"{model_id} — {label}"
+        choices.append((model_id, display))
+    return choices
 
 
 class FeatureFlagForm(forms.ModelForm):
@@ -140,6 +204,39 @@ class FeatureFlagForm(forms.ModelForm):
         label="Enabled Read-Path Phases",
     )
 
+    # Dynamic field for AI_ALLOWED_MODELS
+    selected_ai_models = forms.MultipleChoiceField(
+        required=False,
+        widget=forms.SelectMultiple(
+            attrs={
+                "size": 20,
+                "style": "min-width: 720px; font-family: monospace;",
+            }
+        ),
+        help_text=(
+            "Select allowed models from the OpenRouter /models catalogue (plus "
+            "current/default models). The effective list is pre-selected; "
+            "unchecking everything falls back to the default allowlist."
+        ),
+        label="Allowed AI Models",
+    )
+
+    additional_ai_models = forms.CharField(
+        required=False,
+        widget=forms.Textarea(
+            attrs={
+                "rows": 4,
+                "placeholder": "anthropic/claude-sonnet-4.5\n~anthropic/claude-haiku-latest",
+                "style": "font-family: monospace;",
+            }
+        ),
+        help_text=(
+            "Add model IDs not shown in the catalogue (aliases or newly "
+            "released models), one per line."
+        ),
+        label="Additional Model IDs",
+    )
+
     # Dynamic field for integer-type flags (e.g., SEARCH_DEBOUNCE_MS)
     selected_integer = forms.IntegerField(
         required=False,
@@ -176,6 +273,23 @@ class FeatureFlagForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+
+        instance_key = self.instance.key if self.instance and self.instance.pk else ""
+        if not instance_key and self.data:
+            instance_key = self.data.get("key", "")
+
+        if instance_key == _AI_ALLOWED_MODELS_FLAG:
+            from core.services.ai_guard import allowed_models
+
+            current_values = []
+            if self.instance and self.instance.pk and self.instance.list_value:
+                current_values = [str(v).strip() for v in self.instance.list_value if str(v).strip()]
+            if not current_values:
+                current_values = sorted(allowed_models())
+            self.fields["selected_ai_models"].choices = _build_ai_model_choices(
+                current_values
+            )
+            self.fields["selected_ai_models"].initial = current_values
 
         # Customize checkbox labels to show "UID - Label" format
         self.fields["selected_decision_types"].label_from_instance = (
@@ -458,6 +572,15 @@ class FeatureFlagForm(forms.ModelForm):
                     self.fields["always_exempt_prefixes_display"].widget = (
                         forms.HiddenInput()
                     )
+                elif self.instance.key == _AI_ALLOWED_MODELS_FLAG:
+                    self.fields["list_value"].widget = forms.HiddenInput()
+                    self.fields["selected_decision_types"].widget = forms.HiddenInput()
+                    self.fields["selected_exempt_prefixes"].widget = forms.HiddenInput()
+                    self.fields["always_exempt_prefixes_display"].widget = (
+                        forms.HiddenInput()
+                    )
+                    self.fields["selected_users"].widget = forms.HiddenInput()
+                    self.fields["additional_emails"].widget = forms.HiddenInput()
                 else:
                     # For other list-type flags, use the raw JSON field
                     self.fields["selected_decision_types"].widget = forms.HiddenInput()
@@ -539,6 +662,10 @@ class FeatureFlagForm(forms.ModelForm):
                 self.fields["prerequisite_status_display"].widget = forms.HiddenInput()
                 self.fields["selected_recording_mode"].widget = forms.HiddenInput()
 
+        if (self.instance.key if self.instance and self.instance.pk else instance_key) != _AI_ALLOWED_MODELS_FLAG:
+            self.fields["selected_ai_models"].widget = forms.HiddenInput()
+            self.fields["additional_ai_models"].widget = forms.HiddenInput()
+
     def clean(self):
         cleaned_data = super().clean()
         value_type = cleaned_data.get("value_type", "boolean")
@@ -565,6 +692,25 @@ class FeatureFlagForm(forms.ModelForm):
             # The middleware will convert these to actual prefixes at runtime
             selected_modules = cleaned_data.get("selected_exempt_prefixes", [])
             cleaned_data["list_value"] = list(selected_modules)
+
+        # For AI_ALLOWED_MODELS, merge selected catalogue models and custom IDs
+        if (
+            cleaned_data.get("key") == _AI_ALLOWED_MODELS_FLAG
+            and value_type == "list"
+        ):
+            selected_models = cleaned_data.get("selected_ai_models", [])
+            additional_text = cleaned_data.get("additional_ai_models", "") or ""
+            additional = [
+                line.strip()
+                for line in additional_text.splitlines()
+                if line.strip()
+            ]
+            models = []
+            for model_id in list(selected_models) + additional:
+                model_id = str(model_id).strip()
+                if model_id and model_id not in models:
+                    models.append(model_id)
+            cleaned_data["list_value"] = models
 
         # For STEALTH_ALLOWLIST, merge selected users and additional emails
         if cleaned_data.get("key") == "STEALTH_ALLOWLIST" and value_type == "list":
@@ -722,6 +868,8 @@ class FeatureFlagAdmin(admin.ModelAdmin):
                     "prerequisite_status_display",
                     "selected_recording_mode",
                     "selected_amount_summary_phases",
+                    "selected_ai_models",
+                    "additional_ai_models",
                     "selected_integer",
                 ),
                 "description": "Configure the value based on the value type selected above.",
