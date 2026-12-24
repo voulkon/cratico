@@ -58,15 +58,6 @@ class RateLimitMiddleware:
         # Initialize Redis connection once
         self.redis = get_redis_connection("default")
 
-    def add_cors_headers(self, response):
-        """Add CORS headers to response"""
-        response["Access-Control-Allow-Origin"] = "http://localhost:3000"
-        response["Access-Control-Allow-Credentials"] = "true"
-        response["Access-Control-Expose-Headers"] = (
-            "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset"
-        )
-        return response
-
     def __call__(self, request):
         # Record analytics for all requests
         if request.path.startswith("/api/"):
@@ -74,8 +65,7 @@ class RateLimitMiddleware:
 
         # Rate-limit management stays reachable after throttling.
         if "/system/rate-limit/" in request.path:
-            response = self.get_response(request)
-            return self.add_cors_headers(response)
+            return self.get_response(request)
 
         # ── Boot/widget chatter is not billed ────────────────────────────
         # Safe reads of the endpoints the SPA fires on every navigation are
@@ -102,8 +92,7 @@ class RateLimitMiddleware:
         # A banned IP must reach SecurityMonitoringMiddleware's 403 fast path;
         # returning 429 here would make the ban invisible to the client.
         if security_service.is_banned(client_ip):
-            response = self.get_response(request)
-            return self.add_cors_headers(response)
+            return self.get_response(request)
 
         # ── Diagnostic log (remove once confirmed working) ────────────────
         # nginx's REMOTE_ADDR is only logged for diagnostics — it no longer
@@ -147,7 +136,7 @@ class RateLimitMiddleware:
                     response["X-RateLimit-Limit"] = limit
                     response["X-RateLimit-Remaining"] = 0
                     response["X-RateLimit-Reset"] = int(usage["reset_time"])
-                    return self.add_cors_headers(response)
+                    return response
 
             # Increment usage counter
             usage["count"] += 1
@@ -160,7 +149,7 @@ class RateLimitMiddleware:
             response["X-RateLimit-Remaining"] = max(0, limit - usage["count"])
             response["X-RateLimit-Reset"] = int(usage["reset_time"])
 
-            return self.add_cors_headers(response)
+            return response
 
         # Get client IP address
         ip = get_client_ip(request)
@@ -199,7 +188,7 @@ class RateLimitMiddleware:
                     response["X-RateLimit-Limit"] = limit
                     response["X-RateLimit-Remaining"] = 0
                     response["X-RateLimit-Reset"] = int(usage["reset_time"])
-                    return self.add_cors_headers(response)
+                    return response
 
             # Increment usage counter
             usage["count"] += 1
@@ -213,7 +202,7 @@ class RateLimitMiddleware:
             response["X-RateLimit-Remaining"] = max(0, limit - usage["count"])
             response["X-RateLimit-Reset"] = int(usage["reset_time"])
 
-            return self.add_cors_headers(response)
+            return response
 
         return self.get_response(request)
 

@@ -17,10 +17,7 @@ ENABLE_SSL = os.getenv("ENABLE_SSL", "False").lower() == "true"
 #####CORS Settings#####
 
 CORS_ALLOW_CREDENTIALS = True
-if DEBUG:
-    CORS_ALLOW_ALL_ORIGINS = True  # Only in development
-else:
-    CORS_ALLOWED_ORIGINS = FRONTEND_DOMAINS_clean
+CORS_ALLOWED_ORIGINS = FRONTEND_DOMAINS_clean
 
 # CSRF
 CSRF_TRUSTED_ORIGINS = FRONTEND_DOMAINS_clean
@@ -48,6 +45,9 @@ CSP_FRAME_SRC = ["'self'", "https://accounts.clerk.dev"]  # For embedded iframes
 
 
 #####Cookies#####
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+
 if ENABLE_SSL:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SECURE_SSL_REDIRECT = True

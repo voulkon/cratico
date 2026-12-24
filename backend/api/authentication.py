@@ -109,24 +109,8 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
     raise exceptions.AuthenticationFailed("Could not resolve Clerk identity")
 
 
-class CsrfExemptSessionAuthentication(authentication.SessionAuthentication):
-    """
-    SessionAuthentication that doesn't enforce CSRF checks.
-
-    Use this for API endpoints that:
-    - Use token-based authentication as the primary method
-    - Support session auth as a fallback (e.g., for browsable API)
-    - Don't need CSRF protection because they use Authorization headers
-
-    This is safe because:
-    - CSRF attacks rely on browser automatically sending cookies
-    - Token auth requires explicit JavaScript code to add headers
-    - Malicious sites can't read tokens from your origin due to CORS
-    """
-
-    def enforce_csrf(self, request):
-        # Skip CSRF check
-        return
+class EmailVerifiedSessionAuthentication(authentication.SessionAuthentication):
+    """Session authentication with CSRF enforcement and email verification."""
 
     def authenticate(self, request):
         result = super().authenticate(request)
@@ -217,16 +201,6 @@ class CachedTokenAuthentication(authentication.TokenAuthentication):
             raise exceptions.AuthenticationFailed("Email not verified.")
         _cache_set(cache_key, (user, token), _token_cache_ttl())
         return (user, token)
-
-
-class EmailVerifiedBasicAuthentication(authentication.BasicAuthentication):
-    """Basic auth fallback that also enforces email verification."""
-
-    def authenticate_credentials(self, userid, password, request=None):
-        user, auth = super().authenticate_credentials(userid, password, request)
-        if user_requires_email_verification(user):
-            raise exceptions.AuthenticationFailed("Email not verified.")
-        return user, auth
 
 
 def _clerk_allowed_audiences() -> set[str]:
