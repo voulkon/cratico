@@ -37,6 +37,7 @@ class RecoveryStatus(models.TextChoices):
     APPLIED = "APPLIED", _("Applied")
     NEEDS_REVIEW = "NEEDS_REVIEW", _("Needs review")
     NO_CANDIDATE = "NO_CANDIDATE", _("No candidate")
+    NO_TEXT = "NO_TEXT", _("No usable text")
     REJECTED = "REJECTED", _("Rejected")
     FAILED = "FAILED", _("Failed")
 

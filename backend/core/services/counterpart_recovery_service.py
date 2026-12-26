@@ -60,9 +60,17 @@ from core.services.non_monetary_value_guard import (
     collect_self_counterparts,
     is_self_counterpart,
 )
+from core.services.recovery_outcomes import (
+    NO_CANDIDATE_AFM,
+    OCR_MAX_RETRIES,
+    ONLY_SELF_AFM,
+    TextState,
+    classify_text_state,
+    is_text_usable,
+    message_for_reason,
+)
 from core.services.text_process_service import TextProcessService
 from core.services.text_processes.afm import (
-    AfmProcess,
     is_valid_afm,
     normalize_afm,
 )
@@ -70,9 +78,6 @@ from django.db import transaction
 from django.db.models import Exists, OuterRef
 from django.utils import timezone
 from loguru import logger
-
-# Minimum text length before we consider an extraction usable for recovery.
-MIN_USABLE_TEXT_CHARS = 50
 
 # Auto-apply requires this score and at least this gap to the runner-up.
 AUTO_APPLY_SCORE = 0.85
@@ -83,7 +88,7 @@ DEFAULT_CANDIDATE_LIMIT = 200
 # Bump when the recovery decision logic changes materially; a new version makes
 # previously skipped inputs eligible for a retry even though the text is the
 # same.
-RECOVERY_SIGNATURE_VERSION = 3
+RECOVERY_SIGNATURE_VERSION = 4
 
 
 class CounterpartRecoveryService:
@@ -286,8 +291,8 @@ class CounterpartRecoveryService:
                 }
 
         # ── Ensure text ────────────────────────────────────────────────
-        extraction, text = self._ensure_text(
-            decision, org_afm, allow_ocr=allow_ocr, dry_run=dry_run
+        extraction, text, text_state = self._ensure_text(
+            decision, allow_ocr=allow_ocr, dry_run=dry_run
         )
 
         # ── OCR admission ──────────────────────────────────────────────
@@ -296,7 +301,7 @@ class CounterpartRecoveryService:
         # text is not "unreadable", it was simply not read yet.
         if (
             allow_ocr
-            and (not text or not self._has_usable_text(text, org_afm))
+            and not text_state.usable
             and self._ocr_was_busy(extraction)
         ):
             return {"status": "ocr_busy", "reason": "ocr_admission_busy"}
@@ -319,26 +324,30 @@ class CounterpartRecoveryService:
                     "attempt_id": prior.id,
                 }
 
-        if not text or not self._has_usable_text(text, org_afm):
+        if not text_state.usable:
+            reason = text_state.reason
             if dry_run:
                 return {
-                    "status": "no_usable_text",
+                    "status": "no_text",
                     "dry_run": True,
-                    "reason": "dry_run_no_text",
+                    "reason": reason,
                 }
             attempt = self._create_attempt(
                 decision,
                 extraction,
                 self_rel,
                 method=RecoveryMethod.REGEX_OCR,
-                status=RecoveryStatus.NEEDS_REVIEW,
-                error_message="No usable text (OCR unavailable or unreadable).",
-                evidence={"reason": "no_usable_text"},
+                status=RecoveryStatus(text_state.status),
+                error_message=message_for_reason(reason),
+                evidence={
+                    "reason": reason,
+                    "text_quality": text_state.metrics,
+                },
                 run_signature=source_signature,
             )
             return {
-                "status": "needs_review",
-                "reason": "no_usable_text",
+                "status": "no_text",
+                "reason": reason,
                 "attempt_id": attempt.id,
             }
 
@@ -371,6 +380,46 @@ class CounterpartRecoveryService:
         method = RecoveryMethod.REGEX_OCR
         ai_result: dict | None = None
         ambiguous = False
+
+        if not candidates:
+            reason = self._no_candidate_reason(spans, org_afm, self_afms)
+            if dry_run:
+                return {
+                    "status": "no_candidate",
+                    "dry_run": True,
+                    "reason": reason,
+                    "chosen_afm": None,
+                    "confidence": None,
+                    "method": method.value,
+                    "candidates": [],
+                    "ambiguous": False,
+                    "ai": False,
+                }
+            attempt = self._create_attempt(
+                decision,
+                extraction,
+                self_rel,
+                method=RecoveryMethod.REGEX_OCR,
+                status=RecoveryStatus.NO_CANDIDATE,
+                error_message=message_for_reason(reason),
+                evidence={
+                    "reason": reason,
+                    "text_quality": text_state.metrics,
+                },
+                ocr_provider=(
+                    (extraction.ocr_metadata or {}).get("provider")
+                    if extraction
+                    else None
+                ),
+                ocr_confidence=extraction.ocr_confidence if extraction else None,
+                run_signature=source_signature,
+            )
+            return {
+                "status": "no_candidate",
+                "reason": reason,
+                "attempt_id": attempt.id,
+                "candidates": [],
+            }
 
         if candidates:
             top = candidates[0]
@@ -533,23 +582,21 @@ class CounterpartRecoveryService:
     def _ensure_text(
         self,
         decision: Decision,
-        org_afm: str,
         *,
         allow_ocr: bool,
         dry_run: bool = False,
-    ) -> tuple[DocumentExtraction | None, str]:
+    ) -> tuple[DocumentExtraction | None, str, TextState]:
         extraction = getattr(decision, "text_extraction", None)
         text = self._usable_extraction_text(extraction)
-        if self._has_usable_text(text, org_afm):
-            return extraction, text
+        state = classify_text_state(extraction, text)
+        if not self._ocr_should_run(
+            extraction, state, allow_ocr=allow_ocr, dry_run=dry_run
+        ):
+            return extraction, text, state
 
-        # Dry-run must never trigger OCR: return whatever text already exists
-        # (even if unusable) so the caller reports ``dry_run_no_text``.
-        if dry_run or not allow_ocr:
-            return extraction, text
-
-        # Deliberately force OCR for self-counterpart decisions whose native
-        # text is present but useless/garbled — not only for empty text.
+        # Deliberately force OCR only for documents whose text is missing,
+        # failed, unreadable, too short or low quality — never for readable
+        # text that merely lacks a candidate AFM.
         try:
             from core.tasks.tasks_decision_ai import extract_decision_text
 
@@ -557,11 +604,34 @@ class CounterpartRecoveryService:
             decision.refresh_from_db()
             extraction = getattr(decision, "text_extraction", None)
             text = self._usable_extraction_text(extraction)
+            state = classify_text_state(extraction, text)
         except Exception as exc:
             logger.warning(
                 f"Counterpart recovery: forced OCR failed for {decision.ada}: {exc}"
             )
-        return extraction, text
+        return extraction, text, state
+
+    def _ocr_should_run(
+        self,
+        extraction: DocumentExtraction | None,
+        state: TextState,
+        *,
+        allow_ocr: bool,
+        dry_run: bool,
+    ) -> bool:
+        if not state.ocr_allowed:
+            return False
+        if not allow_ocr or dry_run:
+            return False
+        if extraction is None:
+            return True
+        if extraction.ocr_applied:
+            return False
+        if extraction.retry_count >= OCR_MAX_RETRIES:
+            return False
+        if self._ocr_was_busy(extraction):
+            return False
+        return True
 
     @staticmethod
     def _ocr_was_busy(extraction: DocumentExtraction | None) -> bool:
@@ -578,11 +648,18 @@ class CounterpartRecoveryService:
         return extraction.raw_text or ""
 
     @staticmethod
-    def _has_usable_text(text: str, org_afm: str) -> bool:
-        if len((text or "").strip()) < MIN_USABLE_TEXT_CHARS:
-            return False
-        result = AfmProcess().detect(text, org_afm=org_afm)
-        return any(s.value.get("afm") != org_afm for s in result.spans)
+    def _has_usable_text(text: str) -> bool:
+        return is_text_usable(text)
+
+    @staticmethod
+    def _no_candidate_reason(spans, org_afm: str, self_afms: set[str]) -> str:
+        for span in spans:
+            afm = normalize_afm(span.value.get("afm"))
+            if not afm or not is_valid_afm(afm):
+                continue
+            if afm == org_afm or afm in self_afms:
+                return ONLY_SELF_AFM
+        return NO_CANDIDATE_AFM
 
     def _collect_afm_spans(
         self,
