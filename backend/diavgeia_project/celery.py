@@ -343,6 +343,13 @@ app.conf.beat_schedule = {
         "task": "core.tasks.tasks_auto_import.recover_stalled_import_jobs_task",
         "schedule": crontab(minute="*/5"),
     },
+    # Document extraction reaper — every 15 minutes, resets rows stuck in
+    # PROCESSING after a worker died mid-extraction so they are retried
+    # instead of showing up as permanently processing.
+    "reap-stale-document-extractions": {
+        "task": "core.tasks.tasks_post_import.reap_stale_document_extractions",
+        "schedule": crontab(minute="*/15"),
+    },
     # Auto Company GEMI Import — virtuous-cycle recovery heartbeat (daily at 02:00)
     # The cycle is self-sustaining once started (chains itself via Celery link);
     # this beat entry only restarts the chain if it died unexpectedly.

@@ -227,6 +227,7 @@ def _run_job(job_id, task_id=None):
                     since_id=job.last_decision_id,
                     order_by=job.order_by,
                     limit=job.limit,
+                    min_amount=job.min_amount,
                 )
                 rows = [
                     (item.decision_id, item.priority_value, item.priority_date)
@@ -351,6 +352,7 @@ def _create_chained_job_locked(job):
             max_inflight=1,
             imported_since=job.imported_since,
             imported_until=job.imported_until,
+            min_amount=job.min_amount,
             chain_window_days=job.chain_window_days,
             chain_floor=job.chain_floor,
             chain_ocr=job.chain_ocr,
@@ -374,6 +376,7 @@ def _create_chained_job_locked(job):
         mode=base.mode,
         allow_ocr=base.allow_ocr,
         limit=base.limit,
+        min_amount=base.min_amount,
         imported_since=next_since,
         imported_until=next_until,
         org_uid=base.org_uid,

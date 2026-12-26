@@ -9,7 +9,11 @@ itself is covered by test_counterpart_recovery.py.
 from unittest.mock import patch
 
 import pytest
-from conftest import DecisionEntityRelationshipFactory, DecisionFactory
+from conftest import (
+    DecisionEntityRelationshipFactory,
+    DecisionFactory,
+    DocumentExtractionFactory,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -80,7 +84,7 @@ def test_counts_isolates_errors_and_refreshes(monkeypatch):
     # would shadow the class method for later tests.
     monkeypatch.setattr(
         "core.services.response_cache_service.ResponseCacheService.invalidate_prefix",
-        staticmethod(lambda prefix: invalidated.append(prefix) or 0),
+        staticmethod(lambda prefix, **kwargs: invalidated.append(prefix) or 0),
     )
 
     with patch(
@@ -131,7 +135,7 @@ def test_hourly_only_invalidates_browse(monkeypatch):
     invalidated = []
     monkeypatch.setattr(
         "core.services.response_cache_service.ResponseCacheService.invalidate_prefix",
-        staticmethod(lambda prefix: invalidated.append(prefix) or 0),
+        staticmethod(lambda prefix, **kwargs: invalidated.append(prefix) or 0),
     )
 
     with patch(
@@ -148,7 +152,7 @@ def test_hourly_only_invalidates_browse(monkeypatch):
     assert invalidated == ["browse"]
 
 
-def test_tail_defaults_to_no_ocr_and_uses_import_window(monkeypatch):
+def test_tail_defaults_to_ocr_and_uses_import_window(monkeypatch):
     from core.tasks import tasks_post_import
 
     monkeypatch.setattr("django.db.close_old_connections", lambda: None)
@@ -175,13 +179,42 @@ def test_tail_defaults_to_no_ocr_and_uses_import_window(monkeypatch):
         "core.tasks.tasks_post_import.feature_flags.is_enabled",
         side_effect=_enable_recovery,
     ):
-        tasks_post_import.recover_self_counterparts(
-            reference_date_str="2026-11-08"
-        )
+        tasks_post_import.recover_self_counterparts(reference_date_str="2026-11-08")
 
     assert "ada" not in captured["get_candidates"]
     assert "imported_since" in captured["get_candidates"]
     assert "imported_until" in captured["get_candidates"]
+    assert captured["recover_decision"] == {"allow_ocr": True}
+
+
+def test_tail_env_gate_can_disable_ocr(monkeypatch):
+    from core.tasks import tasks_post_import
+
+    monkeypatch.setattr("django.db.close_old_connections", lambda: None)
+    monkeypatch.setenv("COUNTERPART_RECOVERY_TAIL_OCR_ENABLED", "false")
+
+    decision = DecisionFactory(ada="TAIL-NO-OCR")
+    captured = {}
+
+    class FakeService:
+        def get_candidates(self, **kwargs):
+            return [decision]
+
+        def recover_decision(self, decision, **kwargs):
+            captured["recover_decision"] = kwargs
+            return {"status": "needs_review"}
+
+    monkeypatch.setattr(
+        "core.services.counterpart_recovery_service.CounterpartRecoveryService",
+        FakeService,
+    )
+
+    with patch(
+        "core.tasks.tasks_post_import.feature_flags.is_enabled",
+        side_effect=_enable_recovery,
+    ):
+        tasks_post_import.recover_self_counterparts(reference_date_str="2026-11-08")
+
     assert captured["recover_decision"] == {"allow_ocr": False}
 
 
@@ -211,9 +244,7 @@ def test_tail_env_gate_enables_ocr(monkeypatch):
         "core.tasks.tasks_post_import.feature_flags.is_enabled",
         side_effect=_enable_recovery,
     ):
-        tasks_post_import.recover_self_counterparts(
-            reference_date_str="2026-11-08"
-        )
+        tasks_post_import.recover_self_counterparts(reference_date_str="2026-11-08")
 
     assert captured["recover_decision"] == {"allow_ocr": True}
 
@@ -284,9 +315,7 @@ def _capture_recovery_delay(monkeypatch):
         def delay(self, **kwargs):
             captured.append(kwargs)
 
-    monkeypatch.setattr(
-        tasks_post_import, "recover_self_counterparts", FakeTask()
-    )
+    monkeypatch.setattr(tasks_post_import, "recover_self_counterparts", FakeTask())
     return captured
 
 
@@ -388,3 +417,27 @@ def test_extract_decision_text_triggers_only_when_requested(
 
     assert triggered_result["status"] == "already_extracted"
     assert captured == [{"ada": decision.ada}]
+
+
+def test_reap_stale_document_extractions_resets_old_processing_rows():
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from core.models.document_analysis import DocumentExtraction
+    from core.tasks.tasks_post_import import reap_stale_document_extractions
+
+    stale = DocumentExtractionFactory(extraction_status="PROCESSING")
+    fresh = DocumentExtractionFactory(extraction_status="PROCESSING")
+    DocumentExtraction.objects.filter(pk=stale.pk).update(
+        updated_at=timezone.now() - timedelta(minutes=31)
+    )
+
+    result = reap_stale_document_extractions()
+
+    assert result["reset"] == 1
+    stale.refresh_from_db()
+    fresh.refresh_from_db()
+    assert stale.extraction_status == "PENDING"
+    assert stale.retry_count == 1
+    assert fresh.extraction_status == "PROCESSING"

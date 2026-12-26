@@ -52,6 +52,7 @@ from core.models.entities import (
     EntityType,
     MetadataSource,
 )
+from core.services.counterpart_recovery_pool import min_recovery_amount
 from core.services.feature_flag_service import feature_flags
 from core.services.non_monetary_value_guard import (
     collect_org_afm,
@@ -102,6 +103,7 @@ class CounterpartRecoveryService:
         since_decision_id: int | None = None,
         org_uid: str | None = None,
         max_scan_rows: int = 50000,
+        min_amount: Decimal | None = None,
     ) -> list[Decision]:
         """
         Return decisions that still have a self-as-counterpart relationship.
@@ -111,7 +113,18 @@ class CounterpartRecoveryService:
         decision is ever evaluated.  The scan is bounded by ``max_scan_rows``;
         ``limit=0`` keeps the old "no limit" semantics but is still bounded by
         that cap.
+
+        Decisions below ``min_amount`` (default: ``COUNTERPART_RECOVERY_MIN_AMOUNT``
+        or 100 EUR) are ignored so tiny noise decisions are not downloaded.
         """
+        threshold = min_recovery_amount() if min_amount is None else min_amount
+
+        def _meets_min_amount(decision: Decision) -> bool:
+            if not threshold or threshold <= 0:
+                return True
+            amount = decision.amount if decision.amount is not None else Decimal("0")
+            return amount >= threshold
+
         if ada:
             # Use the unique btree index on ``ada``.  ``ada__iexact`` compiles
             # to ``UPPER(ada) = UPPER(...)`` and cannot use that index, which
@@ -124,6 +137,8 @@ class CounterpartRecoveryService:
                 .first()
             )
             if decision is None:
+                return []
+            if not _meets_min_amount(decision):
                 return []
             return [decision] if collect_self_counterparts(decision) else []
 
@@ -182,6 +197,8 @@ class CounterpartRecoveryService:
                 is_candidate[decision_id] = bool(collect_self_counterparts(decision))
 
             if not is_candidate[decision_id]:
+                continue
+            if not _meets_min_amount(decision):
                 continue
             if decision_id in candidate_ids:
                 continue
