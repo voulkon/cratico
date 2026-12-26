@@ -194,3 +194,49 @@ def test_entities_include_recovery_provenance(api_client):
     assert row["confidence_score"] == pytest.approx(0.92)
     assert row["recovery_attempt_id"] == attempt.id
     assert row["total_amount"] == 30000.0
+
+
+def test_no_text_attempt_is_not_shown_as_needs_review(api_client):
+    org = OrganizationFactory(vat_number=SELF_AFM)
+    decision = DecisionFactory(
+        ada="6ΧΩΜ469ΗΣΥ-ΒΗ6",
+        organization=org,
+        extra_field_values_json={"person": [{"afm": SELF_AFM, "afmType": "EL"}]},
+    )
+    CounterpartRecoveryAttempt.objects.create(
+        decision=decision,
+        method="REGEX_OCR",
+        status="NO_TEXT",
+        original_afm=SELF_AFM,
+        evidence={"reason": "text_too_short"},
+    )
+    # A legacy NEEDS_REVIEW row carrying a no-text reason must also stay hidden.
+    CounterpartRecoveryAttempt.objects.create(
+        decision=decision,
+        method="REGEX_OCR",
+        status="NEEDS_REVIEW",
+        original_afm=SELF_AFM,
+        evidence={"reason": "no_usable_text"},
+    )
+
+    resp = api_client.get(f"/api/decisions/{decision.id}/")
+    assert resp.status_code == 200
+    assert resp.json()["counterpart_recovery"] is None
+
+
+def test_needs_review_still_renders_candidates(api_client):
+    decision, _attempt = _seed_needs_review(
+        [
+            {
+                "afm": REAL_AFM,
+                "score": 0.8,
+                "signals": ["near_afm_keyword"],
+            }
+        ]
+    )
+
+    resp = api_client.get(f"/api/decisions/{decision.id}/")
+    assert resp.status_code == 200
+    recovery = resp.json()["counterpart_recovery"]
+    assert recovery["status"] == "NEEDS_REVIEW"
+    assert [c["afm"] for c in recovery["candidates"]] == [REAL_AFM]

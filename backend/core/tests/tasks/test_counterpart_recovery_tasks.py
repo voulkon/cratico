@@ -441,3 +441,61 @@ def test_reap_stale_document_extractions_resets_old_processing_rows():
     assert stale.extraction_status == "PENDING"
     assert stale.retry_count == 1
     assert fresh.extraction_status == "PROCESSING"
+
+
+# ---------------------------------------------------------------------------
+# Service result mapping
+# ---------------------------------------------------------------------------
+
+
+def test_map_service_result_no_candidate_afm():
+    from core.models.counterpart_recovery_job import RecoveryJobResultStatus
+    from core.tasks.tasks_counterpart_recovery import _map_service_result
+
+    status, reason = _map_service_result(
+        {"status": "no_candidate", "reason": "no_candidate_afm"}
+    )
+    assert status == RecoveryJobResultStatus.NO_CANDIDATE
+    assert reason == "no_candidate_afm"
+
+    status, reason = _map_service_result(
+        {"status": "no_candidate", "reason": "only_self_afm"}
+    )
+    assert status == RecoveryJobResultStatus.NO_CANDIDATE
+    assert reason == "only_self_afm"
+
+
+def test_map_service_result_no_text_reasons():
+    from core.models.counterpart_recovery_job import RecoveryJobResultStatus
+    from core.tasks.tasks_counterpart_recovery import _map_service_result
+
+    for reason in (
+        "no_extraction",
+        "extraction_pending",
+        "extraction_failed",
+        "extraction_not_readable",
+        "text_too_short",
+        "text_low_quality",
+    ):
+        status, mapped_reason = _map_service_result(
+            {"status": "no_text", "reason": reason}
+        )
+        assert status == RecoveryJobResultStatus.NO_TEXT
+        assert mapped_reason == reason
+
+
+def test_map_service_result_needs_review_stays_needs_review():
+    from core.models.counterpart_recovery_job import RecoveryJobResultStatus
+    from core.tasks.tasks_counterpart_recovery import _map_service_result
+
+    status, reason = _map_service_result(
+        {"status": "needs_review", "reason": "apply_disabled"}
+    )
+    assert status == RecoveryJobResultStatus.NEEDS_REVIEW
+    assert reason == "apply_disabled"
+
+    status, reason = _map_service_result(
+        {"status": "needs_review", "reason": "ambiguous"}
+    )
+    assert status == RecoveryJobResultStatus.NEEDS_REVIEW
+    assert reason == "ambiguous"

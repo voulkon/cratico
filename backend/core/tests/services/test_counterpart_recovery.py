@@ -798,8 +798,8 @@ class TestDryRunAndSpanReuse:
             decision, force=True, allow_ocr=True, dry_run=True
         )
 
-        assert result["status"] == "no_usable_text"
-        assert result["reason"] == "dry_run_no_text"
+        assert result["status"] == "no_text"
+        assert result["reason"] == "text_too_short"
         assert ocr_calls == []
 
     def test_existing_completed_afm_run_is_reused(self):
@@ -932,3 +932,266 @@ class TestProductionShape:
         attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
         assert attempt.candidate_afms[0]["afm"] == "998701519"
         assert attempt.candidate_afms[0]["signals"]
+
+
+# ----------------------------------------------------------------------
+# Outcome split and OCR gating
+# ----------------------------------------------------------------------
+
+NO_AFM_TEXT = (
+    "Η παρούσα απόφαση αφορά την ανάθεση προμήθειας σε εταιρεία. "
+    "Η σύμβαση εγκρίθηκε από την αρμόδια επιτροπή και καταχωρήθηκε. "
+    "Το συνολικό ποσό ανέρχεται σε 1.000,00 ευρώ με ΦΠΑ."
+)
+
+
+def _set_extraction(
+    extraction,
+    *,
+    text=NO_AFM_TEXT,
+    status="COMPLETED",
+    ocr_applied=False,
+    retry_count=0,
+    preprocessing_metadata=None,
+):
+    extraction.raw_text = text
+    extraction.extraction_status = status
+    extraction.ocr_applied = ocr_applied
+    extraction.retry_count = retry_count
+    if preprocessing_metadata is not None:
+        extraction.preprocessing_metadata = preprocessing_metadata
+    extraction.save(
+        update_fields=[
+            "raw_text",
+            "extraction_status",
+            "ocr_applied",
+            "retry_count",
+            "preprocessing_metadata",
+        ]
+    )
+
+
+class TestOutcomeSplitAndOcrGating:
+    def test_readable_text_without_afm_is_no_candidate_not_no_text(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text=NO_AFM_TEXT, ocr_applied=False)
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_candidate"
+        assert result["reason"] == "no_candidate_afm"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_CANDIDATE
+        assert attempt.evidence["reason"] == "no_candidate_afm"
+        assert "text_quality" in attempt.evidence
+        assert ocr_calls == []
+
+    def test_readable_text_with_only_self_afm_is_no_candidate(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        text = (
+            "Η παρούσα απόφαση αφορά την ανάθεση προμήθειας σε εταιρεία. "
+            f"Ο ανάδοχος με ΑΦΜ {SELF_AFM} θα παραδώσει το υλικό. "
+            "Το συνολικό ποσό ανέρχεται σε 1.000,00 ευρώ με ΦΠΑ."
+        )
+        _set_extraction(extraction, text=text, ocr_applied=False)
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_candidate"
+        assert result["reason"] == "only_self_afm"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_CANDIDATE
+        assert attempt.evidence["reason"] == "only_self_afm"
+        assert ocr_calls == []
+
+    def test_empty_text_reports_no_text_and_allows_ocr(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text="", ocr_applied=False)
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        dry = CounterpartRecoveryService().recover_decision(
+            decision,
+            force=True,
+            allow_ocr=True,
+            dry_run=True,
+            allow_ai=False,
+        )
+        assert dry["status"] == "no_text"
+        assert dry["reason"] == "text_too_short"
+        assert ocr_calls == []
+
+        no_ocr = CounterpartRecoveryService().recover_decision(
+            decision,
+            force=True,
+            allow_ocr=False,
+            allow_ai=False,
+        )
+        assert no_ocr["status"] == "no_text"
+        assert no_ocr["reason"] == "text_too_short"
+        assert ocr_calls == []
+
+        allowed = CounterpartRecoveryService().recover_decision(
+            decision,
+            force=True,
+            allow_ocr=True,
+            allow_ai=False,
+        )
+        assert allowed["status"] == "no_text"
+        assert allowed["reason"] == "text_too_short"
+        assert ocr_calls == [1]
+
+    def test_short_text_reports_text_too_short(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(
+            extraction, text="Σύντομο κείμενο.", ocr_applied=True
+        )
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_text"
+        assert result["reason"] == "text_too_short"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_TEXT
+        assert attempt.evidence["reason"] == "text_too_short"
+        assert ocr_calls == []
+
+    def test_failed_extraction_reports_extraction_failed(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text="", status="FAILED", ocr_applied=False)
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_text"
+        assert result["reason"] == "extraction_failed"
+        assert ocr_calls == [1]
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_TEXT
+        assert attempt.evidence["reason"] == "extraction_failed"
+
+    def test_needs_vision_reports_extraction_not_readable(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(
+            extraction, text="", status="NEEDS_VISION", ocr_applied=False
+        )
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_text"
+        assert result["reason"] == "extraction_not_readable"
+        assert ocr_calls == [1]
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_TEXT
+        assert attempt.evidence["reason"] == "extraction_not_readable"
+
+    def test_completed_text_with_low_quality_reports_text_low_quality(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text="α" * 80, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_text"
+        assert result["reason"] == "text_low_quality"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_TEXT
+        assert attempt.evidence["reason"] == "text_low_quality"
+
+    def test_no_candidate_does_not_force_ocr_on_second_run(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text=NO_AFM_TEXT, ocr_applied=False)
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+        service = CounterpartRecoveryService()
+
+        first = service.recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+        second = service.recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert first["status"] == "no_candidate"
+        assert second["status"] == "no_candidate"
+        assert ocr_calls == []
+        assert (
+            CounterpartRecoveryAttempt.objects.filter(
+                decision=decision, status=RecoveryStatus.NO_CANDIDATE
+            ).count()
+            == 2
+        )
+
+    def test_ocr_applied_text_is_not_ocr_retried(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(
+            extraction, text="Σύντομο κείμενο.", ocr_applied=True
+        )
+        ocr_calls: list[int] = []
+        monkeypatch.setattr(
+            "core.tasks.tasks_decision_ai.extract_decision_text",
+            lambda *args, **kwargs: ocr_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, allow_ocr=True, allow_ai=False
+        )
+
+        assert result["status"] == "no_text"
+        assert result["reason"] == "text_too_short"
+        assert ocr_calls == []
+
+    def test_error_message_matches_reason(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text=NO_AFM_TEXT, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ai=False
+        )
+
+        assert result["reason"] == "no_candidate_afm"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.error_message
+        assert "unavailable" not in attempt.error_message.lower()
+        assert "candidate afm" in attempt.error_message.lower()
