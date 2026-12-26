@@ -900,6 +900,8 @@ def _map_service_result(result: dict):
         if reason == "apply_disabled":
             return RecoveryJobResultStatus.NEEDS_REVIEW, "apply_disabled"
         return RecoveryJobResultStatus.NEEDS_REVIEW, reason
+    if status == "no_text":
+        return RecoveryJobResultStatus.NO_TEXT, reason
     if status == "no_usable_text":
         return RecoveryJobResultStatus.NO_TEXT, reason or "no_usable_text"
     if status == "no_candidate":

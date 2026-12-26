@@ -64,8 +64,16 @@ from core.services.counterpart_recovery_pool import (
 )
 from core.services.counterpart_recovery_service import (
     DEFAULT_CANDIDATE_LIMIT,
-    MIN_USABLE_TEXT_CHARS,
     CounterpartRecoveryService,
+)
+from core.services.recovery_outcomes import (
+    EXTRACTION_FAILED,
+    EXTRACTION_NOT_READABLE,
+    EXTRACTION_PENDING,
+    NO_EXTRACTION,
+    TEXT_LOW_QUALITY,
+    TEXT_TOO_SHORT,
+    classify_text_state,
 )
 from core.services.non_monetary_value_guard import (
     collect_counterpart_afms,
@@ -693,24 +701,23 @@ class Command(BaseCommand):
 
     @staticmethod
     def _stage(extraction: DocumentExtraction | None) -> str:
-        if extraction is None:
-            return STAGE_NO_EXTRACTION
-        status = extraction.extraction_status
-        if status == ProcessingStatus.FAILED:
-            return STAGE_EXTRACTION_FAILED
-        if status in (ProcessingStatus.PENDING, ProcessingStatus.PROCESSING):
-            return STAGE_IN_FLIGHT
-        if status in (
-            ProcessingStatus.NEEDS_VISION,
-            ProcessingStatus.CORRUPTED_CONTENT,
-        ):
-            return STAGE_VISION_OR_CORRUPT
-        if status == ProcessingStatus.COMPLETED:
-            text_len = len((extraction.raw_text or "").strip())
-            if text_len < MIN_USABLE_TEXT_CHARS:
-                return STAGE_COMPLETED_SHORT
+        text = (
+            extraction.raw_text or ""
+            if extraction is not None
+            and extraction.extraction_status == ProcessingStatus.COMPLETED
+            else ""
+        )
+        state = classify_text_state(extraction, text)
+        if state.usable:
             return STAGE_SCORABLE
-        return STAGE_EXTRACTION_FAILED
+        return {
+            NO_EXTRACTION: STAGE_NO_EXTRACTION,
+            EXTRACTION_PENDING: STAGE_IN_FLIGHT,
+            EXTRACTION_FAILED: STAGE_EXTRACTION_FAILED,
+            EXTRACTION_NOT_READABLE: STAGE_VISION_OR_CORRUPT,
+            TEXT_TOO_SHORT: STAGE_COMPLETED_SHORT,
+            TEXT_LOW_QUALITY: STAGE_COMPLETED_SHORT,
+        }.get(state.reason, STAGE_EXTRACTION_FAILED)
 
     @staticmethod
     def _ocr_split(extraction: DocumentExtraction | None) -> str:
