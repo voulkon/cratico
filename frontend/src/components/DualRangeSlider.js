@@ -1,8 +1,12 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
 import SliderTooltip from './SliderTooltip';
 import ActivityChart from './ActivityChart';
 import { useSliderFormatters } from '../hooks/useSliderFormatters';
 import './DualRangeSlider.css';
+
+const ANNOTATION_GAP = 8;
+const AXIS_LABEL_MIN_WIDTH = 480;
+const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 
 // Pure utility — no component state needed
 const getClientX = (e) => (e.touches ? e.touches[0].clientX : e.clientX);
@@ -29,6 +33,21 @@ const DualRangeSlider = ({
   const [viewMin, setViewMin] = useState(min);
   const [viewMax, setViewMax] = useState(max);
   const sliderRef = useRef(null);
+  const containerRef = useRef(null);
+  const startAnnotationRef = useRef(null);
+  const endAnnotationRef = useRef(null);
+  const mergedAnnotationRef = useRef(null);
+  const minBoundRef = useRef(null);
+  const maxBoundRef = useRef(null);
+  const [containerWidth, setContainerWidth] = useState(0);
+  const [measureTick, setMeasureTick] = useState(0);
+  const [annotationWidths, setAnnotationWidths] = useState({
+    start: 0,
+    end: 0,
+    merged: 0,
+    min: 0,
+    max: 0,
+  });
   const onChangeRef = useRef(onChange);
   useEffect(() => { onChangeRef.current = onChange; });
   const { formatAmount, formatPeriod } = useSliderFormatters();
@@ -300,6 +319,149 @@ const DualRangeSlider = ({
 
   const startLabel = formatValue(displayStartValue);
   const endLabel = formatValue(displayEndValue);
+  const minLabel = formatValue(viewMin);
+  const maxLabel = formatValue(viewMax);
+  const mergedLabel = startLabel === endLabel
+    ? startLabel
+    : `${startLabel} – ${endLabel}`;
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    setContainerWidth(el.getBoundingClientRect().width);
+  }, []);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return undefined;
+    const updateWidth = () => setContainerWidth(el.getBoundingClientRect().width);
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', updateWidth);
+      return () => window.removeEventListener('resize', updateWidth);
+    }
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.fonts?.ready) {
+      return undefined;
+    }
+    let cancelled = false;
+    document.fonts.ready.then(() => {
+      if (!cancelled) setMeasureTick((tick) => tick + 1);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const annotationRefs = [
+      startAnnotationRef,
+      endAnnotationRef,
+      mergedAnnotationRef,
+      minBoundRef,
+      maxBoundRef,
+    ];
+    const observer = new ResizeObserver(() => {
+      setMeasureTick((tick) => tick + 1);
+    });
+    annotationRefs.forEach((ref) => {
+      if (ref.current) observer.observe(ref.current);
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const readWidth = (ref) => (
+      ref.current ? ref.current.getBoundingClientRect().width : 0
+    );
+    const next = {
+      start: readWidth(startAnnotationRef),
+      end: readWidth(endAnnotationRef),
+      merged: readWidth(mergedAnnotationRef),
+      min: readWidth(minBoundRef),
+      max: readWidth(maxBoundRef),
+    };
+    setAnnotationWidths((prev) => (
+      prev.start === next.start
+      && prev.end === next.end
+      && prev.merged === next.merged
+      && prev.min === next.min
+      && prev.max === next.max
+        ? prev
+        : next
+    ));
+  }, [startLabel, endLabel, minLabel, maxLabel, containerWidth, measureTick]);
+
+  const annotationLayout = (() => {
+    if (containerWidth <= 0) {
+      return {
+        merged: false,
+        showMin: false,
+        showMax: false,
+        startStyle: { left: `${startPercentage}%`, transform: 'translateX(-50%)' },
+        endStyle: { left: `${endPercentage}%`, transform: 'translateX(-50%)' },
+        mergedStyle: null,
+        minStyle: null,
+        maxStyle: null,
+      };
+    }
+
+    const fitLeft = (percentage, width) => clamp(
+      (percentage / 100) * containerWidth - width / 2,
+      0,
+      containerWidth - width,
+    );
+
+    const startLeft = fitLeft(startPercentage, annotationWidths.start);
+    const endLeft = fitLeft(endPercentage, annotationWidths.end);
+    const merged = startLeft + annotationWidths.start + ANNOTATION_GAP > endLeft;
+    const mergedLeft = fitLeft(
+      (startPercentage + endPercentage) / 2,
+      annotationWidths.merged,
+    );
+
+    const shownRects = merged
+      ? [{ left: mergedLeft, right: mergedLeft + annotationWidths.merged }]
+      : [
+          { left: startLeft, right: startLeft + annotationWidths.start },
+          { left: endLeft, right: endLeft + annotationWidths.end },
+        ];
+
+    const overlapsShown = (left, width) => shownRects.some(
+      (rect) => (
+        left < rect.right + ANNOTATION_GAP
+        && left + width + ANNOTATION_GAP > rect.left
+      ),
+    );
+
+    const minLeft = 0;
+    const maxLeft = containerWidth - annotationWidths.max;
+    const boundsFit = (
+      annotationWidths.min + annotationWidths.max + ANNOTATION_GAP <= containerWidth
+    );
+    const showMin = containerWidth >= AXIS_LABEL_MIN_WIDTH
+      && boundsFit
+      && !overlapsShown(minLeft, annotationWidths.min);
+    const showMax = containerWidth >= AXIS_LABEL_MIN_WIDTH
+      && boundsFit
+      && !overlapsShown(maxLeft, annotationWidths.max);
+
+    return {
+      merged,
+      showMin,
+      showMax,
+      startStyle: { left: `${startLeft}px` },
+      endStyle: { left: `${endLeft}px` },
+      mergedStyle: { left: `${mergedLeft}px` },
+      minStyle: { left: `${minLeft}px` },
+      maxStyle: { left: `${maxLeft}px` },
+    };
+  })();
 
   // Proximity detection: when handles are within a few units, offset them visually
   // so they don't overlap and remain individually grabbable. Previously this only
@@ -316,14 +478,8 @@ const DualRangeSlider = ({
   });
 
   return (
-    <div className="dual-range-slider">
-      <div className="slider-header">
-        <span className="value-badge">{startLabel}</span>
-        <span className="value-separator">—</span>
-        <span className="value-badge">{endLabel}</span>
-      </div>
-
-      <div className="slider-container">
+    <div className="dual-range-slider" role="group" aria-label={label}>
+      <div ref={containerRef} className="slider-container">
         <div
           ref={sliderRef}
           className="slider-track"
@@ -372,6 +528,48 @@ const DualRangeSlider = ({
           aria-valuenow={displayEndValue}
           aria-valuetext={endLabel}
         />
+
+        <div className="slider-annotations" aria-hidden="true">
+          <span
+            ref={minBoundRef}
+            className={`slider-annotation slider-axis-label${annotationLayout.showMin ? '' : ' slider-annotation--hidden'}`}
+            style={annotationLayout.minStyle || undefined}
+          >
+            {minLabel}
+          </span>
+
+          <span
+            ref={startAnnotationRef}
+            className={`slider-annotation slider-annotation--start${annotationLayout.merged ? ' slider-annotation--hidden' : ''}`}
+            style={annotationLayout.startStyle}
+          >
+            {startLabel}
+          </span>
+
+          <span
+            ref={mergedAnnotationRef}
+            className={`slider-annotation slider-annotation--merged${annotationLayout.merged ? '' : ' slider-annotation--hidden'}`}
+            style={annotationLayout.mergedStyle || undefined}
+          >
+            {mergedLabel}
+          </span>
+
+          <span
+            ref={endAnnotationRef}
+            className={`slider-annotation slider-annotation--end${annotationLayout.merged ? ' slider-annotation--hidden' : ''}`}
+            style={annotationLayout.endStyle}
+          >
+            {endLabel}
+          </span>
+
+          <span
+            ref={maxBoundRef}
+            className={`slider-annotation slider-axis-label${annotationLayout.showMax ? '' : ' slider-annotation--hidden'}`}
+            style={annotationLayout.maxStyle || undefined}
+          >
+            {maxLabel}
+          </span>
+        </div>
 
         <SliderTooltip
           isVisible={(hoverValue !== null || showActivityTooltip) && !isDragging}

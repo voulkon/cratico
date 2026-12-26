@@ -1,17 +1,18 @@
 import React, { useState } from 'react';
+import Card from './Card';
 import Chevron from './Chevron';
 import './CollapsibleCard.css';
 
 /**
  * CollapsibleCard — a single, canonical collapsible <details> card.
  *
- * Centralizes the card shell, summary row, and chevron for every collapsible
- * section in the app.  Consumers only provide title/subtitle/badge/content.
+ * Centralizes the collapsible summary row and chevron for every collapsible
+ * section in the app. The card shell and body padding come from the shared
+ * Card component. Consumers only provide title/subtitle/badge/content.
  *
  * Visual spec (enforced here, not duplicated across consumers):
- *   • Borderless card with --card-shadow, hover lift (translateY(-2px))
+ *   • Shared Card shell with hover lift for collapsible cards
  *   • Centered title in --text-color (not --palette-primary)
- *   • Optional left accent border (4px --palette-primary)
  *   • Chevron pinned absolute-right; optional badge sits left of it
  *   • Content divider (border-top) only visible when the card is open
  *
@@ -70,13 +71,7 @@ const CollapsibleCard = ({
     }
   };
 
-  const rootClass = [
-    'collapsible-card',
-    accentBorder ? 'collapsible-card--accent' : '',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const rootClass = ['collapsible-card', className].filter(Boolean).join(' ');
 
   const summaryContent = (
     <>
@@ -96,7 +91,7 @@ const CollapsibleCard = ({
 
   if (tag === 'div') {
     return (
-      <div className={rootClass}>
+      <Card className={rootClass} accentBorder={accentBorder} interactive>
         <div
           className="collapsible-card__summary"
           onClick={handleToggle}
@@ -112,20 +107,27 @@ const CollapsibleCard = ({
           {summaryContent}
         </div>
         {isOpen && (
-          <div className="collapsible-card__content">{children}</div>
+          <div className="card__body collapsible-card__content">{children}</div>
         )}
-      </div>
+      </Card>
     );
   }
 
   return (
-    <details className={rootClass} open={isOpen} onToggle={handleToggle}>
+    <Card
+      tag="details"
+      className={rootClass}
+      accentBorder={accentBorder}
+      interactive
+      open={isOpen}
+      onToggle={handleToggle}
+    >
       <summary className="collapsible-card__summary">
         {summaryContent}
       </summary>
 
-      <div className="collapsible-card__content">{children}</div>
-    </details>
+      <div className="card__body collapsible-card__content">{children}</div>
+    </Card>
   );
 };
 
