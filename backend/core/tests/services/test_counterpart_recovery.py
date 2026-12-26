@@ -1195,3 +1195,113 @@ class TestOutcomeSplitAndOcrGating:
         assert attempt.error_message
         assert "unavailable" not in attempt.error_message.lower()
         assert "candidate afm" in attempt.error_message.lower()
+
+
+# ----------------------------------------------------------------------
+# Candidate noise and weak candidate split
+# ----------------------------------------------------------------------
+
+WEAK_ONLY_TEXT = (
+    "Η παρούσα απόφαση αφορά την παροχή υπηρεσιών. "
+    "Το συνολικό κόστος είναι 1.000,00 ευρώ και ο αριθμός 998701519 "
+    "βρίσκεται στην πράξη. Το ποσό εγκρίθηκε από την επιτροπή."
+)
+
+
+class TestCandidateNoise:
+    def test_near_amount_only_candidate_is_not_needs_review(self, monkeypatch):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        _set_extraction(extraction, text=WEAK_ONLY_TEXT, ocr_applied=True)
+        ai_calls: list[int] = []
+        monkeypatch.setattr(
+            CounterpartRecoveryService,
+            "_resolve_with_ai",
+            lambda *args, **kwargs: ai_calls.append(1),
+        )
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ocr=False, allow_ai=True
+        )
+
+        assert result["status"] == "no_candidate"
+        assert result["reason"] == "weak_candidates_only"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert attempt.status == RecoveryStatus.NO_CANDIDATE
+        assert attempt.candidate_afms == []
+        assert attempt.evidence["reason"] == "weak_candidates_only"
+        weak = attempt.evidence["weak_candidates"]
+        assert weak and weak[0]["afm"] == "998701519"
+        assert weak[0]["signals"] == ["near_amount"]
+        assert "weak candidate" in attempt.error_message.lower()
+        assert ai_calls == []
+
+    def test_near_keyword_candidate_still_reaches_review(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        text = (
+            "Η παρούσα απόφαση αφορά την παροχή υπηρεσιών. "
+            "Ο πρώτος φορέας με ΑΦΜ 998701519 θα παραδώσει το υλικό. "
+            "Ο δεύτερος φορέας με ΑΦΜ 167375970 θα παραδώσει τα υλικά."
+        )
+        _set_extraction(extraction, text=text, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ocr=False, allow_ai=False
+        )
+
+        assert result["status"] == "needs_review"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        afms = {candidate["afm"] for candidate in attempt.candidate_afms}
+        assert afms == {"998701519", "167375970"}
+
+    def test_role_keyword_candidate_still_reaches_review(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        text = (
+            "Η παρούσα απόφαση αφορά την παροχή υπηρεσιών. "
+            "Ο ανάδοχος 998701519 θα παραδώσει το υλικό και τα μηχανήματα. "
+            "Το έργο εγκρίθηκε από την επιτροπή."
+        )
+        _set_extraction(extraction, text=text, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ocr=False, allow_ai=False
+        )
+
+        assert result["status"] == "needs_review"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert [c["afm"] for c in attempt.candidate_afms] == ["998701519"]
+        assert "role:ανάδοχος" in attempt.candidate_afms[0]["signals"]
+
+    def test_known_entity_candidate_still_reaches_review(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        AFMEntityFactory(afm="998701519", name="ΕΤΑΙΡΕΙΑ ΔΟΚΙΜΗΣ")
+        _set_extraction(extraction, text=WEAK_ONLY_TEXT, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ocr=False, allow_ai=False
+        )
+
+        assert result["status"] == "needs_review"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        assert [c["afm"] for c in attempt.candidate_afms] == ["998701519"]
+        assert "known_entity" in attempt.candidate_afms[0]["signals"]
+
+    def test_attempt_candidate_afms_excludes_weak_candidates(self):
+        decision, _relationship, _amount, extraction = _seed_decision()
+        text = (
+            "Η παρούσα απόφαση αφορά την παροχή υπηρεσιών και υλικών. "
+            "Ο ανάδοχος με ΑΦΜ 998701519 θα παραδώσει το υλικό. "
+            "Η επιτροπή εξέτασε τα έγγραφα και διαπίστωσε ότι όλα είναι "
+            "πλήρη και ορθά. "
+            "Το συνολικό κόστος είναι 1.000,00 ευρώ και ο αριθμός "
+            "167375970 στην πράξη."
+        )
+        _set_extraction(extraction, text=text, ocr_applied=True)
+
+        result = CounterpartRecoveryService().recover_decision(
+            decision, force=True, apply=True, allow_ocr=False, allow_ai=False
+        )
+
+        assert result["status"] == "needs_review"
+        attempt = CounterpartRecoveryAttempt.objects.get(decision=decision)
+        afms = [candidate["afm"] for candidate in attempt.candidate_afms]
+        assert afms == ["998701519"]

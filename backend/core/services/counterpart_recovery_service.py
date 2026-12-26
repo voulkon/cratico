@@ -64,6 +64,7 @@ from core.services.recovery_outcomes import (
     NO_CANDIDATE_AFM,
     OCR_MAX_RETRIES,
     ONLY_SELF_AFM,
+    WEAK_CANDIDATES_ONLY,
     TextState,
     classify_text_state,
     is_text_usable,
@@ -83,12 +84,16 @@ from loguru import logger
 AUTO_APPLY_SCORE = 0.85
 AUTO_APPLY_GAP = 0.10
 
+# A candidate must have at least one strong signal to reach review/apply.
+STRONG_SIGNAL_EXACT = frozenset({"near_afm_keyword", "known_entity"})
+STRONG_SIGNAL_PREFIXES = ("role:",)
+
 DEFAULT_CANDIDATE_LIMIT = 200
 
 # Bump when the recovery decision logic changes materially; a new version makes
 # previously skipped inputs eligible for a retry even though the text is the
 # same.
-RECOVERY_SIGNATURE_VERSION = 4
+RECOVERY_SIGNATURE_VERSION = 5
 
 
 class CounterpartRecoveryService:
@@ -374,7 +379,9 @@ class CounterpartRecoveryService:
                 afm__in={s.value.get("afm") for s in spans if s.value.get("afm")}
             )
         }
-        candidates = self._score_candidates(spans, text, org_afm, self_afms, entities)
+        candidates, weak_candidates = self._score_candidates(
+            spans, text, org_afm, self_afms, entities
+        )
 
         chosen: dict | None = None
         method = RecoveryMethod.REGEX_OCR
@@ -382,7 +389,19 @@ class CounterpartRecoveryService:
         ambiguous = False
 
         if not candidates:
-            reason = self._no_candidate_reason(spans, org_afm, self_afms)
+            reason = (
+                WEAK_CANDIDATES_ONLY
+                if weak_candidates
+                else self._no_candidate_reason(spans, org_afm, self_afms)
+            )
+            weak_payload = [
+                {
+                    "afm": candidate["afm"],
+                    "score": candidate["score"],
+                    "signals": candidate["signals"],
+                }
+                for candidate in weak_candidates[:10]
+            ]
             if dry_run:
                 return {
                     "status": "no_candidate",
@@ -392,6 +411,7 @@ class CounterpartRecoveryService:
                     "confidence": None,
                     "method": method.value,
                     "candidates": [],
+                    "weak_candidates": weak_payload,
                     "ambiguous": False,
                     "ai": False,
                 }
@@ -405,6 +425,7 @@ class CounterpartRecoveryService:
                 evidence={
                     "reason": reason,
                     "text_quality": text_state.metrics,
+                    "weak_candidates": weak_payload,
                 },
                 ocr_provider=(
                     (extraction.ocr_metadata or {}).get("provider")
@@ -729,6 +750,14 @@ class CounterpartRecoveryService:
     # Scoring
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _is_review_worthy(signals: list[str]) -> bool:
+        return any(
+            signal in STRONG_SIGNAL_EXACT
+            or any(signal.startswith(prefix) for prefix in STRONG_SIGNAL_PREFIXES)
+            for signal in signals
+        )
+
     def _score_candidates(
         self,
         spans,
@@ -736,7 +765,7 @@ class CounterpartRecoveryService:
         org_afm: str,
         self_afms: set[str],
         entities: dict[str, AFMEntity],
-    ) -> list[dict]:
+    ) -> tuple[list[dict], list[dict]]:
         by_afm: dict[str, list] = {}
         for span in spans:
             afm = normalize_afm(span.value.get("afm"))
@@ -754,7 +783,8 @@ class CounterpartRecoveryService:
         # more candidates remain ambiguous and go to the AI/needs-review path.
         single_candidate = len(by_afm) == 1
 
-        scored: list[dict] = []
+        review_worthy: list[dict] = []
+        weak: list[dict] = []
         for afm, occurrences in by_afm.items():
             score = 0.35
             signals: list[str] = []
@@ -795,20 +825,23 @@ class CounterpartRecoveryService:
                 score += 0.05
                 signals.append("near_amount")
 
-            scored.append(
-                {
-                    "afm": afm,
-                    "score": min(round(score, 3), 0.99),
-                    "signals": signals,
-                    "occurrences": len(occurrences),
-                    "span_start": first.start,
-                    "span_end": first.end,
-                    "span_text": first.text_snippet,
-                }
-            )
+            candidate = {
+                "afm": afm,
+                "score": min(round(score, 3), 0.99),
+                "signals": signals,
+                "occurrences": len(occurrences),
+                "span_start": first.start,
+                "span_end": first.end,
+                "span_text": first.text_snippet,
+            }
+            if self._is_review_worthy(signals):
+                review_worthy.append(candidate)
+            else:
+                weak.append(candidate)
 
-        scored.sort(key=lambda c: (-c["score"], c["afm"]))
-        return scored
+        review_worthy.sort(key=lambda c: (-c["score"], c["afm"]))
+        weak.sort(key=lambda c: (-c["score"], c["afm"]))
+        return review_worthy, weak
 
     @staticmethod
     def _near_amount(text: str, position: int, window: int = 120) -> bool:

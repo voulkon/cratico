@@ -35,6 +35,7 @@ TEXT_TOO_SHORT = "text_too_short"
 TEXT_LOW_QUALITY = "text_low_quality"
 NO_CANDIDATE_AFM = "no_candidate_afm"
 ONLY_SELF_AFM = "only_self_afm"
+WEAK_CANDIDATES_ONLY = "weak_candidates_only"
 
 LEGACY_NO_USABLE_TEXT = "no_usable_text"
 DRY_RUN_NO_TEXT = "dry_run_no_text"
@@ -50,7 +51,9 @@ NO_TEXT_REASONS = frozenset(
     }
 )
 
-NO_CANDIDATE_REASONS = frozenset({NO_CANDIDATE_AFM, ONLY_SELF_AFM})
+NO_CANDIDATE_REASONS = frozenset(
+    {NO_CANDIDATE_AFM, ONLY_SELF_AFM, WEAK_CANDIDATES_ONLY}
+)
 
 # Reasons for which the pipeline may try forced OCR.
 OCR_ALLOWED_REASONS = frozenset(
@@ -74,6 +77,9 @@ OUTCOME_MESSAGES = {
     TEXT_LOW_QUALITY: "Extracted text failed the quality check.",
     NO_CANDIDATE_AFM: "Readable text contains no candidate AFM.",
     ONLY_SELF_AFM: "Readable text contains only the organization's own AFM.",
+    WEAK_CANDIDATES_ONLY: (
+        "Readable text contains only weak candidate AFMs (no strong signal)."
+    ),
     LEGACY_NO_USABLE_TEXT: "No usable text.",
 }
 
