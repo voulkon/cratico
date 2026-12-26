@@ -201,7 +201,7 @@ class TestFinalizerSweeper:
         assert job.status == CorrectionJobStatus.COMPLETED
         assert job.completed_at is not None
         assert result["finalized"] == 1
-        mock_invalidate.assert_called_once_with("top_")
+        mock_invalidate.assert_called_once_with("top_", keep_stale=True)
 
     def test_in_progress_job_stays_running(self):
         from core.models.amount_correction_job import CorrectionJobStatus
