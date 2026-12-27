@@ -20,14 +20,16 @@ sleep 5
 # Run celery worker with or without debugging
 # Default concurrency to 2 to avoid OOM with heavy ML models
 CELERY_CONCURRENCY=${CELERY_CONCURRENCY:-2}
-# Consume the default queue plus the counterpart-recovery backfill queue.
-CELERY_QUEUES=${CELERY_QUEUES:-celery,counterpart_recovery}
+# Default worker consumes every routed queue (single-worker dev setup).
+# Split production workers override CELERY_QUEUES per container.
+CELERY_QUEUES=${CELERY_QUEUES:-celery,counterpart_recovery,import_chunks,pipeline}
 
 # Log the worker configuration
 echo "=========================================="
 echo "Celery Worker Configuration"
 echo "=========================================="
 echo "Concurrency: ${CELERY_CONCURRENCY} workers"
+echo "Queues: ${CELERY_QUEUES}"
 echo "Max Tasks Per Child: ${CELERY_WORKER_MAX_TASKS_PER_CHILD:-100}"
 echo "Max Memory Per Child: ${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000} KB (~$((${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000}/1024/1024))GB)"
 echo "Debug Mode: ${DEBUG:-False}"

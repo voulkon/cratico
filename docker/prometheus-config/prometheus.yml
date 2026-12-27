@@ -2,8 +2,15 @@ global:
   scrape_interval: 15s
 scrape_configs:
   - job_name: cadvisor
+    scrape_interval: 30s
+    scrape_timeout: 20s
     static_configs:
       - targets: ["cadvisor:8080"]
+    metric_relabel_configs:
+      # Community cAdvisor dashboards often filter on container_name; cAdvisor
+      # emits `name` by default. Keep `name` for our rules and add the alias.
+      - source_labels: [name]
+        target_label: container_name
   # RabbitMQ management image ships rabbitmq_prometheus; it is enabled by
   # docker/rabbitmq-config/enabled_plugins.  Queue depth/consumers drive the
   # "consumer died silently" alerts.
