@@ -11,7 +11,7 @@ Decision Import Tasks - Distributed Pipeline for Daily Decision Ingestion
 Architecture:
     1. fetch_daily_decisions_to_redis: Fetches full day from API
     2. Splits into chunks, dispatches store_decisions_from_redis for each
-    3. Each storage task sleeps before processing (prevents DB deadlocks)
+    3. Each storage task imports its chunk and dispatches pipeline tasks
 
 Retries (chunk and fetch tasks) use an in-task sleep followed by an immediate
 re-dispatch; ``self.retry(countdown=…)`` is avoided for the same reason.
@@ -24,6 +24,9 @@ from datetime import timedelta
 from typing import Any, Dict, Optional
 
 from celery import shared_task
+from core.constants.decision_import_constants import (
+    CHUNK_DISPATCH_MAX_DELAY_SECONDS,
+)
 from core.fetchers.diavgeia_fetcher import DiavgeiaFetcher
 from core.models.import_jobs import (
     ImportFailure,
@@ -311,9 +314,9 @@ def fetch_daily_decisions_to_redis(
             )
             redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
-            # Dispatch storage task with internal delay to prevent race conditions
-            delay_seconds = random.uniform(0.1, 2.0)
-
+            # Small jitter spreads concurrent chunk transactions without the
+            # throughput cost of the old 0.1-2.0s in-task sleep.
+            delay_seconds = random.uniform(0, CHUNK_DISPATCH_MAX_DELAY_SECONDS)
             storage_task = store_decisions_from_redis.apply_async(
                 args=[chunk_id, import_job.id], kwargs={"delay_seconds": delay_seconds}
             )
@@ -575,8 +578,7 @@ def fetch_hourly_decisions_to_redis(self, job_id: int, retry_attempt: int = 0):
             )
             redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
-            delay_seconds = random.uniform(0.1, 2.0)
-
+            delay_seconds = random.uniform(0, CHUNK_DISPATCH_MAX_DELAY_SECONDS)
             storage_task = store_decisions_from_redis.apply_async(
                 args=[chunk_id, import_job.id],
                 kwargs={"delay_seconds": delay_seconds},
@@ -697,8 +699,9 @@ def store_decisions_from_redis(
     - Automatic cleanup of processed chunks
     - Better error handling and retry logic
 
-    [WARN]️ CRITICAL: Implements internal delay via time.sleep() to prevent DB race conditions.
-    This is safer than apply_async(countdown=X) which causes task loss in Celery 5.6.1.
+    The normal dispatch path passes a small 0-0.2s jitter to stagger concurrent
+    chunk transactions.  Retries use an in-task sleep plus an immediate
+    re-dispatch instead of countdown, which loses messages in Celery 5.6.1.
 
     The orchestrator handles the complete lifecycle:
     - Stage 0: Import decision from DTO to database

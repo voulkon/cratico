@@ -136,6 +136,9 @@ def get_coverage_date_field() -> str:
 # ---------------------------------------------------------------------------
 # Hourly import (advanced-search submission-timestamp hour windows)
 # ---------------------------------------------------------------------------
+# Small jitter spreads concurrent chunk transactions without the throughput
+# cost of the old 0.1-2.0s in-task sleep.
+CHUNK_DISPATCH_MAX_DELAY_SECONDS = 0.2
 HOURLY_IMPORT_OVERLAP_MINUTES = 10
 HOURLY_IMPORT_MIN_INTERVAL_MINUTES = 5
 # Cap a single hourly catch-up window.  After an outage the window would

@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from celery.exceptions import Retry
 from core.constants.decision_import_constants import (
+    CHUNK_DISPATCH_MAX_DELAY_SECONDS,
     HOURLY_IMPORT_OVERLAP_MINUTES,
     HOURLY_IMPORT_SYNC_TYPE,
 )
@@ -227,6 +228,9 @@ class TestFetchHourlyDecisions:
                 assert metadata["search_params"]["window_from"]
 
             assert store.apply_async.call_count == 3
+            for call in store.apply_async.call_args_list:
+                delay = call.kwargs["kwargs"]["delay_seconds"]
+                assert 0 <= delay <= CHUNK_DISPATCH_MAX_DELAY_SECONDS
 
         import_job.refresh_from_db()
         assert import_job.status == ImportJobStatus.PROCESSING
