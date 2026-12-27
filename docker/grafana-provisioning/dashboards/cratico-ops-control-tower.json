@@ -149,7 +149,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (name) (rate(container_cpu_usage_seconds_total{name=~\"$worker_name\"}[5m]))",
+          "expr": "max by (name) (rate(container_cpu_usage_seconds_total{name=~\"$worker_name\", environment=~\"$environment\"}[5m]))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
@@ -191,7 +191,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "container_memory_working_set_bytes{name=~\"$worker_name\"}",
+          "expr": "max by (name) (container_memory_working_set_bytes{name=~\"$worker_name\", environment=~\"$environment\"})",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
@@ -233,7 +233,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "changes(container_start_time_seconds{name=~\"$worker_name\"}[1h])",
+          "expr": "max by (name) (changes(container_start_time_seconds{name=~\"$worker_name\", environment=~\"$environment\"}[1h]))",
           "legendFormat": "{{name}}",
           "refId": "A"
         }
@@ -479,7 +479,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "definition": "query_result(count by (name) (container_cpu_usage_seconds_total{name=~\"worker-.*\"}))",
+        "definition": "query_result(count by (name) (container_cpu_usage_seconds_total{name=~\"worker-.*\", environment=~\"$environment\"}))",
         "hide": 0,
         "includeAll": true,
         "label": "Worker",
@@ -487,7 +487,7 @@
         "name": "worker_name",
         "options": [],
         "query": {
-          "query": "query_result(count by (name) (container_cpu_usage_seconds_total{name=~\"worker-.*\"}))",
+          "query": "query_result(count by (name) (container_cpu_usage_seconds_total{name=~\"worker-.*\", environment=~\"$environment\"}))",
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "refresh": 1,

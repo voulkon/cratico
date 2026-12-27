@@ -11,6 +11,16 @@ scrape_configs:
       # emits `name` by default. Keep `name` for our rules and add the alias.
       - source_labels: [name]
         target_label: container_name
+      # Match the Loki environment label so the Ops Control Tower environment
+      # selector filters worker CPU/memory/restart panels too.
+      - source_labels: [name]
+        target_label: environment
+        regex: '.*-iwwc8cg4cwcc40css4w0k0o4$'
+        replacement: production
+      - source_labels: [name]
+        target_label: environment
+        regex: '.*-ossk04go08goowgksgcsws00$'
+        replacement: development
   # RabbitMQ management image ships rabbitmq_prometheus; it is enabled by
   # docker/rabbitmq-config/enabled_plugins.  Queue depth/consumers drive the
   # "consumer died silently" alerts.
