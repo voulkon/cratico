@@ -85,9 +85,35 @@ class DecisionImporter(BaseImporter):
         # Initialize the organization cache as an instance attribute
         self.org_cache = {}
         self.act_type_cache = {}
+        self.signer_cache = {}
+        self.unit_cache = {}
+        # Negative cache: a failed lookup is not retried during this importer's
+        # lifetime (one chunk or one batch import).
+        self.missing_entity_cache = {
+            "organization": set(),
+            "signer": set(),
+            "unit": set(),
+        }
         # Initialize entity extraction service
         self.entity_extraction_service = EntityExtractionService()
         self.import_job = import_job
+
+    def _entity_cache(self, entity_type: str) -> dict:
+        if entity_type == "organization":
+            return self.org_cache
+        if entity_type == "signer":
+            return self.signer_cache
+        if entity_type == "unit":
+            return self.unit_cache
+        return {}
+
+    def _mark_entity_available(self, entity_type: str, uid: str) -> None:
+        self._entity_cache(entity_type)[uid] = True
+        self.missing_entity_cache.get(entity_type, set()).discard(uid)
+
+    def _mark_entity_missing(self, entity_type: str, uid: str) -> None:
+        self._entity_cache(entity_type)[uid] = False
+        self.missing_entity_cache.get(entity_type, set()).add(uid)
 
     # Fields automatically managed or never updated
     do_not_update_fields = ["created_at", "id"]  # Django auto fields
@@ -212,6 +238,60 @@ class DecisionImporter(BaseImporter):
 
         return promoted
 
+    def _prefetch_related_entities(self, dtos: List[DecisionDTO]) -> None:
+        """Resolve every referenced organization, signer, unit and act type once.
+
+        Bulk queries warm the positive caches; missing IDs are fetched through
+        ``_fetch_missing_entities`` once and their negative result is cached so
+        the per-decision loop does not call the Diavgeia API again.
+        """
+        org_ids: set[str] = set()
+        signer_ids: set[str] = set()
+        unit_ids: set[str] = set()
+        act_type_ids: set[str] = set()
+
+        for dto in dtos:
+            if getattr(dto, "organizationId", None):
+                org_ids.add(dto.organizationId)
+            signer_ids.update(getattr(dto, "signerIds", None) or [])
+            unit_ids.update(getattr(dto, "unitIds", None) or [])
+            if getattr(dto, "decisionTypeId", None):
+                act_type_ids.add(dto.decisionTypeId)
+
+        for entity_type, ids, model in (
+            ("organization", org_ids, Organization),
+            ("signer", signer_ids, Signer),
+            ("unit", unit_ids, Unit),
+        ):
+            if not ids:
+                continue
+            existing = set(
+                model.objects.filter(uid__in=ids).values_list("uid", flat=True)
+            )
+            for uid in ids:
+                self._entity_cache(entity_type)[uid] = uid in existing
+            missing = sorted(ids - existing)
+            if missing:
+                fetched = set(
+                    self._fetch_missing_entities(missing, entity_type)
+                )
+                for uid in missing:
+                    if uid in fetched:
+                        self._mark_entity_available(entity_type, uid)
+                    else:
+                        self._mark_entity_missing(entity_type, uid)
+
+        if act_type_ids:
+            existing_types = set(
+                ActType.objects.filter(uid__in=act_type_ids).values_list(
+                    "uid", flat=True
+                )
+            )
+            for uid in existing_types:
+                self.act_type_cache[uid] = True
+            for uid in sorted(act_type_ids - existing_types):
+                self._ensure_act_type(uid)
+
     def _fetch_missing_entities(self, entity_ids, entity_type):
         """
         Centralized method to fetch missing entities (signers, units, organizations)
@@ -238,6 +318,9 @@ class DecisionImporter(BaseImporter):
             logger.error(f"Unknown entity type: {entity_type}")
             return []
 
+        missing_cache = self.missing_entity_cache.setdefault(entity_type, set())
+        entity_ids = [eid for eid in entity_ids if eid not in missing_cache]
+
         for entity_id in entity_ids:
             try:
                 # Fetch the entity from Diavgeia API
@@ -247,6 +330,7 @@ class DecisionImporter(BaseImporter):
                     logger.warning(
                         f"Could not fetch {entity_type} data for ID {entity_id}"
                     )
+                    self._mark_entity_missing(entity_type, entity_id)
                     continue
 
                 # Special handling for signers without organization IDs
@@ -487,8 +571,13 @@ class DecisionImporter(BaseImporter):
                             f"Organization {org_id} not found for {entity_type} {entity_id}. Fetching it now..."
                         )
 
-                        # First try to fetch the organization from API
-                        org_dto = fetcher.fetch_an_organization(org_id)
+                        # First try to fetch the organization from API. A
+                        # negative result cached earlier in the batch skips the
+                        # repeated API call and falls through to placeholder.
+                        if org_id in self.missing_entity_cache["organization"]:
+                            org_dto = None
+                        else:
+                            org_dto = fetcher.fetch_an_organization(org_id)
 
                         if org_dto:
                             # Import the organization
@@ -498,12 +587,13 @@ class DecisionImporter(BaseImporter):
                             org_created_count = org_importer.import_many([org_dto])
 
                             if org_created_count > 0:
-                                self.org_cache[org_id] = True
+                                self._mark_entity_available("organization", org_id)
                                 logger.info(
                                     f"Successfully imported organization {org_id} for {entity_type} {entity_id}"
                                 )
                             else:
                                 # Organization might already exist and was updated
+                                self._mark_entity_available("organization", org_id)
                                 logger.info(
                                     f"Organization {org_id} already exists or was updated"
                                 )
@@ -520,9 +610,7 @@ class DecisionImporter(BaseImporter):
                                     status="UNKNOWN",
                                     category="UNKNOWN",
                                 )
-                                self.org_cache[org_id] = (
-                                    True  # Mark as existing in cache
-                                )
+                                self._mark_entity_available("organization", org_id)
                                 logger.info(
                                     f"Created placeholder for organization {org_id}"
                                 )
@@ -553,6 +641,7 @@ class DecisionImporter(BaseImporter):
                         # Add this entity to our list of available entities
                         fetched_entity = model_class.objects.get(uid=entity_dto.uid)
                         fetched_uids.append(fetched_entity.uid)
+                        self._mark_entity_available(entity_type, fetched_entity.uid)
                         logger.info(
                             f"Successfully imported missing {entity_type}: "
                             f"{getattr(fetched_entity, 'first_name', '')} "
@@ -565,6 +654,7 @@ class DecisionImporter(BaseImporter):
                             # Entity might already exist and was updated
                             fetched_entity = model_class.objects.get(uid=entity_dto.uid)
                             fetched_uids.append(fetched_entity.uid)
+                            self._mark_entity_available(entity_type, fetched_entity.uid)
                             logger.info(
                                 f"Successfully updated existing {entity_type}: "
                                 f"{getattr(fetched_entity, 'first_name', '')} "
@@ -573,15 +663,18 @@ class DecisionImporter(BaseImporter):
                                 f"({entity_id})"
                             )
                         except model_class.DoesNotExist:
+                            self._mark_entity_missing(entity_type, entity_id)
                             logger.warning(
                                 f"Failed to import missing {entity_type} with ID {entity_id}"
                             )
             except Exception as e:
                 if _is_not_found_error(e):
+                    self._mark_entity_missing(entity_type, entity_id)
                     logger.debug(
                         f"{entity_type.capitalize()} {entity_id} was not found in the Diavgeia API (404)"
                     )
                 else:
+                    self._mark_entity_missing(entity_type, entity_id)
                     logger.error(
                         f"Error fetching/importing {entity_type} {entity_id}: {e}"
                     )
@@ -621,6 +714,45 @@ class DecisionImporter(BaseImporter):
         self.act_type_cache[uid] = False
         return None
 
+    def _partition_related_uids(self, uids, entity_type: str, model):
+        cache = self._entity_cache(entity_type)
+        missing_cache = self.missing_entity_cache.setdefault(entity_type, set())
+
+        available: list[str] = []
+        seen_available: set[str] = set()
+        unknown: set[str] = set()
+
+        for uid in uids:
+            if uid in cache:
+                if cache[uid] and uid not in seen_available:
+                    seen_available.add(uid)
+                    available.append(uid)
+            elif uid not in missing_cache:
+                unknown.add(uid)
+
+        if unknown:
+            existing = set(
+                model.objects.filter(uid__in=unknown).values_list("uid", flat=True)
+            )
+            for uid in unknown:
+                cache[uid] = uid in existing
+                if uid in existing and uid not in seen_available:
+                    seen_available.add(uid)
+                    available.append(uid)
+
+        missing: list[str] = []
+        seen_missing: set[str] = set()
+        for uid in uids:
+            if (
+                not cache.get(uid)
+                and uid not in missing_cache
+                and uid not in seen_missing
+            ):
+                seen_missing.add(uid)
+                missing.append(uid)
+
+        return available, missing
+
     def _get_related_pks(
         self, dto: DecisionDTO
     ) -> Tuple[str | None, List[str], List[str], str | None]:
@@ -646,8 +778,9 @@ class DecisionImporter(BaseImporter):
                 self.org_cache[dto.organizationId] = org_exists
 
             if org_exists:
-                org = Organization.objects.only("uid").get(uid=dto.organizationId)
-                org_pk_uid = org.uid
+                org_pk_uid = dto.organizationId
+            elif dto.organizationId in self.missing_entity_cache["organization"]:
+                org_pk_uid = None
             else:
                 # Try to fetch missing org
                 fetched_org_uids = self._fetch_missing_entities(
@@ -655,8 +788,9 @@ class DecisionImporter(BaseImporter):
                 )
                 if fetched_org_uids:
                     org_pk_uid = fetched_org_uids[0]
-                    self.org_cache[org_pk_uid] = True  # Update cache
+                    self._mark_entity_available("organization", org_pk_uid)
                 else:
+                    self._mark_entity_missing("organization", dto.organizationId)
                     logger.warning(
                         f"Organization with uid '{dto.organizationId}' not found and could not be fetched. "
                         f"Decision ADA '{dto.ada}' will be saved with null organization."
@@ -665,43 +799,34 @@ class DecisionImporter(BaseImporter):
 
         # Signers (using uid as PK)
         if dto.signerIds:
-            # Fetch signers' UIDs in one query
-            signers_qs = Signer.objects.filter(uid__in=dto.signerIds).values_list(
-                "uid", flat=True
+            signer_pk_uids, missing_signers = self._partition_related_uids(
+                dto.signerIds, "signer", Signer
             )
-            signer_pk_uids = list(signers_qs)
-
-            # Fetch missing signers on the spot
-            if len(signer_pk_uids) != len(dto.signerIds):
-                missing_signers = set(dto.signerIds) - set(signer_pk_uids)
+            if missing_signers:
                 logger.debug(
                     f"Fetching {len(missing_signers)} missing signers for ADA '{dto.ada}'"
                 )
-
-                # Use the centralized method to fetch missing signers
-                fetched_signer_uids = self._fetch_missing_entities(
-                    missing_signers, "signer"
+                signer_pk_uids.extend(
+                    self._fetch_missing_entities(missing_signers, "signer")
                 )
-                signer_pk_uids.extend(fetched_signer_uids)
+                for uid in missing_signers:
+                    if uid not in self.signer_cache:
+                        self._mark_entity_missing("signer", uid)
 
         # Units (assuming uid is PK)
         if dto.unitIds:
-            # Fetch units' UIDs in one query
-            units_qs = Unit.objects.filter(uid__in=dto.unitIds).values_list(
-                "uid", flat=True
+            unit_pk_uids, missing_units = self._partition_related_uids(
+                dto.unitIds, "unit", Unit
             )
-            unit_pk_uids = list(units_qs)
-
-            if len(unit_pk_uids) != len(dto.unitIds):
-                missing_units = set(dto.unitIds) - set(unit_pk_uids)
+            if missing_units:
                 logger.warning(
-                    f"Could not find all units for ADA '{dto.ada}'. Found {len(unit_pk_uids)} out of {len(dto.unitIds)}. "
+                    f"Could not find all units for ADA '{dto.ada}'. "
                     f"Missing units: {missing_units}"
                 )
-
-                # Use the centralized method to fetch missing units
-                fetched_unit_uids = self._fetch_missing_entities(missing_units, "unit")
-                unit_pk_uids.extend(fetched_unit_uids)
+                unit_pk_uids.extend(self._fetch_missing_entities(missing_units, "unit"))
+                for uid in missing_units:
+                    if uid not in self.unit_cache:
+                        self._mark_entity_missing("unit", uid)
 
         # Act Type (decision type)
         if dto.decisionTypeId:
@@ -754,7 +879,75 @@ class DecisionImporter(BaseImporter):
                 f"Deleted {len(ids_to_delete)} orphan attachments for ADA {decision_instance.ada}."
             )
 
-    @transaction.atomic  # Ensure all operations for a batch succeed or fail together
+    def _import_single_dto(self, dto, external_defaults: dict[str, Any]):
+        """Import one DTO inside its own savepoint.
+
+        Returns True when created, False when updated, and None when skipped.
+        """
+        if not dto.ada:
+            logger.warning(
+                f"Skipping decision DTO with missing ADA. Subject: {dto.subject[:50]}..."
+            )
+            return None
+
+        logger.trace(f"Processing ADA: {dto.ada}")
+        try:
+            with transaction.atomic():
+                return self._write_decision_dto(dto, external_defaults)
+        except Exception as e:
+            logger.exception(f"Failed to import decision ADA '{dto.ada}': {e}")
+            return None
+
+    def _write_decision_dto(self, dto, external_defaults: dict[str, Any]):
+        # 1. Lookup related object PKs (Organization, Signers, Units, ActType)
+        org_uid, signer_uids, unit_uids, decision_type_uid = self._get_related_pks(dto)
+
+        # 2. Prepare direct fields and promoted fields for the Decision model
+        dto_defaults = self._to_defaults(dto)
+        promoted_fields = self._extract_promoted_fields(dto)
+        dto_defaults.update(promoted_fields)
+
+        # Handle organization - this is required in the model, so we skip if missing
+        if org_uid is None:
+            logger.error(f"Cannot import Decision {dto.ada} without an organization")
+            return None
+
+        dto_defaults["organization_id"] = org_uid
+
+        # Add the decision type FK - use the new field name
+        if decision_type_uid:
+            dto_defaults["decision_type_id"] = decision_type_uid
+
+        # Apply caller-supplied defaults (e.g. import_job)
+        dto_defaults.update(external_defaults)
+
+        # Truncate any varchar fields that exceed their column limits
+        # (e.g. organizations stuffing the subject into protocolNumber).
+        self._truncate_long_string_fields(dto_defaults, dto.ada)
+
+        # 3. Create or Update the main Decision object
+        decision_instance, created = self.model.objects.update_or_create(
+            ada=dto.ada, defaults=dto_defaults
+        )
+        if created:
+            logger.trace(f"Created new Decision: {dto.ada}")
+        # else:
+        #     logger.debug(f"Updated existing Decision: {dto.ada}")
+
+        # 4. Handle Many-to-Many relationships
+        decision_instance.signers.set(signer_uids)
+        decision_instance.units.set(unit_uids)
+        # logger.debug(f"Set {len(signer_pks)} signers and {len(unit_pks)} units for {dto.ada}")
+
+        # 5. Handle One-to-Many relationships (Attachments)
+        self._sync_attachments(decision_instance, dto)
+
+        # NOTE: Entity extraction, amounts, and company data fetching
+        # are now handled by DecisionPipelineOrchestrator for better control
+        # and to prevent task bursts. See orchestrator.run_pipeline()
+
+        return created
+
     def import_many(
         self, dtos: Iterable[DecisionDTO], *, defaults: dict[str, Any] | None = None
     ) -> int:
@@ -769,84 +962,36 @@ class DecisionImporter(BaseImporter):
         Returns:
             int: The number of *new* Decision objects created.
         """
-        # Reset org_cache for each batch to prevent extremely large caches across batches
+        # Reset caches for each batch to prevent extremely large caches across batches
         self.org_cache = {}
         self.act_type_cache = {}
+        self.signer_cache = {}
+        self.unit_cache = {}
+        self.missing_entity_cache = {
+            "organization": set(),
+            "signer": set(),
+            "unit": set(),
+        }
+        dtos = list(dtos)
         external_defaults = defaults or {}
+
+        # Resolve all referenced relations once for the batch before the write
+        # transaction and per-decision loop, so no Diavgeia API call runs
+        # inside either one.
+        self._prefetch_related_entities(dtos)
 
         created_count = 0
         processed_count = 0
         skipped_count = 0
 
-        for dto in dtos:
-            processed_count += 1
-            if not dto.ada:
-                logger.warning(
-                    f"Skipping decision DTO with missing ADA. Subject: {dto.subject[:50]}..."
-                )
-                skipped_count += 1
-                continue
-
-            logger.trace(f"Processing ADA: {dto.ada}")
-
-            try:
-                # 1. Lookup related object PKs (Organization, Signers, Units, ActType)
-                org_uid, signer_uids, unit_uids, decision_type_uid = (
-                    self._get_related_pks(dto)
-                )
-
-                # 2. Prepare direct fields and promoted fields for the Decision model
-                dto_defaults = self._to_defaults(dto)
-                promoted_fields = self._extract_promoted_fields(dto)
-                dto_defaults.update(promoted_fields)
-
-                # Handle organization - this is required in the model, so we skip if missing
-                if org_uid is None:
-                    logger.error(
-                        f"Cannot import Decision {dto.ada} without an organization"
-                    )
+        with transaction.atomic():
+            for dto in dtos:
+                processed_count += 1
+                created = self._import_single_dto(dto, external_defaults)
+                if created is None:
                     skipped_count += 1
-                    continue
-
-                dto_defaults["organization_id"] = org_uid
-
-                # Add the decision type FK - use the new field name
-                if decision_type_uid:
-                    dto_defaults["decision_type_id"] = decision_type_uid
-
-                # Apply caller-supplied defaults (e.g. import_job)
-                dto_defaults.update(external_defaults)
-
-                # Truncate any varchar fields that exceed their column limits
-                # (e.g. organizations stuffing the subject into protocolNumber).
-                self._truncate_long_string_fields(dto_defaults, dto.ada)
-
-                # 3. Create or Update the main Decision object
-                decision_instance, created = self.model.objects.update_or_create(
-                    ada=dto.ada, defaults=dto_defaults
-                )
-                if created:
+                elif created:
                     created_count += 1
-                    logger.trace(f"Created new Decision: {dto.ada}")
-                # else:
-                #     logger.debug(f"Updated existing Decision: {dto.ada}")
-
-                # 4. Handle Many-to-Many relationships
-                decision_instance.signers.set(signer_uids)
-                decision_instance.units.set(unit_uids)
-                # logger.debug(f"Set {len(signer_pks)} signers and {len(unit_pks)} units for {dto.ada}")
-
-                # 5. Handle One-to-Many relationships (Attachments)
-                self._sync_attachments(decision_instance, dto)
-
-                # NOTE: Entity extraction, amounts, and company data fetching
-                # are now handled by DecisionPipelineOrchestrator for better control
-                # and to prevent task bursts. See orchestrator.run_pipeline()
-
-            except Exception as e:
-                logger.exception(f"Failed to import decision ADA '{dto.ada}': {e}")
-                skipped_count += 1
-                continue
 
         logger.debug(
             f"Import finished. Processed: {processed_count}. Created: {created_count}. "
