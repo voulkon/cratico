@@ -55,8 +55,11 @@ SNAPSHOT_LOCK_TIMEOUT_SECONDS = 3600
 OCR_RETRY_BACKOFF = (900, 3600, 21600)
 EXTRACTION_RETRY_BACKOFF = (300, 1800, 7200)
 
+# Import phases that actually consume worker/DB capacity and therefore pause
+# counterpart recovery.  A ``pending`` import is only queued and must not
+# pause a running job; with continuous backfill/hourly jobs a pending import
+# is almost always present.
 _ACTIVE_IMPORT_STATUSES = (
-    "pending",
     "running",
     "fetching",
     "splitting",
@@ -124,10 +127,21 @@ def release_job_lock(job_id=None) -> None:
         logger.warning("Counterpart recovery: failed to release job lock")
 
 
+def _pause_phases() -> tuple[str, ...]:
+    """Import statuses that pause counterpart recovery (env-overridable)."""
+    raw = os.environ.get("COUNTERPART_RECOVERY_PAUSE_PHASES")
+    if raw is None:
+        return _ACTIVE_IMPORT_STATUSES
+    return tuple(phase.strip() for phase in raw.split(",") if phase.strip())
+
+
 def _active_import_exists() -> bool:
     from core.models.import_jobs import ImportJob
 
-    return ImportJob.objects.filter(status__in=_ACTIVE_IMPORT_STATUSES).exists()
+    phases = _pause_phases()
+    if not phases:
+        return False
+    return ImportJob.objects.filter(status__in=phases).exists()
 
 
 def _enqueue_task(task, *args, countdown: int = 0, **kwargs) -> None:
@@ -275,8 +289,8 @@ def _run_job(job_id, task_id=None):
 @shared_task(
     bind=True,
     name="core.tasks.tasks_counterpart_recovery.run_counterpart_recovery_job",
-    task_soft_time_limit=1800,
-    task_time_limit=2100,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     task_acks_late=True,
     task_reject_on_worker_lost=True,
 )
