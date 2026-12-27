@@ -8,6 +8,8 @@ from loguru import logger
     name="api.tasks.security.persist_endpoint_access_log",
     max_retries=2,
     default_retry_delay=30,
+    task_soft_time_limit=120,
+    task_time_limit=180,
     acks_late=True,
 )
 def persist_endpoint_access_log(
