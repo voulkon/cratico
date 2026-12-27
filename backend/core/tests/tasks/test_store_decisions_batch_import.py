@@ -26,6 +26,8 @@ from core.services.date_coverage_service import (
 from core.signals import suppress_coverage_signals
 from core.tasks.tasks_decisions_import import store_decisions_from_redis
 from core.tests.utils import create_decision_dto
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 
 pytestmark = pytest.mark.django_db
 
@@ -125,6 +127,34 @@ def test_chunk_imports_all_decisions_in_one_import_many_call(batch_context):
     mock_sleep.assert_not_called()
 
 
+def test_prefetch_loads_existing_relations_once(batch_context):
+    _, _, _, make_dto = batch_context
+    dtos = [make_dto("PREFETCH-1"), make_dto("PREFETCH-2")]
+
+    with patch("core.importers.decisions.DiavgeiaFetcher") as fetcher_cls:
+        with suppress_coverage_signals():
+            with CaptureQueriesContext(connection) as ctx:
+                created = DecisionImporter().import_many(dtos)
+
+    assert created == 2
+    fetcher_cls.assert_not_called()
+
+    sqls = [query["sql"].lower() for query in ctx.captured_queries]
+
+    def prefetch_queries(table, through_table=None):
+        return [
+            sql
+            for sql in sqls
+            if f'from "{table}"' in sql
+            and (through_table is None or through_table not in sql)
+        ]
+
+    assert len(prefetch_queries("core_organization")) == 1
+    assert len(prefetch_queries("core_signer", "core_decision_signers")) == 1
+    assert len(prefetch_queries("core_unit", "core_decision_units")) == 1
+    assert len(prefetch_queries("core_acttype")) == 1
+
+
 def test_deferred_coverage_recomputed_after_batch(batch_context):
     _, signers, _, make_dto = batch_context
     dtos = [
@@ -149,6 +179,22 @@ def test_deferred_coverage_recomputed_after_batch(batch_context):
         date=ISSUE_DATE.date(), signer_id=signers[1].uid
     )
     assert only_one.decision_count == 1
+
+
+def test_coverage_recompute_uses_bulk_counts_not_per_decision_signals(batch_context):
+    _, _, _, make_dto = batch_context
+    dtos = [make_dto("COUNT-1"), make_dto("COUNT-2")]
+
+    with CaptureQueriesContext(connection) as ctx:
+        result, _, _ = _run_store(dtos)
+
+    assert result["status"] == "success"
+    count_queries = [
+        query["sql"]
+        for query in ctx.captured_queries
+        if "count(" in query["sql"].lower()
+    ]
+    assert len(count_queries) == 2
 
 
 def test_suppress_coverage_signals_skips_date_coverage_updates(batch_context):
