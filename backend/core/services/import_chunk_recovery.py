@@ -13,6 +13,8 @@ The DB chunk counters are never trusted as the source of truth: per-chunk
 outcomes recorded by :class:`RedisDecisionCache` are reconciled into them.
 """
 
+import os
+import time
 from typing import Any, Dict, List, Optional
 
 from core.models.import_jobs import ImportJob
@@ -25,6 +27,28 @@ from loguru import logger
 CHUNK_REDISPATCH_MAX_PER_JOB = 50
 CHUNK_REDISPATCH_STAGGER_SECONDS = 0.5
 CHUNK_REDISPATCH_MAX_DELAY_SECONDS = 60.0
+
+# A dispatched chunk is given this long to finish before the watchdog treats
+# it as lost and redispatches it.  Must be longer than a normal chunk run.
+CHUNK_DISPATCH_LEASE_SECONDS = 1800
+
+
+def _env_int(name: str, default: int) -> int:
+    try:
+        return int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def _redispatch_max_per_job() -> int:
+    return max(1, _env_int("IMPORT_CHUNK_REDISPATCH_MAX", CHUNK_REDISPATCH_MAX_PER_JOB))
+
+
+def _dispatch_lease_seconds() -> int:
+    return max(
+        1,
+        _env_int("IMPORT_CHUNK_DISPATCH_LEASE_SECONDS", CHUNK_DISPATCH_LEASE_SECONDS),
+    )
 
 
 class ImportChunkRecoveryService:
@@ -42,6 +66,7 @@ class ImportChunkRecoveryService:
                 "job_id": job.id,
                 "missing": max(missing, 0),
                 "recoverable": [],
+                "in_flight": [],
                 "lost": [],
                 "accounted": {},
             }
@@ -64,11 +89,20 @@ class ImportChunkRecoveryService:
         # without needing action.
         recorded_unreported = max(0, len(states) - reported)
 
-        recoverable = sorted(
+        pending_indexes = sorted(index for index in key_indexes if index not in states)
+        dispatched = self.cache.get_job_chunk_dispatched(job.id)
+        now = time.time()
+        lease = _dispatch_lease_seconds()
+        in_flight = [
             index
-            for index in key_indexes
-            if index not in states
-        )[:missing]
+            for index in pending_indexes
+            if index in dispatched and (now - dispatched[index]) < lease
+        ]
+        in_flight_set = set(in_flight)
+        recoverable_budget = max(0, missing - len(in_flight))
+        recoverable = [
+            index for index in pending_indexes if index not in in_flight_set
+        ][:recoverable_budget]
 
         lost_candidates = [
             index
@@ -76,7 +110,8 @@ class ImportChunkRecoveryService:
             if index not in states and index not in key_indexes
         ]
         lost_count = max(
-            0, missing - len(recoverable) - recorded_unreported
+            0,
+            missing - len(recoverable) - len(in_flight) - recorded_unreported,
         )
         lost = lost_candidates[:lost_count]
 
@@ -86,6 +121,7 @@ class ImportChunkRecoveryService:
             "reported": reported,
             "recorded_unreported": recorded_unreported,
             "recoverable": recoverable,
+            "in_flight": in_flight,
             "lost": lost,
             "accounted": states,
         }
@@ -97,9 +133,16 @@ class ImportChunkRecoveryService:
         """
         snapshot = self.inspect_job(job)
         if snapshot["missing"] <= 0:
-            return {"status": "ok", "job_id": job.id, "missing": 0, "dispatched": []}
+            return {
+                "status": "ok",
+                "job_id": job.id,
+                "missing": 0,
+                "dispatched": [],
+                "in_flight": [],
+            }
 
         recoverable: List[int] = snapshot["recoverable"]
+        in_flight: List[int] = snapshot.get("in_flight", [])
         lost: List[int] = snapshot["lost"]
 
         # Account for payloads that can never be recovered.  Recording the
@@ -110,10 +153,11 @@ class ImportChunkRecoveryService:
             if self.cache.mark_chunk_state(job.id, index, "failed"):
                 newly_lost += 1
 
-        # Nothing to redispatch, and at least one payload is gone: close the
-        # job with an explicit reason before reconciling counters.  This keeps
-        # the failure visible instead of silently becoming a normal completion.
-        if newly_lost and not recoverable:
+        # Nothing to redispatch, no in-flight chunk left, and at least one
+        # payload is gone: close the job with an explicit reason before
+        # reconciling counters.  This keeps the failure visible instead of
+        # silently becoming a normal completion.
+        if newly_lost and not recoverable and not in_flight:
             reason = (
                 f"Chunk watchdog: {len(lost)} chunk(s) have no recoverable "
                 f"payload in Redis"
@@ -128,7 +172,8 @@ class ImportChunkRecoveryService:
             )
             job.refresh_from_db()
             logger.error(
-                f"ImportChunkRecovery: Job #{job.id} abandoned as {status} — {reason}"
+                f"IMPORT_ALERT ImportChunkRecovery: Job #{job.id} abandoned as "
+                f"{status}: {reason}"
             )
             return {
                 "status": "abandoned",
@@ -140,7 +185,7 @@ class ImportChunkRecoveryService:
 
         if newly_lost:
             # Make the loss visible in the counters immediately; the job still
-            # cannot finalise while recoverable chunks are outstanding.
+            # cannot finalise while recoverable or in-flight chunks remain.
             states = self.cache.get_job_chunk_states(job.id)
             job.reconcile_chunk_counters(
                 completed=sum(
@@ -153,14 +198,15 @@ class ImportChunkRecoveryService:
         dispatched_chunk_ids: List[str] = []
 
         if recoverable and dispatch:
-            to_dispatch = recoverable[:CHUNK_REDISPATCH_MAX_PER_JOB]
-
-            # Debounce the next watchdog run: a job that was just handed work
-            # is no longer stalled.
-            job.touch_progress()
+            to_dispatch = recoverable[:_redispatch_max_per_job()]
 
             from core.tasks.tasks_decisions_import import store_decisions_from_redis
 
+            # Selection excludes chunks dispatched within the lease window, so
+            # each tick advances to new chunks without repeating in-flight work.
+            # last_progress_at is intentionally untouched: only a completed or
+            # failed chunk may reset the stall clock.
+            now = time.time()
             for position, index in enumerate(to_dispatch):
                 chunk_id = f"{job.id}_chunk_{index}"
                 delay_seconds = min(
@@ -172,12 +218,14 @@ class ImportChunkRecoveryService:
                     job_id=job.id,
                     delay_seconds=delay_seconds,
                 )
+                self.cache.mark_chunk_dispatched(job.id, index, now)
                 dispatched_chunk_ids.append(chunk_id)
 
             logger.warning(
                 f"IMPORT_ALERT ImportChunkRecovery: Job #{job.id} redispatched "
                 f"{len(dispatched_chunk_ids)}/{len(recoverable)} surviving chunks "
-                f"({len(lost)} lost, {job.chunks_completed + job.chunks_failed}"
+                f"({len(in_flight)} in flight, {len(lost)} lost, "
+                f"{job.chunks_completed + job.chunks_failed}"
                 f"/{job.total_chunks} reported)"
             )
             return {
@@ -185,6 +233,19 @@ class ImportChunkRecoveryService:
                 "job_id": job.id,
                 "dispatched": dispatched_chunk_ids,
                 "remaining": len(recoverable) - len(to_dispatch),
+                "in_flight": len(in_flight),
+                "lost": lost,
+                "newly_lost": newly_lost,
+            }
+
+        # Nothing to dispatch now, but chunks are still in flight within their
+        # lease: wait for them instead of declaring the job abandoned.
+        if in_flight:
+            return {
+                "status": "waiting",
+                "job_id": job.id,
+                "in_flight": len(in_flight),
+                "recoverable": recoverable,
                 "lost": lost,
                 "newly_lost": newly_lost,
             }
@@ -214,7 +275,8 @@ class ImportChunkRecoveryService:
             )
             status = job.mark_chunks_abandoned(reason)
             logger.error(
-                f"ImportChunkRecovery: Job #{job.id} abandoned as {status} — {reason}"
+                f"IMPORT_ALERT ImportChunkRecovery: Job #{job.id} abandoned as "
+                f"{status}: {reason}"
             )
             return {
                 "status": "abandoned",
@@ -225,8 +287,8 @@ class ImportChunkRecoveryService:
             }
 
         logger.warning(
-            f"ImportChunkRecovery: Job #{job.id} counters reconciled from "
-            f"chunk state ({completed} completed, {failed} failed)"
+            f"IMPORT_ALERT ImportChunkRecovery: Job #{job.id} counters reconciled "
+            f"from chunk state ({completed} completed, {failed} failed)"
         )
         return {
             "status": "reconciled",

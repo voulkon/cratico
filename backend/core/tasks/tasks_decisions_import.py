@@ -88,6 +88,8 @@ def _log_import_progress(
 @shared_task(
     bind=True,
     max_retries=3,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -307,6 +309,7 @@ def fetch_daily_decisions_to_redis(
             redis_cache.store_chunk(
                 chunk_id=chunk_id, decisions=chunk_decisions, metadata=metadata
             )
+            redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
             # Dispatch storage task with internal delay to prevent race conditions
             delay_seconds = random.uniform(0.1, 2.0)
@@ -405,6 +408,8 @@ def fetch_daily_decisions_to_redis(
 @shared_task(
     bind=True,
     max_retries=3,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -568,6 +573,7 @@ def fetch_hourly_decisions_to_redis(self, job_id: int, retry_attempt: int = 0):
             redis_cache.store_chunk(
                 chunk_id=chunk_id, decisions=chunk_decisions, metadata=metadata
             )
+            redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
             delay_seconds = random.uniform(0.1, 2.0)
 
@@ -669,6 +675,8 @@ def fetch_hourly_decisions_to_redis(self, job_id: int, retry_attempt: int = 0):
 @shared_task(
     bind=True,
     max_retries=5,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -1090,6 +1098,8 @@ def store_decisions_from_redis(
 @shared_task(
     bind=True,
     max_retries=5,
+    task_soft_time_limit=120,
+    task_time_limit=180,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -1109,7 +1119,8 @@ def store_decisions_from_pickle(self, pickle_file: str, **kwargs):
     )
 
 
-@shared_task(bind=True, acks_late=True, reject_on_worker_lost=True)
+@shared_task(bind=True, acks_late=True, reject_on_worker_lost=True,
+             task_soft_time_limit=1500, task_time_limit=1740)
 def fetch_daily_decisions_distributed(
     self,
     target_date_str: str,

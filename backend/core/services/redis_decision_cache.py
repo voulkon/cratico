@@ -22,9 +22,12 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 # Import centralized Redis key functions
+import time
+
 from api.redis_keys import (
     IMPORT_CHUNK_PREFIX,
     IMPORT_CHUNKS_EXPIRE,
+    get_import_chunk_dispatch_key,
     get_import_chunk_key,
     get_import_chunk_scan_pattern,
     get_import_chunk_state_key,
@@ -209,6 +212,8 @@ class RedisDecisionCache:
         try:
             added = self.redis_client.hsetnx(key, str(chunk_index), outcome)
             self.redis_client.expire(key, IMPORT_CHUNKS_EXPIRE)
+            # A terminal outcome ends any dispatch lease for this chunk.
+            self.clear_chunk_dispatched(job_id, chunk_index)
             return bool(added)
         except Exception as e:
             logger.error(f"[ERROR] Failed to record chunk state {job_id}/{chunk_index}: {e}")
@@ -243,6 +248,49 @@ class RedisDecisionCache:
         if chunk_index is None:
             return
         self.redis_client.hdel(get_import_chunk_state_key(job_id), str(chunk_index))
+
+    # ── Per-chunk dispatch tracking ──────────────────────────────────
+    # Terminal state says a chunk finished.  Dispatch state says a chunk
+    # was handed to the broker and may still be running, so the watchdog
+    # does not redispatch it until the lease expires.
+    def mark_chunk_dispatched(
+        self,
+        job_id: int,
+        chunk_index: Optional[int],
+        dispatched_at: Optional[float] = None,
+    ) -> None:
+        if chunk_index is None:
+            return
+        key = get_import_chunk_dispatch_key(job_id)
+        try:
+            self.redis_client.hset(
+                key,
+                str(chunk_index),
+                f"{dispatched_at if dispatched_at is not None else time.time():.3f}",
+            )
+            self.redis_client.expire(key, IMPORT_CHUNKS_EXPIRE)
+        except Exception as e:
+            logger.error(
+                f"[ERROR] Failed to record chunk dispatch {job_id}/{chunk_index}: {e}"
+            )
+
+    def clear_chunk_dispatched(self, job_id: int, chunk_index: Optional[int]) -> None:
+        if chunk_index is None:
+            return
+        self.redis_client.hdel(get_import_chunk_dispatch_key(job_id), str(chunk_index))
+
+    def get_job_chunk_dispatched(self, job_id: int) -> Dict[int, float]:
+        """Return ``{chunk_index: dispatched_at_epoch}`` for in-flight chunks."""
+        raw = self.redis_client.hgetall(get_import_chunk_dispatch_key(job_id)) or {}
+        dispatched: Dict[int, float] = {}
+        for field, value in raw.items():
+            try:
+                index = int(field.decode("utf-8") if isinstance(field, bytes) else field)
+                epoch = float(value.decode("utf-8") if isinstance(value, bytes) else value)
+            except (TypeError, ValueError):
+                continue
+            dispatched[index] = epoch
+        return dispatched
 
     def list_job_chunk_ids(self, job_id: int) -> List[str]:
         """List the chunk IDs (without the Redis prefix) still stored for a job.
@@ -312,8 +360,9 @@ class RedisDecisionCache:
         job_key = get_import_job_metadata_key(job_id)
         self.redis_client.delete(job_key)
 
-        # Delete per-chunk accounting state
+        # Delete per-chunk accounting and dispatch state
         self.redis_client.delete(get_import_chunk_state_key(job_id))
+        self.redis_client.delete(get_import_chunk_dispatch_key(job_id))
 
         # Find and delete all chunk keys for this job
         # Pattern: import:chunk:{job_id}_chunk_*

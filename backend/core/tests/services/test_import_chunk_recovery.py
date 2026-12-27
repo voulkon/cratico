@@ -9,11 +9,12 @@ Covers:
 - stalled chunk/fetch job selection.
 """
 
+import time
 from datetime import date, timedelta
 from unittest.mock import Mock, patch
 
 import pytest
-from api.redis_keys import IMPORT_CHUNK_PREFIX
+from api.redis_keys import IMPORT_CHUNK_PREFIX, get_import_chunk_dispatch_key
 from core.models.import_jobs import ImportJob, ImportJobStatus, ImportJobType
 from core.services.import_chunk_recovery import ImportChunkRecoveryService
 from core.tasks.tasks_auto_import import recover_stalled_import_jobs_task
@@ -142,6 +143,122 @@ class TestImportChunkRecoveryService:
         assert job.chunks_completed == 66
         assert job.chunks_failed == 14
         assert job.status == ImportJobStatus.PARTIALLY_COMPLETED
+
+    def test_recover_job_dispatches_new_chunks_on_next_tick(self, monkeypatch):
+        monkeypatch.setenv("IMPORT_CHUNK_REDISPATCH_MAX", "2")
+        job = self._job(total_chunks=4, chunks_completed=0)
+        fake = FakeRedis(
+            keys=[
+                f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_{index}"
+                for index in range(4)
+            ],
+        )
+        service = ImportChunkRecoveryService(cache=make_cache(fake))
+
+        with patch(
+            "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+        ) as task:
+            first = service.recover_job(job)
+            second = service.recover_job(job)
+
+        assert first["dispatched"] == [f"{job.id}_chunk_0", f"{job.id}_chunk_1"]
+        assert second["dispatched"] == [f"{job.id}_chunk_2", f"{job.id}_chunk_3"]
+        assert task.delay.call_count == 4
+
+    def test_recover_job_redispatches_after_lease_expiry(self):
+        job = self._job(total_chunks=1, chunks_completed=0)
+        fake = FakeRedis(
+            keys=[f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_0"],
+            states={
+                get_import_chunk_dispatch_key(job.id): {
+                    "0": f"{time.time() - 99999:.3f}"
+                }
+            },
+        )
+        service = ImportChunkRecoveryService(cache=make_cache(fake))
+
+        with patch(
+            "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+        ) as task:
+            result = service.recover_job(job)
+
+        assert result["status"] == "redispatched"
+        assert result["dispatched"] == [f"{job.id}_chunk_0"]
+        task.delay.assert_called_once()
+
+    def test_inspect_job_excludes_fresh_dispatched_chunks(self):
+        job = self._job(total_chunks=2, chunks_completed=0)
+        fake = FakeRedis(
+            keys=[
+                f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_0",
+                f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_1",
+            ],
+            states={
+                get_import_chunk_dispatch_key(job.id): {"0": f"{time.time():.3f}"}
+            },
+        )
+        service = ImportChunkRecoveryService(cache=make_cache(fake))
+
+        snapshot = service.inspect_job(job)
+
+        assert snapshot["in_flight"] == [0]
+        assert snapshot["recoverable"] == [1]
+
+    def test_recover_job_waits_for_in_flight_chunks(self):
+        job = self._job(total_chunks=1, chunks_completed=0)
+        fake = FakeRedis(
+            keys=[f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_0"],
+            states={
+                get_import_chunk_dispatch_key(job.id): {"0": f"{time.time():.3f}"}
+            },
+        )
+        service = ImportChunkRecoveryService(cache=make_cache(fake))
+
+        with patch(
+            "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+        ) as task:
+            result = service.recover_job(job)
+
+        assert result["status"] == "waiting"
+        assert result["in_flight"] == 1
+        task.delay.assert_not_called()
+        job.refresh_from_db()
+        assert job.status == ImportJobStatus.PROCESSING
+
+    def test_recover_job_does_not_touch_progress_on_dispatch(self):
+        old_progress = timezone.now() - timedelta(minutes=30)
+        job = self._job(
+            total_chunks=1,
+            chunks_completed=0,
+            last_progress_at=old_progress,
+        )
+        fake = FakeRedis(keys=[f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_0"])
+        service = ImportChunkRecoveryService(cache=make_cache(fake))
+
+        with patch(
+            "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+        ):
+            service.recover_job(job)
+
+        job.refresh_from_db()
+        assert job.last_progress_at == old_progress
+
+    def test_recover_job_marks_dispatch_and_clears_on_completion(self):
+        job = self._job(total_chunks=1, chunks_completed=0)
+        fake = FakeRedis(keys=[f"{IMPORT_CHUNK_PREFIX}{job.id}_chunk_0"])
+        cache = make_cache(fake)
+        service = ImportChunkRecoveryService(cache=cache)
+
+        with patch(
+            "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+        ):
+            service.recover_job(job)
+
+        assert 0 in cache.get_job_chunk_dispatched(job.id)
+
+        cache.mark_chunk_state(job.id, 0, "completed")
+
+        assert cache.get_job_chunk_dispatched(job.id) == {}
 
     def test_counter_reconciliation_is_clamped_to_total(self):
         """Recorded outcomes from both sides of a deploy must not exceed total."""
