@@ -113,6 +113,8 @@ def test_ops_control_tower_dashboard_contract():
         assert metric in combined, metric
     assert '|= "OPS_STATUS"' in combined
     assert 'environment=~"$environment"' in combined
+    assert 'environment=~"$environment"}[5m])' in combined
+    assert 'container_memory_working_set_bytes{name=~"$worker_name", environment=~"$environment"}' in combined
     for panel in dashboard["panels"]:
         for target in panel.get("targets", []):
             expr = target.get("expr", "")

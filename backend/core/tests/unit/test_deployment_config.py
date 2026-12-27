@@ -121,3 +121,9 @@ def test_prometheus_cadvisor_job_is_tuned_and_aliases_container_name():
         and item.get("target_label") == "container_name"
         for item in relabel
     )
+    environment_labels = {
+        item.get("replacement")
+        for item in relabel
+        if item.get("target_label") == "environment"
+    }
+    assert {"production", "development"} <= environment_labels
