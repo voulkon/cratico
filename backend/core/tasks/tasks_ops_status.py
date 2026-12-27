@@ -2,15 +2,19 @@
 
 import json
 import os
-from datetime import timedelta
+from datetime import date, timedelta
 
 from celery import shared_task
+from django.core.cache import cache
 from django.utils import timezone
 from loguru import logger
 
 RECENT_RATE_WINDOW_MINUTES = 15
 SNAPSHOT_ACTIVE_IMPORT_LIMIT = 20
 SNAPSHOT_ACTIVE_COUNTERPART_LIMIT = 20
+NEXT_BACKFILL_TARGET_CACHE_KEY = "ops_status:next_backfill_target"
+NEXT_BACKFILL_LOCK_TTL_SECONDS = 120
+DEFAULT_NEXT_BACKFILL_TTL_SECONDS = 3600
 
 
 def _import_goal(job) -> str:
@@ -30,6 +34,50 @@ def _rate_and_eta(remaining: int, recent_finished: int, window_minutes: int):
     return round(per_minute, 3), round(remaining / per_minute, 1)
 
 
+def _next_backfill_target():
+    """Cached next-backfill lookup; the scan can take tens of seconds."""
+    from core.tasks.tasks_auto_import import find_next_oldest_missing_day
+
+    try:
+        ttl = int(
+            os.environ.get(
+                "OPS_STATUS_NEXT_BACKFILL_TTL_SECONDS",
+                DEFAULT_NEXT_BACKFILL_TTL_SECONDS,
+            )
+        )
+    except (TypeError, ValueError):
+        ttl = DEFAULT_NEXT_BACKFILL_TTL_SECONDS
+
+    lock_key = f"{NEXT_BACKFILL_TARGET_CACHE_KEY}:lock"
+    if ttl > 0:
+        try:
+            cached = cache.get(NEXT_BACKFILL_TARGET_CACHE_KEY)
+            if cached is not None:
+                return date.fromisoformat(cached) if cached else None
+            if not cache.add(lock_key, "1", NEXT_BACKFILL_LOCK_TTL_SECONDS):
+                return None
+        except Exception:
+            logger.warning("OPS_STATUS: cache unavailable for next backfill target")
+
+    try:
+        target = find_next_oldest_missing_day()
+    except Exception:
+        logger.exception("OPS_STATUS: next backfill target lookup failed")
+        target = None
+
+    if ttl > 0:
+        try:
+            cache.set(
+                NEXT_BACKFILL_TARGET_CACHE_KEY,
+                str(target) if target else "",
+                ttl,
+            )
+            cache.delete(lock_key)
+        except Exception:
+            pass
+    return target
+
+
 def build_ops_status_snapshot(now=None) -> dict:
     from core.models.counterpart_recovery_job import (
         ACTIVE_JOB_STATUSES,
@@ -37,7 +85,6 @@ def build_ops_status_snapshot(now=None) -> dict:
         CounterpartRecoveryJobResult,
     )
     from core.models.import_jobs import ImportJob, ImportJobStatus
-    from core.tasks.tasks_auto_import import find_next_oldest_missing_day
 
     now = now or timezone.now()
     window_minutes = int(
@@ -62,11 +109,7 @@ def build_ops_status_snapshot(now=None) -> dict:
     pending_count = pending_qs.count()
     oldest_pending = pending_qs.first()
 
-    try:
-        next_target = find_next_oldest_missing_day()
-    except Exception:
-        logger.exception("OPS_STATUS: next backfill target lookup failed")
-        next_target = None
+    next_target = _next_backfill_target()
 
     cutoff = now - timedelta(minutes=window_minutes)
     counterpart_jobs = []

@@ -2,9 +2,12 @@
 
 import json
 from datetime import date, timedelta
+from unittest.mock import Mock
 
 import pytest
 from conftest import DecisionFactory
+from django.core.cache import cache
+from django.test import override_settings
 from django.utils import timezone
 
 from core.models.counterpart_recovery_job import (
@@ -17,11 +20,27 @@ from core.models.counterpart_recovery_job import (
 )
 from core.models.import_jobs import ImportJob, ImportJobStatus, ImportJobType
 from core.tasks.tasks_ops_status import (
+    NEXT_BACKFILL_TARGET_CACHE_KEY,
     build_ops_status_snapshot,
     ops_status_snapshot_task,
 )
 
 pytestmark = pytest.mark.django_db
+
+LOCMEM_CACHES = {
+    "default": {
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "ops-status-snapshot-tests",
+    }
+}
+
+
+@pytest.fixture(autouse=True)
+def _locmem_cache():
+    with override_settings(CACHES=LOCMEM_CACHES):
+        cache.clear()
+        yield
+        cache.clear()
 
 
 def _import_job(import_type, status, start_date, **kwargs):
@@ -75,6 +94,21 @@ def test_snapshot_includes_active_import_goals_and_pending_queue(monkeypatch):
         "oldest_goal": "Backfill 2020-12-29",
     }
     assert snapshot["next_backfill_target"] == "2020-12-31"
+
+
+def test_next_backfill_target_is_cached(monkeypatch):
+    lookup = Mock(return_value=date(2020, 12, 31))
+    monkeypatch.setattr(
+        "core.tasks.tasks_auto_import.find_next_oldest_missing_day", lookup
+    )
+
+    first = build_ops_status_snapshot()
+    second = build_ops_status_snapshot()
+
+    assert first["next_backfill_target"] == "2020-12-31"
+    assert second["next_backfill_target"] == "2020-12-31"
+    assert lookup.call_count == 1
+    assert cache.get(NEXT_BACKFILL_TARGET_CACHE_KEY) == "2020-12-31"
 
 
 def test_snapshot_for_pending_only_queue(monkeypatch):
