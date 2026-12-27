@@ -80,6 +80,9 @@ def test_split_workers_define_queues_limits_and_concurrency(compose_name):
         assert _env_value(
             service["environment"], "CELERY_WORKER_MAX_MEMORY_PER_CHILD"
         ), service_name
+        healthcheck_test = " ".join(service["healthcheck"]["test"])
+        assert "pgrep" in healthcheck_test, service_name
+        assert "inspect ping" not in healthcheck_test, service_name
 
     assert {"celery", "import_chunks", "pipeline", "counterpart_recovery"} <= all_queues
 
