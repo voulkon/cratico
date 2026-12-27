@@ -112,6 +112,13 @@ def test_ops_control_tower_dashboard_contract():
     for metric in REQUIRED_PROMQL_METRICS:
         assert metric in combined, metric
     assert '|= "OPS_STATUS"' in combined
+    assert 'environment=~"$environment"' in combined
+    for panel in dashboard["panels"]:
+        for target in panel.get("targets", []):
+            expr = target.get("expr", "")
+            if expr.startswith("{"):
+                # Loki rejects a selector whose only matcher can match empty.
+                assert "service=" in expr, panel.get("title")
 
 
 def test_all_dashboards_parse():
