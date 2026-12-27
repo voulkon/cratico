@@ -108,12 +108,14 @@ def _env_int(name: str, default: int) -> int:
 def _default_concurrency(mode: str, allow_ocr: bool) -> int:
     if mode == RecoveryJobMode.APPLY and not allow_ocr:
         return max(1, _env_int("COUNTERPART_RECOVERY_FETCH_CONCURRENCY", 4))
+    if mode == RecoveryJobMode.APPLY and allow_ocr:
+        return max(1, _env_int("COUNTERPART_RECOVERY_OCR_CONCURRENCY", 1))
     return 1
 
 
 def _default_cooldown(mode: str, allow_ocr: bool) -> int:
     if mode == RecoveryJobMode.APPLY and allow_ocr:
-        return 30
+        return max(0, _env_int("COUNTERPART_RECOVERY_OCR_COOLDOWN_SECONDS", 30))
     return 0
 
 
