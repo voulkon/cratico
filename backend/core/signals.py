@@ -1,4 +1,6 @@
 from collections import defaultdict
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 # Add a decorator to prevent recursive signal calls
 from functools import wraps
@@ -25,6 +27,26 @@ _signal_metrics = {
     "lock": Lock(),
     "batch_counters": defaultdict(int),
 }
+
+# Bulk imports suppress per-decision coverage COUNT queries and recompute
+# DateCoverage once per affected (date, organization) and (date, signer) pair.
+_coverage_signals_suppressed = ContextVar(
+    "coverage_signals_suppressed", default=False
+)
+
+
+@contextmanager
+def suppress_coverage_signals():
+    """Disable DateCoverage signal updates for the current execution context."""
+    token = _coverage_signals_suppressed.set(True)
+    try:
+        yield
+    finally:
+        _coverage_signals_suppressed.reset(token)
+
+
+def coverage_signals_suppressed() -> bool:
+    return _coverage_signals_suppressed.get()
 
 
 def record_signal_metric(operation, entity_type, date_obj=None):
@@ -69,6 +91,8 @@ def prevent_recursion(signal_handler):
 @prevent_recursion
 def update_organization_coverage(sender, instance, **kwargs):
     """Update DateCoverage when a Decision is created or modified"""
+    if coverage_signals_suppressed():
+        return
     if not instance.organization or not instance.issue_date:
         return
 
@@ -120,6 +144,8 @@ def update_organization_coverage(sender, instance, **kwargs):
 @prevent_recursion
 def update_signer_coverage(sender, instance, action, pk_set, **kwargs):
     """Update DateCoverage for signers when relationships change"""
+    if coverage_signals_suppressed():
+        return
     if action not in ("post_add", "post_remove"):
         return
 
@@ -167,6 +193,8 @@ def update_signer_coverage(sender, instance, action, pk_set, **kwargs):
 @prevent_recursion
 def update_coverage_on_delete(sender, instance, **kwargs):
     """Update DateCoverage when a Decision is deleted"""
+    if coverage_signals_suppressed():
+        return
     if not instance.issue_date:
         return
 
