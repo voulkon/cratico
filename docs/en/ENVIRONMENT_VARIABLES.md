@@ -75,6 +75,7 @@ This document provides a comprehensive reference for all environment variables u
 |----------|----------|---------|-------------|
 | `RABBITMQ_USER` | Yes | `guest` | RabbitMQ username |
 | `RABBITMQ_PASSWORD` | Yes | `guest` | RabbitMQ password |
+| `RABBITMQ_NODENAME` | No (pinned in compose) | `rabbit@rabbitmq` | Fixed RabbitMQ node name. Must stay constant across container recreates or queued messages are lost. Pair with `hostname: rabbitmq`. |
 | `CELERY_BROKER_URL` | No | Auto-generated | Full AMQP broker URL. Format: `amqp://user:pass@host:5672//` |
 
 ### Celery Worker Configuration
@@ -82,6 +83,7 @@ This document provides a comprehensive reference for all environment variables u
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `CELERY_CONCURRENCY` | No | CPU count | Number of concurrent worker processes |
+| `CELERY_QUEUES` | No | `celery,counterpart_recovery` | Comma-separated queues consumed by the worker (`import_chunks`, `pipeline`, `counterpart_recovery`, `celery`). |
 | `CELERY_WORKER_MAX_MEMORY_PER_CHILD` | No | `2000000` KB | Max memory per child process (KB) |
 | `CELERY_WORKER_MAX_TASKS_PER_CHILD` | No | `200` | Max tasks per child before restart |
 | `LIGHT_WORKER` | No | `false` | Use lightweight worker without PDF processing dependencies |

@@ -128,12 +128,14 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management
     container_name: diavgeia_rabbitmq
+    hostname: rabbitmq
     expose:
       - "5672"   # AMQP
       - "15672"  # Management UI
     environment:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_NODENAME=rabbit@rabbitmq
     networks:
       - diavgeia-net
     volumes:

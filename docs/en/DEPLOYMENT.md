@@ -687,6 +687,38 @@ curl http://opensearch:9200/_cluster/health?pretty
 
 ---
 
+## RabbitMQ Node Name and Mnesia
+
+RabbitMQ derives its node name from the container hostname. A container
+recreate with a new hostname starts a fresh Mnesia node and ignores the old
+queues even though the volume persists. Every compose file therefore pins:
+
+```yaml
+hostname: rabbitmq
+environment:
+  - RABBITMQ_NODENAME=rabbit@rabbitmq
+```
+
+Keep the same two settings in the Coolify resource definition. Apply the
+change when the `celery` queue is empty; the first start under the pinned name
+creates a clean `rabbit@rabbitmq` database.
+
+Verification after a deploy:
+
+```bash
+docker exec $RAB rabbitmqctl cluster_status
+docker exec $RAB ls /var/lib/rabbitmq/mnesia
+```
+
+`cluster_status` must show `rabbit@rabbitmq` before and after a recreate, and
+no new `rabbit@<container-id>` directory may appear in `mnesia`. Old
+`rabbit@<id>*` directories can be removed after the switch once no messages
+are needed.
+
+Do not recreate RabbitMQ during an active import: queued messages live in the
+broker, and the only recovery is the chunk watchdog or
+`retry_import_chunks --all-missing`.
+
 ## Maintenance
 
 ### Updating the Application
