@@ -291,8 +291,11 @@ services:
   #   control: always-available beat tasks, watchdogs and sweepers (celery)
   #   import:  fetch, chunk storage and post-import chain (import_chunks)
   #   heavy:   Docling/OCR/AI and counterpart recovery (pipeline, counterpart_recovery)
-  # Per-stack limits: 512m + 1280m + 3g = 4.75 GiB, 0.25 + 0.5 + 2.0 = 2.75 CPUs.
+  # Per-stack limits: 768m + 1536m + 3g = 5.25 GiB, 0.5 + 0.75 + 2.0 = 3.25 CPUs.
   # Every limit is env-overridable so prod and dev can be tuned separately.
+  # Healthchecks use a cheap process probe, not `celery inspect ping`: that
+  # spawns a full Django/Celery process per check and starves startup under CPU
+  # caps. Consumer loss is caught by the RabbitMQ alerts instead.
   worker-control:
     build:
       context: .
@@ -302,8 +305,8 @@ services:
     container_name: diavgeia_worker_control
     restart: always
     stop_grace_period: 30s
-    cpus: "${WORKER_CONTROL_CPUS:-0.25}"
-    mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-512m}"
+    cpus: "${WORKER_CONTROL_CPUS:-0.5}"
+    mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
     networks:
       - internal
@@ -316,13 +319,13 @@ services:
       <<: *worker-env
       CELERY_QUEUES: "celery"
       CELERY_CONCURRENCY: "${CELERY_CONTROL_CONCURRENCY:-2}"
-      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_CONTROL_MAX_MEMORY_PER_CHILD:-200000}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_CONTROL_MAX_MEMORY_PER_CHILD:-250000}"
     healthcheck:
-      test: ["CMD-SHELL", "celery -A diavgeia_project inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
-      start_period: 120s
+      start_period: 300s
     labels:
       autoheal: "true"
 
@@ -335,8 +338,8 @@ services:
     container_name: diavgeia_worker_import
     restart: always
     stop_grace_period: 30s
-    cpus: "${WORKER_IMPORT_CPUS:-0.5}"
-    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1280m}"
+    cpus: "${WORKER_IMPORT_CPUS:-0.75}"
+    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1536m}"
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
     networks:
       - internal
@@ -351,11 +354,11 @@ services:
       CELERY_CONCURRENCY: "${CELERY_IMPORT_CONCURRENCY:-4}"
       CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_IMPORT_MAX_MEMORY_PER_CHILD:-280000}"
     healthcheck:
-      test: ["CMD-SHELL", "celery -A diavgeia_project inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
-      start_period: 120s
+      start_period: 300s
     labels:
       autoheal: "true"
 
@@ -384,11 +387,11 @@ services:
       CELERY_CONCURRENCY: "${CELERY_HEAVY_CONCURRENCY:-2}"
       CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_HEAVY_MAX_MEMORY_PER_CHILD:-1000000}"
     healthcheck:
-      test: ["CMD-SHELL", "celery -A diavgeia_project inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
-      start_period: 120s
+      start_period: 300s
     labels:
       autoheal: "true"
 

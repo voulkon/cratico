@@ -267,8 +267,8 @@ services:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_control
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
-    cpus: "${WORKER_CONTROL_CPUS:-0.25}"
-    mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-512m}"
+    cpus: "${WORKER_CONTROL_CPUS:-0.5}"
+    mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
     networks:
       - diavgeia-net
     volumes:
@@ -284,7 +284,15 @@ services:
       <<: *worker-env
       CELERY_QUEUES: "celery"
       CELERY_CONCURRENCY: "${CELERY_CONTROL_CONCURRENCY:-2}"
-      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_CONTROL_MAX_MEMORY_PER_CHILD:-200000}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_CONTROL_MAX_MEMORY_PER_CHILD:-250000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
 
   worker-import:
     build:
@@ -294,8 +302,8 @@ services:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_import
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
-    cpus: "${WORKER_IMPORT_CPUS:-0.5}"
-    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1280m}"
+    cpus: "${WORKER_IMPORT_CPUS:-0.75}"
+    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1536m}"
     networks:
       - diavgeia-net
     volumes:
@@ -312,6 +320,14 @@ services:
       CELERY_QUEUES: "import_chunks"
       CELERY_CONCURRENCY: "${CELERY_IMPORT_CONCURRENCY:-4}"
       CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_IMPORT_MAX_MEMORY_PER_CHILD:-280000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
 
   worker-heavy:
     build:
@@ -339,6 +355,14 @@ services:
       CELERY_QUEUES: "pipeline,counterpart_recovery"
       CELERY_CONCURRENCY: "${CELERY_HEAVY_CONCURRENCY:-2}"
       CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_HEAVY_MAX_MEMORY_PER_CHILD:-1000000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
 
   beat:
     build:
