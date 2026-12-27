@@ -115,6 +115,8 @@ def test_ops_control_tower_dashboard_contract():
     assert 'environment=~"$environment"' in combined
     assert 'environment=~"$environment"}[5m])' in combined
     assert 'container_memory_working_set_bytes{name=~"$worker_name", environment=~"$environment"}' in combined
+    assert 'store_decisions_from_redis finished in' in combined
+    assert 'run_decision_pipeline_task finished in' in combined
     for panel in dashboard["panels"]:
         for target in panel.get("targets", []):
             expr = target.get("expr", "")

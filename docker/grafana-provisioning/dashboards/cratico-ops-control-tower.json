@@ -426,6 +426,92 @@
       ],
       "title": "Ops status snapshots",
       "type": "logs"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Completed store_decisions_from_redis tasks per minute (chunks restored).",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 48
+      },
+      "id": 12,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({environment=~\"$environment\", service=\"worker\"} |= \"[task]\" |= \"store_decisions_from_redis finished in\" [5m])) / 5",
+          "legendFormat": "chunks/min",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Chunk restore rate (per minute)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "description": "Completed run_decision_pipeline_task tasks per minute.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 48
+      },
+      "id": 13,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum(count_over_time({environment=~\"$environment\", service=\"worker\"} |= \"[task]\" |= \"run_decision_pipeline_task finished in\" [5m])) / 5",
+          "legendFormat": "pipeline tasks/min",
+          "queryType": "range",
+          "refId": "A"
+        }
+      ],
+      "title": "Pipeline task rate (per minute)",
+      "type": "timeseries"
     }
   ],
   "refresh": "30s",
