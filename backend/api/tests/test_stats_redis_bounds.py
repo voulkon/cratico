@@ -127,6 +127,21 @@ def test_unique_ips_is_capped_and_expires():
     assert any(key == UNIQUE_IPS and timeout == STATS_EXPIRE for key, timeout in fake.expire_calls)
 
 
+def test_invalid_client_ip_is_not_stored_in_analytics_sets():
+    fake = FakeRedis()
+    middleware = _middleware(fake)
+
+    with patch(
+        "api.middleware.rate_limit.get_client_ip",
+        return_value="127.0.0.1,127.0.0.1",
+    ):
+        middleware.record_api_request(_request())
+
+    sadd_keys = [key for key, _values in fake.sadd_calls]
+    assert UNIQUE_IPS not in sadd_keys
+    assert get_ip_endpoints_key("127.0.0.1,127.0.0.1") not in sadd_keys
+
+
 def test_ip_and_endpoint_sets_are_capped():
     fake = FakeRedis(scard_value=max(STATS_MAX_ENDPOINTS_PER_IP, STATS_MAX_IPS_PER_ENDPOINT))
     middleware = _middleware(fake)
