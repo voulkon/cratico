@@ -1,14 +1,18 @@
 import decimal
+from datetime import timedelta
 from typing import Any, Dict, Iterable, List, Tuple
 
 from core.constants.act_types import ACT_TYPE_DEFAULTS
-from core.constants.decision_import_constants import PICKLE_DIR
+from core.constants.decision_import_constants import (
+    MISSING_ENTITY_RETRY_AFTER_DAYS,
+    PICKLE_DIR,
+)
 from core.fetchers.diavgeia_fetcher import DiavgeiaFetcher
 from core.importers.base import BaseImporter
 from core.importers.signer import SignerImporter
 from core.importers.types import ActTypeImporter, ExtraFieldImporter
 from core.importers.unit import UnitImporter
-from core.models import Organization, Signer, Unit
+from core.models import MissingEntity, Organization, Signer, Unit
 from core.models.decisions import Attachment, Decision
 from core.models.entities import DecisionAmountField, DecisionEntityRelationship
 from core.models.types import ActType
@@ -94,6 +98,11 @@ class DecisionImporter(BaseImporter):
             "signer": set(),
             "unit": set(),
         }
+        self.transient_entity_failures = {
+            "organization": set(),
+            "signer": set(),
+            "unit": set(),
+        }
         # Initialize entity extraction service
         self.entity_extraction_service = EntityExtractionService()
         self.import_job = import_job
@@ -114,6 +123,43 @@ class DecisionImporter(BaseImporter):
     def _mark_entity_missing(self, entity_type: str, uid: str) -> None:
         self._entity_cache(entity_type)[uid] = False
         self.missing_entity_cache.get(entity_type, set()).add(uid)
+
+    def _load_persistent_missing(self, entity_type: str, ids) -> set[str]:
+        now = timezone.now()
+        return set(
+            MissingEntity.objects.filter(
+                entity_type=entity_type,
+                uid__in=ids,
+                expires_at__gt=now,
+            ).values_list("uid", flat=True)
+        )
+
+    def _record_persistent_missing(self, entity_type: str, ids) -> None:
+        ids = sorted(set(ids))
+        if not ids:
+            return
+        now = timezone.now()
+        expires_at = now + timedelta(days=MISSING_ENTITY_RETRY_AFTER_DAYS)
+        MissingEntity.objects.bulk_create(
+            [
+                MissingEntity(
+                    entity_type=entity_type,
+                    uid=uid,
+                    last_checked_at=now,
+                    expires_at=expires_at,
+                )
+                for uid in ids
+            ],
+            update_conflicts=True,
+            unique_fields=["entity_type", "uid"],
+            update_fields=["last_checked_at", "expires_at"],
+        )
+
+    def _clear_persistent_missing(self, entity_type: str, ids) -> None:
+        ids = list(ids)
+        if not ids:
+            return
+        MissingEntity.objects.filter(entity_type=entity_type, uid__in=ids).delete()
 
     # Fields automatically managed or never updated
     do_not_update_fields = ["created_at", "id"]  # Django auto fields
@@ -271,15 +317,29 @@ class DecisionImporter(BaseImporter):
             for uid in ids:
                 self._entity_cache(entity_type)[uid] = uid in existing
             missing = sorted(ids - existing)
-            if missing:
-                fetched = set(
-                    self._fetch_missing_entities(missing, entity_type)
-                )
-                for uid in missing:
-                    if uid in fetched:
-                        self._mark_entity_available(entity_type, uid)
-                    else:
-                        self._mark_entity_missing(entity_type, uid)
+            if not missing:
+                continue
+
+            # Negative results are shared across chunks/workers/days.  Only
+            # expired rows (or IDs without a row) reach the Diavgeia API.
+            cached_missing = self._load_persistent_missing(entity_type, missing)
+            for uid in cached_missing:
+                self._mark_entity_missing(entity_type, uid)
+            missing = [uid for uid in missing if uid not in cached_missing]
+            if not missing:
+                continue
+
+            fetched = set(self._fetch_missing_entities(missing, entity_type))
+            failed = [uid for uid in missing if uid not in fetched]
+            for uid in fetched:
+                self._mark_entity_available(entity_type, uid)
+            for uid in failed:
+                self._mark_entity_missing(entity_type, uid)
+            self._clear_persistent_missing(entity_type, fetched)
+            transient = self.transient_entity_failures.get(entity_type, set())
+            self._record_persistent_missing(
+                entity_type, [uid for uid in failed if uid not in transient]
+            )
 
         if act_type_ids:
             existing_types = set(
@@ -674,6 +734,9 @@ class DecisionImporter(BaseImporter):
                         f"{entity_type.capitalize()} {entity_id} was not found in the Diavgeia API (404)"
                     )
                 else:
+                    self.transient_entity_failures.setdefault(entity_type, set()).add(
+                        entity_id
+                    )
                     self._mark_entity_missing(entity_type, entity_id)
                     logger.error(
                         f"Error fetching/importing {entity_type} {entity_id}: {e}"
@@ -968,6 +1031,11 @@ class DecisionImporter(BaseImporter):
         self.signer_cache = {}
         self.unit_cache = {}
         self.missing_entity_cache = {
+            "organization": set(),
+            "signer": set(),
+            "unit": set(),
+        }
+        self.transient_entity_failures = {
             "organization": set(),
             "signer": set(),
             "unit": set(),
