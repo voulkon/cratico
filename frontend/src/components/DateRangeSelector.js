@@ -364,7 +364,7 @@ const DateRangeSelector = ({ className = '' }) => {
             <div className={`date-range-display date-range-display-chip ${period === 'custom' ? 'custom-range' : ''}`}>
               <CalendarIcon size={16} className="date-range-icon" aria-hidden="true" />
               <span className="date-range-text">
-                {editingField === 'start' ? (
+                {editingField === 'start' && (
                   <span className="date-inline-editor">
                     <input
                       type="text"
@@ -410,19 +410,9 @@ const DateRangeSelector = ({ className = '' }) => {
                       <XIcon size={14} />
                     </button>
                   </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="date-range-date-button"
-                    onClick={() => beginInlineEdit('start')}
-                    title={t('dateRange.clickToEdit') || 'Click to edit'}
-                  >
-                    {formatDateForDisplay(dateRange.start_date)}
-                  </button>
                 )}
-                <span className="date-range-separator" aria-hidden="true">→</span>
-                {editingField === 'end' ? (
-                  <span className="date-inline-editor">
+                {editingField === 'end' && (
+                  <span className="date-inline-editor date-inline-editor--end">
                     <input
                       type="text"
                       value={displayEndDate}
@@ -467,15 +457,27 @@ const DateRangeSelector = ({ className = '' }) => {
                       <XIcon size={14} />
                     </button>
                   </span>
-                ) : (
-                  <button
-                    type="button"
-                    className="date-range-date-button"
-                    onClick={() => beginInlineEdit('end')}
-                    title={t('dateRange.clickToEdit') || 'Click to edit'}
-                  >
-                    {formatDateForDisplay(dateRange.end_date)}
-                  </button>
+                )}
+                {!editingField && (
+                  <>
+                    <button
+                      type="button"
+                      className="date-range-date-button"
+                      onClick={() => beginInlineEdit('start')}
+                      title={t('dateRange.clickToEdit') || 'Click to edit'}
+                    >
+                      {formatDateForDisplay(dateRange.start_date)}
+                    </button>
+                    <span className="date-range-separator" aria-hidden="true">→</span>
+                    <button
+                      type="button"
+                      className="date-range-date-button"
+                      onClick={() => beginInlineEdit('end')}
+                      title={t('dateRange.clickToEdit') || 'Click to edit'}
+                    >
+                      {formatDateForDisplay(dateRange.end_date)}
+                    </button>
+                  </>
                 )}
               </span>
               <PencilIcon size={14} className="edit-hint" aria-hidden="true" />
