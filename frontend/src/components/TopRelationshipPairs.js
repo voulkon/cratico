@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
 import { useTranslation } from '../contexts/TranslationContext';
 import { isAbortError } from '../utils/abort';
+import { normalizeText } from '../utils/text';
 import { OrganizationIcon, EntityIcon } from './Icons';
 import CounterpartStats from './CounterpartStats';
 import CollapsibleCard from './CollapsibleCard';
@@ -269,8 +270,8 @@ const TopRelationshipPairs = ({
             const orgLabel = pair['decision__organization__label'] || '';
             const entityAfm = pair['entity__afm'];
             const entityName = pair['entity__name'] || '';
-            const orgLabelText = orgLabel.replace(/\s+/g, ' ').trim();
-            const entityNameText = entityName.replace(/\s+/g, ' ').trim();
+            const orgLabelText = normalizeText(orgLabel);
+            const entityNameText = normalizeText(entityName);
 
             return (
               <button
