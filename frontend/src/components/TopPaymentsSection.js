@@ -22,6 +22,7 @@ const getHasMore = (data) => data.pagination?.has_next ?? false;
 const TopPaymentsSection = ({
   onSeeAll,
   collapsible = false,
+  defaultCollapsed = false,
   className = '',
 }) => {
   const navigate = useNavigate();
@@ -63,6 +64,7 @@ const TopPaymentsSection = ({
       loadMoreLabel={t('exploration.loadMore')}
       sentinelRef={sentinelRef}
       collapsible={collapsible}
+      defaultCollapsed={defaultCollapsed}
       onSeeAll={onSeeAll}
       className={className}
     >

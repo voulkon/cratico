@@ -49,33 +49,39 @@ const DashboardData = () => {
       {/* Row 2, Column 1 — Highest Payment Decisions */}
       <TopPaymentsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Row 2, Column 2 — Highest Direct-Assignment Decisions */}
       <TopDirectAssignmentsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Row 3, Column 1 — Repeat €30k–€38k Recipients (by frequency) */}
       <TopBandedDaReceiversSection
         collapsible
+        defaultCollapsed
         directOnly
       />
 
       {/* Row 3, Column 2 — Repeat €30k–€38k Issuers (by frequency) */}
       <TopBandedDaGiversSection
         collapsible
+        defaultCollapsed
         directOnly
       />
 
       {/* Last row, Column 1 — Most Active Organizations (infinite scroll) */}
       <OrganizationsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Last row, Column 2 — Notable Recent Decisions (infinite scroll) */}
       <DecisionsSection
         collapsible
+        defaultCollapsed
       />
     </DashboardGrid>
   );

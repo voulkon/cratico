@@ -23,6 +23,7 @@ const getHasMore = (data) => data.pagination?.has_next ?? false;
 const DecisionsSection = ({
   onSeeAll,
   collapsible = false,
+  defaultCollapsed = false,
   className = '',
 }) => {
   const navigate = useNavigate();
@@ -64,6 +65,7 @@ const DecisionsSection = ({
       loadMoreLabel={t('exploration.loadMore')}
       sentinelRef={sentinelRef}
       collapsible={collapsible}
+      defaultCollapsed={defaultCollapsed}
       onSeeAll={onSeeAll}
       className={className}
     >

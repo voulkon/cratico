@@ -26,6 +26,7 @@ const getHasMore = (data) => data.pagination?.has_more ?? false;
 const TopBandedDaReceiversSection = ({
   onSeeAll,
   collapsible = false,
+  defaultCollapsed = false,
   className = '',
   directOnly = false,
 }) => {
@@ -68,6 +69,7 @@ const TopBandedDaReceiversSection = ({
       loadMoreLabel={t('exploration.loadMore')}
       sentinelRef={sentinelRef}
       collapsible={collapsible}
+      defaultCollapsed={defaultCollapsed}
       onSeeAll={onSeeAll}
       className={className}
     >

@@ -23,6 +23,7 @@ const getHasMore = (data) => data.has_more ?? false;
 const OrganizationsSection = ({
   onSeeAll,
   collapsible = false,
+  defaultCollapsed = false,
   className = '',
 }) => {
   const navigate = useNavigate();
@@ -63,6 +64,7 @@ const OrganizationsSection = ({
       loadMoreLabel={t('exploration.loadMore')}
       sentinelRef={sentinelRef}
       collapsible={collapsible}
+      defaultCollapsed={defaultCollapsed}
       onSeeAll={onSeeAll}
       className={className}
     >
