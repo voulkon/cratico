@@ -1,35 +1,49 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const useInfiniteScroll = ({
   hasMore,
   loading,
   loadingMore,
   onLoadMore,
-  threshold = 0.1,
+  threshold = 0,
+  rootMargin = '0px 0px 200px 0px',
   enabled = true,
   rootRef = null,
 }) => {
-  const sentinelRef = useRef(null);
+  const [sentinel, setSentinel] = useState(null);
+  const sentinelRef = useCallback((node) => {
+    setSentinel(node);
+  }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !sentinel) return undefined;
+    if (typeof IntersectionObserver === 'undefined') return undefined;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore && !loading) {
+        if (entries[0]?.isIntersecting && hasMore && !loadingMore && !loading) {
           onLoadMore();
         }
       },
-      { threshold, root: rootRef?.current ?? null }
+      { threshold, root: rootRef?.current ?? null, rootMargin }
     );
 
-    const currentTarget = sentinelRef.current;
-    if (currentTarget) observer.observe(currentTarget);
+    observer.observe(sentinel);
 
     return () => {
-      if (currentTarget) observer.unobserve(currentTarget);
+      observer.disconnect();
     };
-  }, [enabled, hasMore, loadingMore, loading, onLoadMore, threshold, rootRef]);
+  }, [
+    enabled,
+    sentinel,
+    rootRef,
+    hasMore,
+    loadingMore,
+    loading,
+    onLoadMore,
+    threshold,
+    rootMargin,
+  ]);
 
   return { sentinelRef };
 };
