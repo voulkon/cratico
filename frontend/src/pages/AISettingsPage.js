@@ -15,6 +15,7 @@ import {
   updateModelPreference,
 } from '../api/aiApi';
 import ModelDropdown from '../components/ModelDropdown';
+import ToggleSwitch from '../components/ToggleSwitch';
 import './AISettingsPage.css';
 
 const EMPTY_ROW = {
@@ -297,14 +298,11 @@ const AISettingsPage = () => {
               <h2 className="ai-card-title">{t('aiSettings.aiFeatures')}</h2>
               <p className="ai-card-desc">{t('aiSettings.aiFeaturesDesc')}</p>
             </div>
-            <label className="ai-toggle">
-              <input
-                type="checkbox"
-                checked={aiEnabled}
-                onChange={handleToggleAI}
-              />
-              <span className="ai-toggle-slider" />
-            </label>
+            <ToggleSwitch
+              checked={aiEnabled}
+              onChange={handleToggleAI}
+              ariaLabel={t('aiSettings.aiFeatures')}
+            />
           </div>
         </div>
 

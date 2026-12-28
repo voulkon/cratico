@@ -1,0 +1,124 @@
+/* Shared toggle switch */
+
+.toggle-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  cursor: pointer;
+  user-select: none;
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  color: var(--text-color);
+}
+
+.toggle-switch__input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.toggle-slider {
+  position: relative;
+  box-sizing: border-box;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 1px solid var(--text-secondary);
+  border-radius: 999px;
+  background: var(--card-bg);
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.toggle-slider::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-full);
+  background: var(--palette-primary-contrast, #ffffff);
+  box-shadow: 0 1px 2px var(--shadow);
+  transition: transform var(--transition-fast), background-color var(--transition-fast);
+}
+
+.toggle-switch input:checked + .toggle-slider {
+  border-color: var(--palette-primary);
+  background: var(--palette-primary);
+}
+
+.toggle-switch input:checked + .toggle-slider::after {
+  transform: translateX(20px);
+}
+
+.toggle-switch input:focus-visible + .toggle-slider {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.toggle-label {
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.toggle-switch.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* Compact chip variant for card toolbars. The active state colors the
+   chip edge only, leaving the interior unfilled. */
+
+.toggle-switch--chip {
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  background: var(--card-bg);
+  font-size: var(--font-xs);
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.toggle-switch--chip:hover {
+  border-color: var(--text-secondary);
+}
+
+.toggle-switch--chip.is-checked {
+  border-color: var(--palette-primary);
+  background: var(--card-bg);
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.toggle-switch--chip .toggle-slider {
+  width: 32px;
+  height: 18px;
+}
+
+.toggle-switch--chip .toggle-slider::after {
+  width: 12px;
+  height: 12px;
+}
+
+.toggle-switch--chip input:checked + .toggle-slider::after {
+  transform: translateX(14px);
+}
+
+.toggle-switch--chip .toggle-label {
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toggle-slider,
+  .toggle-slider::after,
+  .toggle-switch--chip {
+    transition: none;
+  }
+}
