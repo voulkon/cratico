@@ -12,7 +12,7 @@ import './CollapsibleCard.css';
  *
  * Visual spec (enforced here, not duplicated across consumers):
  *   • Shared Card shell with hover lift for collapsible cards
- *   • Centered title in --text-color (not --palette-primary)
+ *   • Centered framed title in --text-color (not --palette-primary)
  *   • Chevron pinned absolute-right; optional badge sits left of it
  *   • Content divider (border-top) only visible when the card is open
  *
@@ -76,7 +76,12 @@ const CollapsibleCard = ({
   const summaryContent = (
     <>
       <span className="collapsible-card__title-group">
-        <span className="collapsible-card__title">{title}</span>
+        <span
+          className="collapsible-card__title"
+          title={typeof title === 'string' ? title : undefined}
+        >
+          {title}
+        </span>
         {subtitle && (
           <span className="collapsible-card__subtitle">{subtitle}</span>
         )}

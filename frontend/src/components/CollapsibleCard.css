@@ -7,7 +7,7 @@
  * DecisionDetailPage, GemiSection, DashboardGrid, and EntityDetailPage.
  *
  * Visual spec:
- *   • Centered plain-text title (--text-color)
+ *   • Centered framed title in --text-color, with theme-coloured frame
  *   • Chevron pinned absolute-right; optional badge left of it
  *   • Content divider only visible when open
  */
@@ -33,12 +33,12 @@
   display: none;
 }
 
-/* Title group: centered, wraps on overflow */
+/* Title group: centered, single line so sibling summaries keep equal height */
 .collapsible-card__title-group {
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: center;
   min-width: 0;
   max-width: 100%;
@@ -48,20 +48,30 @@
 }
 
 .collapsible-card__title {
+  min-width: 0;
+  max-width: 100%;
   font-family: var(--font-sans);
-  font-size: var(--font-md);
-  font-weight: var(--font-medium);
+  font-size: var(--font-lg);
+  font-weight: var(--font-bold);
+  line-height: 1.25;
   color: var(--text-color);
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  padding: var(--spacing-xxs) var(--spacing-md);
+  background-color: var(--palette-bg-subtle);
+  border: var(--neo-divider-width) solid var(--palette-primary);
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .collapsible-card__subtitle {
+  min-width: 0;
   color: var(--muted-text);
   font-weight: var(--font-medium);
   font-size: var(--font-sm);
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Right group (badge + chevron): absolutely pinned */
@@ -96,6 +106,11 @@
   .collapsible-card__title-group {
     padding: 0 calc(var(--spacing-sm) + var(--spacing-lg) + var(--spacing-sm));
     gap: 0;
+  }
+
+  .collapsible-card__title {
+    font-size: var(--font-md);
+    padding: var(--spacing-xxs) var(--spacing-sm);
   }
 
   .collapsible-card__right {
