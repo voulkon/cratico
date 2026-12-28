@@ -231,3 +231,80 @@ class TestNotificationGroupReads:
         assert response.status_code == status.HTTP_200_OK
         group.refresh_from_db()
         assert group.is_dismissed is True
+
+
+class TestNotificationGroupAccessBoundaries:
+    def test_other_users_group_endpoints_return_404(
+        self, authenticated_client, user, notification_subscription
+    ):
+        from conftest import UserFactory, NotificationSubscriptionFactory
+
+        other_user = UserFactory()
+        other_group = _make_group(
+            other_user, NotificationSubscriptionFactory(user=other_user)
+        )
+
+        for path in (
+            f"/api/notifications/groups/{other_group.id}/",
+            f"/api/notifications/groups/{other_group.id}/decisions/",
+            f"/api/notifications/groups/{other_group.id}/summary/",
+        ):
+            response = authenticated_client.get(path)
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+
+        for action in ("mark-read", "dismiss"):
+            response = authenticated_client.post(
+                f"/api/notifications/groups/{other_group.id}/{action}/"
+            )
+            assert response.status_code == status.HTTP_404_NOT_FOUND
+
+        other_group.refresh_from_db()
+        assert other_group.is_read is False
+        assert other_group.is_dismissed is False
+
+    def test_unauthenticated_group_requests_are_rejected(
+        self, api_client, user, notification_subscription
+    ):
+        group = _make_group(user, notification_subscription)
+
+        for path in (
+            "/api/notifications/groups/",
+            f"/api/notifications/groups/{group.id}/",
+            f"/api/notifications/groups/{group.id}/decisions/",
+            f"/api/notifications/groups/{group.id}/summary/",
+        ):
+            response = api_client.get(path)
+            assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+        response = api_client.post(f"/api/notifications/groups/{group.id}/mark-read/")
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+    def test_spa_header_ignores_stale_session_cookie(
+        self, user, notification_subscription
+    ):
+        from rest_framework.authtoken.models import Token
+        from rest_framework.test import APIClient
+
+        group = _make_group(user, notification_subscription)
+        url = f"/api/notifications/groups/{group.id}/"
+
+        client = APIClient()
+        client.force_login(user)
+
+        assert client.get(url).status_code == status.HTTP_200_OK
+
+        response = client.get(url, HTTP_X_AUTH_MODE="token")
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+
+        token = Token.objects.create(user=user)
+        client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+        response = client.get(url, HTTP_X_AUTH_MODE="token")
+        assert response.status_code == status.HTTP_200_OK
+
+        response = client.post(
+            f"/api/notifications/groups/{group.id}/mark-read/",
+            HTTP_X_AUTH_MODE="token",
+        )
+        assert response.status_code == status.HTTP_200_OK
+        group.refresh_from_db()
+        assert group.is_read is True

@@ -17,7 +17,7 @@ PICKLE_DIR = str(BACKEND_ROOT / "logs" / "pickles")
 class DiavgeiaSearchFields:
     """
     Constants for Diavgeia API search parameter field names.
-    
+
     Usage:
         search_params = {
             DiavgeiaSearchFields.FROM_DATE: "2026-05-01",
@@ -43,7 +43,9 @@ class DiavgeiaSearchFields:
     ORG = "org"  # Organization UID
     UNIT = "unit"  # Unit UID
     SIGNER = "signer"  # Signer UID
-    TYPE = "type"  # Decision type UID (supports multiple types with semicolon separator)
+    TYPE = (
+        "type"  # Decision type UID (supports multiple types with semicolon separator)
+    )
 
     # Common pagination defaults
     DEFAULT_PAGE = 0
@@ -95,6 +97,7 @@ def _resolve_use_submission_date() -> bool:
     """
     try:
         from core.services.feature_flag_service import feature_flags
+
         # HACK: submission date is not working for past dates - only for recent ones
         return False
         mode = feature_flags.get_value("COVERAGE_DATE_MODE")
@@ -136,6 +139,11 @@ def get_coverage_date_field() -> str:
 # ---------------------------------------------------------------------------
 # Hourly import (advanced-search submission-timestamp hour windows)
 # ---------------------------------------------------------------------------
+# Small jitter spreads concurrent chunk transactions without the throughput
+# cost of the old 0.1-2.0s in-task sleep.
+CHUNK_DISPATCH_MAX_DELAY_SECONDS = 0.2
+# Re-check a missing Diavgeia entity after this many days.
+MISSING_ENTITY_RETRY_AFTER_DAYS = 60
 HOURLY_IMPORT_OVERLAP_MINUTES = 10
 HOURLY_IMPORT_MIN_INTERVAL_MINUTES = 5
 # Cap a single hourly catch-up window.  After an outage the window would

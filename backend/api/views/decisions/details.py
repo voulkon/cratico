@@ -26,6 +26,10 @@ from core.services.decision_facets import (
 from core.services.decision_projections import annotate_has_document_content
 from core.services.feature_flag_service import use_amount_summaries
 from core.services.non_monetary_value_guard import collect_self_counterparts
+from core.services.recovery_outcomes import (
+    LEGACY_NO_USABLE_TEXT,
+    NO_TEXT_REASONS,
+)
 
 
 def _decision_total_amount(decision):
@@ -319,6 +323,14 @@ def decision_detail(request, decision_ref):
             .order_by("-created_at", "-id")
             .first()
         )
+        if recovery_attempt is not None and recovery_attempt.status == (
+            RecoveryStatus.NEEDS_REVIEW
+        ):
+            # Old NEEDS_REVIEW rows written for a no-text outcome must not look
+            # like a counterpart ambiguity now that no-text has its own status.
+            reason = (recovery_attempt.evidence or {}).get("reason")
+            if reason in NO_TEXT_REASONS or reason == LEGACY_NO_USABLE_TEXT:
+                recovery_attempt = None
         if recovery_attempt is not None:
             new_entity = (
                 recovery_attempt.new_relationship.entity

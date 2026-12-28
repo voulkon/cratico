@@ -72,6 +72,10 @@ fixed     RABBITMQ_USER     'guest'
 fixed     RABBITMQ_PASSWORD 'guest'
 
 # ── Auth matrix ───────────────────────────────────────────────────────────
+# Generated stacks (CI and local DEV_MODE) must let E2E users sign in
+# immediately: email verification is off so register creates active users.
+fixed     DJANGO_EMAIL_VERIFICATION_REQUIRED 'false'
+
 # Row B (Django-only) is the default: no Clerk keys → backend advertises
 # only "django". Provide all three CLERK_* secrets (+ USE_CLERK_AUTH=true)
 # to flip a generated stack to row A (dual auth).

@@ -110,10 +110,26 @@ def _resolve_clerk_user(clerk_id: str, payload: dict) -> CustomUser:
     raise exceptions.AuthenticationFailed("Could not resolve Clerk identity")
 
 
+SPA_AUTH_MODE_HEADER = "X-Auth-Mode"
+SPA_AUTH_MODE_TOKEN = "token"
+
+
 class EmailVerifiedSessionAuthentication(authentication.SessionAuthentication):
-    """Session authentication with CSRF enforcement and email verification."""
+    """Session authentication with CSRF enforcement and email verification.
+
+    The SPA authenticates with a DRF token in localStorage and never relies on
+    the Django session cookie.  Browser session cookies (for example a Django
+    admin session used in another tab) must not silently authenticate the SPA,
+    otherwise a signed-out SPA request shows that other account's data.  The
+    SPA marks its requests with ``X-Auth-Mode: token`` so session
+    authentication is skipped for them; admin pages and the browsable API keep
+    working with session authentication and CSRF enforcement.
+    """
 
     def authenticate(self, request):
+        auth_mode = request.headers.get(SPA_AUTH_MODE_HEADER, "")
+        if auth_mode.strip().lower() == SPA_AUTH_MODE_TOKEN:
+            return None
         result = super().authenticate(request)
         if result is None:
             return None

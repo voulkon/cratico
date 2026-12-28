@@ -4,7 +4,12 @@ import sys
 import diavgeia_project.otel_init as otel_init_module
 from celery import Celery
 from celery.schedules import crontab
-from celery.signals import beat_init, worker_process_init
+from celery.signals import (
+    beat_init,
+    task_postrun,
+    task_prerun,
+    worker_process_init,
+)
 from opentelemetry import trace
 from opentelemetry.instrumentation.celery import CeleryInstrumentor
 
@@ -64,6 +69,74 @@ from celery.signals import setup_logging
 def config_loggers(*args, **kwargs):
     """Prevent Celery from overriding Django's logging configuration"""
     pass  # Do nothing, let Django handle logging
+
+
+# Task-duration logging.  Worker lifecycle logging gives every task a start and
+# finish line with task_name/duration_s/task_status.  A task that crosses the
+# long-running threshold emits CeleryTaskLongRunning, which the Grafana alert
+# watches.  Keep every handler exception-safe: logging must never break work.
+_task_start_times: dict[str, float] = {}
+
+
+def _celery_long_task_threshold() -> float:
+    import os
+
+    try:
+        return float(os.environ.get("CELERY_LONG_TASK_WARNING_SECONDS", "1200"))
+    except (TypeError, ValueError):
+        return 1200.0
+
+
+def _task_name_for(sender, task) -> str:
+    return getattr(task, "name", None) or getattr(sender, "name", "unknown")
+
+
+@task_prerun.connect(weak=False)
+def log_task_prerun(sender=None, task_id=None, task=None, **kwargs):
+    try:
+        import time
+
+        from loguru import logger
+
+        _task_start_times[task_id] = time.perf_counter()
+        name = _task_name_for(sender, task)
+        logger.bind(task_name=name, task_status="started").info(
+            f"[task] {name} started (id={task_id})"
+        )
+    except Exception:
+        pass
+
+
+@task_postrun.connect(weak=False)
+def log_task_postrun(sender=None, task_id=None, task=None, retval=None, state=None, **kwargs):
+    try:
+        import time
+
+        from loguru import logger
+
+        started = _task_start_times.pop(task_id, None)
+        duration_s = time.perf_counter() - started if started is not None else 0.0
+        name = _task_name_for(sender, task)
+        task_status = state or "UNKNOWN"
+        logger.bind(
+            task_name=name,
+            duration_s=round(duration_s, 3),
+            task_status=task_status,
+        ).info(
+            f"[task] {name} finished in {duration_s:.1f}s status={task_status}"
+        )
+        threshold = _celery_long_task_threshold()
+        if duration_s >= threshold:
+            logger.bind(
+                task_name=name,
+                duration_s=round(duration_s, 3),
+                task_status=task_status,
+            ).warning(
+                f"CeleryTaskLongRunning task={name} duration_s={duration_s:.1f} "
+                f"status={task_status} threshold_s={threshold:.0f}"
+            )
+    except Exception:
+        pass
 
 
 # Fix for "ValueError: Cannot invoke RPC on closed channel!"
@@ -180,8 +253,36 @@ app.conf.update(
     accept_content=["json"],
     result_serializer="json",
     worker_prefetch_multiplier=1,  # Fetch 1 task per worker process (concurrency * 1)
+    # Queue classes:
+    #   celery (default) = always-available control work (beat tasks,
+    #     watchdogs, sweepers, notifications, security log).  Never route
+    #     bulk or long-running work here, or recovery tasks stall.
+    #   import_chunks = bulk import phase and post-import chain.
+    #   pipeline / counterpart_recovery = long-running heavy work, consumed by
+    #     the same heavy worker.
     task_routes={
+        # Control overrides must come before the post-import wildcard.
+        "core.tasks.tasks_post_import.reap_stale_document_extractions": {
+            "queue": "celery"
+        },
+        "core.tasks.tasks_post_import.invalidate_browse_cache": {"queue": "celery"},
+        "core.tasks.tasks_post_import.*": {"queue": "import_chunks"},
         "core.tasks.tasks_counterpart_recovery.*": {"queue": "counterpart_recovery"},
+        "core.tasks.tasks_decisions_import.store_decisions_from_redis": {
+            "queue": "import_chunks"
+        },
+        "core.tasks.tasks_decisions_import.fetch_daily_decisions_to_redis": {
+            "queue": "import_chunks"
+        },
+        "core.tasks.tasks_decisions_import.fetch_hourly_decisions_to_redis": {
+            "queue": "import_chunks"
+        },
+        "core.tasks.tasks_decisions_import.fetch_daily_decisions_distributed": {
+            "queue": "import_chunks"
+        },
+        "core.tasks.tasks_documents.*": {"queue": "pipeline"},
+        "core.tasks.tasks_decision_ai.*": {"queue": "pipeline"},
+        "core.tasks.tasks_opensearch.*": {"queue": "pipeline"},
     },
 )
 
@@ -374,6 +475,13 @@ app.conf.beat_schedule = {
     # dispatches / due retries for active jobs.  No beat entry starts a job.
     "counterpart-recovery-sweeper": {
         "task": "core.tasks.tasks_counterpart_recovery.sweep_counterpart_recovery_jobs",
+        "schedule": crontab(minute="*/5"),
+    },
+    # Ops status snapshot: every 5 minutes, emits one OPS_STATUS JSON line
+    # with active/pending import goals, the next backfill target, and
+    # counterpart job window/rate/ETA/pause reason.
+    "ops-status-snapshot": {
+        "task": "core.tasks.tasks_ops_status.ops_status_snapshot_task",
         "schedule": crontab(minute="*/5"),
     },
 }

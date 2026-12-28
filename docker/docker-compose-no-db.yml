@@ -77,12 +77,14 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management
     container_name: cratico_rabbitmq
+    hostname: rabbitmq
     ports:
       - "5672:5672"
       - "15672:15672"
     environment:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_NODENAME=rabbit@rabbitmq
     networks:
       - cratico-app-net
     volumes:

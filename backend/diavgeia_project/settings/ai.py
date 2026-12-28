@@ -55,6 +55,7 @@ AI_DEFAULT_ALLOWED_MODELS = [
     "deepseek/deepseek-v4-flash",
     "qwen/qwen3.7-flash",
     "~deepseek/deepseek-flash-latest",
+    "~deepseek/deepseek-v4-flash-latest",
     "qwen/qwen4-35b-a3b",
     "deepseek/deepseek-v4.1-flash-1214",
     "openai/gpt-oss-120b",

@@ -119,6 +119,7 @@ export async function expectAppMounted(page) {
       const root = document.getElementById('root');
       return root && root.children.length > 0;
     },
+    null,
     { timeout: 15_000 },
   );
 }

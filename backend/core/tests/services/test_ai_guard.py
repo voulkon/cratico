@@ -415,6 +415,7 @@ class TestModelsAndTokens:
         user = _user()
         default_models = [
             "~deepseek/deepseek-flash-latest",
+            "~deepseek/deepseek-v4-flash-latest",
             "qwen/qwen4-35b-a3b",
             "deepseek/deepseek-v4.1-flash-1214",
             "openai/gpt-oss-120b",

@@ -7,6 +7,13 @@
 # Contact points and notification policies are intentionally NOT provisioned
 # here: pick a channel (email/Slack/Telegram), configure it in Grafana, and
 # route the `severity` labels below to it.  Drill it once per release.
+#
+# Investigation commands:
+#   docker exec $W celery -A diavgeia_project inspect active
+#   docker exec $W celery -A diavgeia_project inspect reserved
+#   docker exec $RAB rabbitmqctl list_queues name messages messages_ready messages_unacknowledged consumers
+#   docker exec $RAB rabbitmqctl cluster_status
+# Dashboard: Cratico Ops Control Tower (uid: cratico-ops-control-tower)
 apiVersion: 1
 
 groups:
@@ -26,7 +33,7 @@ groups:
             datasourceUid: prometheus
             model:
               editorMode: code
-              expr: rabbitmq_queue_consumers{queue="celery"}
+              expr: rabbitmq_queue_consumers{queue=~"celery|counterpart_recovery|import_chunks|pipeline"}
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -58,11 +65,13 @@ groups:
         execErrState: Alerting
         for: 3m
         annotations:
-          summary: "The Celery worker has no consumer on the `celery` queue"
+          summary: "A Celery queue has no consumer"
           description: >-
-            rabbitmq_queue_consumers{queue="celery"} == 0. The worker process
-            may still be Up while its consumer is dead (consumer_timeout /
-            unrecoverable error). Check queue depth and worker logs.
+            rabbitmq_queue_consumers is 0 for a queue in
+            celery|counterpart_recovery|import_chunks|pipeline. The worker
+            process may still be Up while its consumer is dead (consumer_timeout
+            / unrecoverable error). Check queue depth, worker logs, and
+            `celery -A diavgeia_project inspect active`.
         labels:
           severity: critical
 
@@ -77,7 +86,7 @@ groups:
             datasourceUid: prometheus
             model:
               editorMode: code
-              expr: rabbitmq_queue_messages{queue="celery"}
+              expr: rabbitmq_queue_messages{queue=~"celery|counterpart_recovery|import_chunks|pipeline"}
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -109,8 +118,12 @@ groups:
         execErrState: Alerting
         for: 10m
         annotations:
-          summary: "Celery backlog is growing"
-          description: "rabbitmq_queue_messages{queue=\"celery\"} > 200 for 10m."
+          summary: "A Celery queue backlog is growing"
+          description: >-
+            rabbitmq_queue_messages > 200 for a queue in
+            celery|counterpart_recovery|import_chunks|pipeline for 10m.
+            Run `rabbitmqctl list_queues name messages messages_ready
+            messages_unacknowledged consumers`.
         labels:
           severity: warning
 
@@ -125,7 +138,7 @@ groups:
             datasourceUid: prometheus
             model:
               editorMode: code
-              expr: max_over_time(rabbitmq_queue_messages_unacked{queue="celery"}[25m])
+              expr: min_over_time(rabbitmq_queue_messages_unacked{queue=~"celery|counterpart_recovery|import_chunks|pipeline"}[25m])
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -157,12 +170,110 @@ groups:
         execErrState: Alerting
         for: 1m
         annotations:
-          summary: "A Celery message has been unacked for ~25 minutes"
+          summary: "A Celery message has stayed unacked for ~25 minutes"
           description: >-
-            The broker's consumer_timeout (30 min) will close the channel soon
-            and kill the consumer silently. Find the long-running task now.
+            min_over_time(unacked[25m]) > 0 means at least one message was
+            unacked for the whole 25-minute window. The broker's
+            consumer_timeout will close the channel soon. Find the long-running
+            task now: `celery -A diavgeia_project inspect active`.
         labels:
           severity: critical
+
+      - uid: celery-task-long-running
+        title: CeleryTaskLongRunning
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: count_over_time({container_name=~".*worker.*", environment="production"} |= "CeleryTaskLongRunning" [10m])
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "A Celery task exceeded the long-running threshold"
+          description: >-
+            A worker logged CeleryTaskLongRunning (task ran >= 20 min). The
+            log line names the task. Check `inspect active` and reduce the task
+            limit or split the work before consumer_timeout closes the channel.
+        labels:
+          severity: warning
+
+      - uid: import-chunk-recovery-redispatched
+        title: ImportChunkRecoveryRedispatched
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: count_over_time({container_name=~".*worker.*", environment="production"} |= "ImportChunkRecovery" |= "redispatched" [15m])
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "Chunk watchdog redispatched missing import chunks"
+          description: >-
+            ImportChunkRecovery redispatched chunks for a stalled import job.
+            A lost broker delivery or a stuck worker can cause this. Check the
+            job progress and worker logs.
+        labels:
+          severity: warning
 
       - uid: worker-cpu-saturated
         title: WorkerCpuSaturated
@@ -175,7 +286,7 @@ groups:
             datasourceUid: prometheus
             model:
               editorMode: code
-              expr: sum(rate(container_cpu_usage_seconds_total{name=~"worker-iwwc.*"}[5m]))
+              expr: sum(rate(container_cpu_usage_seconds_total{name=~"(worker-.*|diavgeia_worker|cratico_worker)"}[5m]))
               instant: true
               intervalMs: 1000
               maxDataPoints: 43200
@@ -207,11 +318,64 @@ groups:
         execErrState: Alerting
         for: 10m
         annotations:
-          summary: "Worker CPU is saturated (~90% of a 4 vCPU box)"
+          summary: "Worker CPU is saturated"
           description: >-
-            Sum of worker CPU rate > 3.5. Adjust the threshold to the host.
-            A saturated worker with OCR enabled usually means the OCR budgets
-            or the admission cap are not effective.
+            Sum of worker CPU rate > 3.5 across worker containers. Adjust the
+            threshold to the host or the worker cpus limits. A saturated worker
+            with OCR enabled usually means the OCR budgets or the admission cap
+            are not effective. Check `docker stats --no-stream`.
+        labels:
+          severity: warning
+
+      - uid: worker-memory-high
+        title: WorkerMemoryHigh
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 900
+              to: 0
+            datasourceUid: prometheus
+            model:
+              editorMode: code
+              expr: max(container_memory_working_set_bytes{name=~"(worker-.*|diavgeia_worker|cratico_worker)"}) / max(container_spec_memory_limit_bytes{name=~"(worker-.*|diavgeia_worker|cratico_worker)"}) * 100
+              instant: true
+              intervalMs: 1000
+              maxDataPoints: 43200
+              range: false
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [90]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 10m
+        annotations:
+          summary: "Worker memory is above 90% of its limit"
+          description: >-
+            A worker container is using > 90% of its mem_limit. Memory
+            overcommit causes abrupt child recycling (SIGKILL) and in-flight
+            task loss. Reduce concurrency or worker memory limits and recheck
+            `docker stats --no-stream`.
         labels:
           severity: warning
 
@@ -306,6 +470,7 @@ groups:
           description: >-
             A task held a prefetched message longer than consumer_timeout.
             The consumer is now gone; the worker process may still be Up.
+            Check `celery -A diavgeia_project inspect active`.
         labels:
           severity: critical
 

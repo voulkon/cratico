@@ -23,7 +23,11 @@ from django.views.decorators.csrf import csrf_exempt
 from loguru import logger
 from rest_framework import status
 from rest_framework.authtoken.models import Token
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import (
+    api_view,
+    authentication_classes,
+    permission_classes,
+)
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
@@ -94,6 +98,7 @@ def _send_verification_email(user, verification_token: str) -> bool:
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def register(request):
     """
@@ -238,6 +243,7 @@ def register(request):
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def login(request):
     """
@@ -363,6 +369,7 @@ def logout(request):
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def verify_email(request):
     """
@@ -479,6 +486,7 @@ def verify_email(request):
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def request_password_reset(request):
     """
@@ -586,6 +594,7 @@ def request_password_reset(request):
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def reset_password(request):
     """
@@ -702,6 +711,7 @@ def reset_password(request):
 
 @csrf_exempt
 @api_view(["POST"])
+@authentication_classes([])
 @permission_classes([AllowAny])
 def verify_reset_token(request):
     """

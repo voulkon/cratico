@@ -1784,6 +1784,63 @@ class TestTaskRunLogging:
 
         assert _summarize_result(None) == "result=None"
 
+    def test_log_task_run_emits_structured_fields(self):
+        from loguru import logger
+
+        from core.tasks.tasks_post_import import log_task_run
+
+        records = []
+        handler_id = logger.add(
+            lambda message: records.append(message.record), level="DEBUG"
+        )
+        try:
+
+            @log_task_run
+            def sample(x):
+                return {"status": "ok", "x": x}
+
+            result = sample(7)
+        finally:
+            logger.remove(handler_id)
+
+        assert result == {"status": "ok", "x": 7}
+        finished = [
+            record
+            for record in records
+            if "[task] sample finished in" in record["message"]
+        ]
+        assert finished
+        extra = finished[0]["extra"]
+        assert extra["task_name"] == "sample"
+        assert isinstance(extra["duration_s"], float)
+        assert extra["task_status"] == "ok"
+        assert "status=ok" in extra["result_summary"]
+
+    def test_log_task_run_swallow_errors_still_returns_error_dict(self):
+        from loguru import logger
+
+        from core.tasks.tasks_post_import import log_task_run
+
+        records = []
+        handler_id = logger.add(
+            lambda message: records.append(message.record), level="DEBUG"
+        )
+        try:
+
+            @log_task_run(swallow_errors=True)
+            def boom():
+                raise RuntimeError("db down")
+
+            result = boom()
+        finally:
+            logger.remove(handler_id)
+
+        assert result["status"] == "error"
+        assert "db down" in result["error"]
+        assert any(
+            record["extra"].get("task_status") == "error" for record in records
+        )
+
     def test_decorator_passes_result_through_and_keeps_name(self):
         from core.tasks.tasks_post_import import log_task_run
 

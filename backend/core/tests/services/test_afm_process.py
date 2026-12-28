@@ -175,6 +175,66 @@ class TestAfmProcess:
         result = AfmProcess().detect("ΑΦΜ 167.375.971")
         assert result.spans == []
 
+    def test_amount_substring_is_rejected(self):
+        result = AfmProcess().detect("Σύνολο 1.167.375.970,00 ευρώ")
+        assert result.spans == []
+        assert any(
+            item["afm"] == "167375970" and item["reason"] == "amount"
+            for item in result.meta["rejected"]
+        )
+
+    def test_afm_next_to_euro_sign_is_rejected(self):
+        for text in (
+            "167375970 €",
+            "€ 167375970",
+            "167375970 ευρώ",
+            "EUR 167375970",
+        ):
+            result = AfmProcess().detect(text)
+            assert result.spans == [], text
+            assert result.meta["rejected"], text
+
+    def test_iban_digits_are_rejected(self):
+        result = AfmProcess().detect("IBAN GR16 0110 167 375 970 0000 1234")
+        assert all(span.value["afm"] != "167375970" for span in result.spans)
+        assert any(
+            item["afm"] == "167375970" and item["reason"] == "iban"
+            for item in result.meta["rejected"]
+        )
+
+    def test_identifier_token_is_rejected(self):
+        result = AfmProcess().detect("Πρωτ. 167375970/2026")
+        assert result.spans == []
+        assert any(
+            item["reason"] == "identifier" for item in result.meta["rejected"]
+        )
+
+    def test_dotted_afm_with_keyword_is_kept(self):
+        result = AfmProcess().detect("ΑΦΜ 167.375.970")
+        assert [span.value["afm"] for span in result.spans] == ["167375970"]
+        assert result.meta["rejected"] == []
+
+    def test_plain_9_digit_afm_is_kept(self):
+        result = AfmProcess().detect("Αριθμός 167375970")
+        assert [span.value["afm"] for span in result.spans] == ["167375970"]
+
+    def test_el_prefixed_afm_is_kept(self):
+        result = AfmProcess().detect("Στοιχεία EL167375970")
+        assert [span.value["afm"] for span in result.spans] == ["167375970"]
+
+    def test_amount_shaped_token_with_labels_is_kept(self):
+        result = AfmProcess().detect(
+            "Ο ανάδοχος με ΑΦΜ 1.167.375.970,00 θα πληρωθεί."
+        )
+        assert "167375970" in {
+            span.value["afm"] for span in result.spans
+        }
+
+    def test_rejected_meta_lists_reason(self):
+        result = AfmProcess().detect("Σύνολο 1.167.375.970,00 ευρώ")
+        assert result.meta["rejected_count"] == 1
+        assert result.meta["rejected"][0]["reason"] == "amount"
+
     def test_empty_text(self):
         result = AfmProcess().detect("")
         assert result.success

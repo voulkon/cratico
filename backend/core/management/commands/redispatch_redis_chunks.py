@@ -19,6 +19,9 @@ Usage:
 import random
 
 from api.redis_keys import get_import_chunk_scan_pattern
+from core.constants.decision_import_constants import (
+    CHUNK_DISPATCH_MAX_DELAY_SECONDS,
+)
 from core.models.import_jobs import ImportJob, ImportJobStatus
 from core.services.import_chunk_recovery import ImportChunkRecoveryService
 from core.services.redis_decision_cache import RedisDecisionCache
@@ -138,7 +141,7 @@ class Command(BaseCommand):
 
         for chunk_id in chunk_ids:
             try:
-                delay_seconds = random.uniform(0.1, 2.0)
+                delay_seconds = random.uniform(0, CHUNK_DISPATCH_MAX_DELAY_SECONDS)
                 store_decisions_from_redis.apply_async(
                     args=[chunk_id, job_id],
                     kwargs={"delay_seconds": delay_seconds},

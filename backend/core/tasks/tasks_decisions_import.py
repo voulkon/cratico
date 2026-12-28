@@ -11,7 +11,7 @@ Decision Import Tasks - Distributed Pipeline for Daily Decision Ingestion
 Architecture:
     1. fetch_daily_decisions_to_redis: Fetches full day from API
     2. Splits into chunks, dispatches store_decisions_from_redis for each
-    3. Each storage task sleeps before processing (prevents DB deadlocks)
+    3. Each storage task imports its chunk and dispatches pipeline tasks
 
 Retries (chunk and fetch tasks) use an in-task sleep followed by an immediate
 re-dispatch; ``self.retry(countdown=…)`` is avoided for the same reason.
@@ -24,6 +24,9 @@ from datetime import timedelta
 from typing import Any, Dict, Optional
 
 from celery import shared_task
+from core.constants.decision_import_constants import (
+    CHUNK_DISPATCH_MAX_DELAY_SECONDS,
+)
 from core.fetchers.diavgeia_fetcher import DiavgeiaFetcher
 from core.models.import_jobs import (
     ImportFailure,
@@ -88,6 +91,8 @@ def _log_import_progress(
 @shared_task(
     bind=True,
     max_retries=3,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -307,10 +312,11 @@ def fetch_daily_decisions_to_redis(
             redis_cache.store_chunk(
                 chunk_id=chunk_id, decisions=chunk_decisions, metadata=metadata
             )
+            redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
-            # Dispatch storage task with internal delay to prevent race conditions
-            delay_seconds = random.uniform(0.1, 2.0)
-
+            # Small jitter spreads concurrent chunk transactions without the
+            # throughput cost of the old 0.1-2.0s in-task sleep.
+            delay_seconds = random.uniform(0, CHUNK_DISPATCH_MAX_DELAY_SECONDS)
             storage_task = store_decisions_from_redis.apply_async(
                 args=[chunk_id, import_job.id], kwargs={"delay_seconds": delay_seconds}
             )
@@ -405,6 +411,8 @@ def fetch_daily_decisions_to_redis(
 @shared_task(
     bind=True,
     max_retries=3,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -568,9 +576,9 @@ def fetch_hourly_decisions_to_redis(self, job_id: int, retry_attempt: int = 0):
             redis_cache.store_chunk(
                 chunk_id=chunk_id, decisions=chunk_decisions, metadata=metadata
             )
+            redis_cache.mark_chunk_dispatched(import_job.id, chunk_index)
 
-            delay_seconds = random.uniform(0.1, 2.0)
-
+            delay_seconds = random.uniform(0, CHUNK_DISPATCH_MAX_DELAY_SECONDS)
             storage_task = store_decisions_from_redis.apply_async(
                 args=[chunk_id, import_job.id],
                 kwargs={"delay_seconds": delay_seconds},
@@ -669,6 +677,8 @@ def fetch_hourly_decisions_to_redis(self, job_id: int, retry_attempt: int = 0):
 @shared_task(
     bind=True,
     max_retries=5,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -689,8 +699,9 @@ def store_decisions_from_redis(
     - Automatic cleanup of processed chunks
     - Better error handling and retry logic
 
-    [WARN]️ CRITICAL: Implements internal delay via time.sleep() to prevent DB race conditions.
-    This is safer than apply_async(countdown=X) which causes task loss in Celery 5.6.1.
+    The normal dispatch path passes a small 0-0.2s jitter to stagger concurrent
+    chunk transactions.  Retries use an in-task sleep plus an immediate
+    re-dispatch instead of countdown, which loses messages in Celery 5.6.1.
 
     The orchestrator handles the complete lifecycle:
     - Stage 0: Import decision from DTO to database
@@ -834,7 +845,15 @@ def store_decisions_from_redis(
             import_job = None
 
         # Import decisions and dispatch pipeline tasks using orchestrator
+        from core.models.decision_health import DecisionHealthCheck, HealthStatus
+        from core.services.date_coverage_service import (
+            collect_coverage_keys_for_adas,
+            collect_coverage_keys_for_decisions,
+            merge_coverage_keys,
+            recompute_date_coverage,
+        )
         from core.services.pipeline_orchestrator import DecisionPipelineOrchestrator
+        from core.signals import suppress_coverage_signals
         from core.tasks.tasks_documents import run_decision_pipeline_task
 
         orchestrator = DecisionPipelineOrchestrator()
@@ -845,94 +864,73 @@ def store_decisions_from_redis(
             f"Task {self.request.id}: Processing {len(decisions)} decisions through orchestrator"
         )
 
-        for i, decision_dto in enumerate(decisions, 1):
+        # Per-decision coverage signals issue a COUNT for the organization and
+        # for every signer relation.  Suppress them for the batch and recompute
+        # each affected DateCoverage row once after the import commits.
+        adas = [dto.ada for dto in decisions if getattr(dto, "ada", None)]
+        coverage_keys = collect_coverage_keys_for_adas(adas)
+
+        decision_by_ada = {}
+        try:
+            with suppress_coverage_signals():
+                decision_by_ada = orchestrator._step_import_decisions(decisions)
+        except Exception as decision_error:
+            logger.error(
+                f"Task {self.request.id}: Failed to import chunk {chunk_id}: "
+                f"{decision_error}"
+            )
+            raise
+
+        if decision_by_ada:
+            coverage_keys = merge_coverage_keys(
+                coverage_keys,
+                collect_coverage_keys_for_decisions(decision_by_ada.values()),
+            )
+        if coverage_keys.org_pairs or coverage_keys.signer_pairs:
             try:
-                # Import decision using orchestrator (Stage 0)
-                decision = orchestrator._step_import_decision(decision_dto)
-
-                if decision:
-                    # Check if decision needs processing
-                    from core.models.decision_health import (
-                        DecisionHealthCheck,
-                        HealthStatus,
-                    )
-
-                    health_check = DecisionHealthCheck.objects.filter(
-                        decision=decision
-                    ).first()
-
-                    needs_processing = True
-                    if (
-                        health_check
-                        and health_check.overall_status == HealthStatus.HEALTHY
-                    ):
-                        needs_processing = False
-                        logger.debug(
-                            f"Task {self.request.id}: Skipping {decision.ada} - already healthy"
-                        )
-
-                    if needs_processing:
-                        # Dispatch pipeline task for full processing
-                        pipeline_task = run_decision_pipeline_task.delay(
-                            ada=decision.ada,
-                            force_reprocess=False,
-                            skip_opensearch=skip_opensearch,
-                        )
-                        dispatched_tasks.append(
-                            {"ada": decision.ada, "task_id": pipeline_task.id}
-                        )
-                else:
-                    decision_ada = getattr(decision_dto, "ada", "unknown")
-                    logger.error(
-                        f"Task {self.request.id}: Failed to import {decision_ada}: "
-                        f"orchestrator returned None"
-                    )
-                    failed_imports.append(
-                        {"ada": decision_ada, "error": "Import returned None"}
-                    )
-
-            except Exception as decision_error:
-                error_msg = str(decision_error).lower()
-                decision_ada = getattr(decision_dto, "ada", "unknown")
-
-                # Check if it's a critical database error
-                is_critical_db_error = any(
-                    keyword in error_msg
-                    for keyword in [
-                        "deadlock",
-                        "lock",
-                        "current transaction is aborted",
-                    ]
+                recompute_date_coverage(coverage_keys)
+            except Exception as coverage_error:
+                logger.warning(
+                    f"Task {self.request.id}: Could not recompute DateCoverage "
+                    f"for chunk {chunk_id}: {coverage_error}"
                 )
 
-                if is_critical_db_error:
-                    logger.error(
-                        f"Task {self.request.id}: Critical DB error on {decision_ada}: {decision_error}"
-                    )
-                    raise decision_error  # Fail the whole chunk
-                else:
-                    logger.error(
-                        f"Task {self.request.id}: Failed to process {decision_ada}: {decision_error}"
-                    )
-                    failed_imports.append(
-                        {"ada": decision_ada, "error": str(decision_error)}
-                    )
+        decision_ids = [decision.pk for decision in decision_by_ada.values()]
+        healthy_decision_ids = set(
+            DecisionHealthCheck.objects.filter(
+                decision_id__in=decision_ids,
+                overall_status=HealthStatus.HEALTHY,
+            ).values_list("decision_id", flat=True)
+        )
 
-                    # Record specific decision failure
-                    if import_job:
-                        ImportFailure.objects.create(
-                            import_job=import_job,
-                            task_id=self.request.id,
-                            ada=decision_ada,
-                            failure_type=ImportFailure.FailureType.DECISION,
-                            error_message=str(decision_error),
-                            error_traceback=traceback.format_exc(),
-                            data_snapshot=(
-                                decision_dto.model_dump()
-                                if hasattr(decision_dto, "model_dump")
-                                else str(decision_dto)
-                            ),
-                        )
+        for decision_dto in decisions:
+            decision_ada = getattr(decision_dto, "ada", "unknown")
+            decision = decision_by_ada.get(decision_ada)
+            if not decision:
+                logger.error(
+                    f"Task {self.request.id}: Failed to import {decision_ada}: "
+                    f"orchestrator returned None"
+                )
+                failed_imports.append(
+                    {"ada": decision_ada, "error": "Import returned None"}
+                )
+                continue
+
+            if decision.pk in healthy_decision_ids:
+                logger.debug(
+                    f"Task {self.request.id}: Skipping {decision.ada} - already healthy"
+                )
+                continue
+
+            # Dispatch pipeline task for full processing
+            pipeline_task = run_decision_pipeline_task.delay(
+                ada=decision.ada,
+                force_reprocess=False,
+                skip_opensearch=skip_opensearch,
+            )
+            dispatched_tasks.append(
+                {"ada": decision.ada, "task_id": pipeline_task.id}
+            )
 
         # Record the chunk's terminal outcome exactly once. At-least-once
         # delivery may run this task twice; ``mark_chunk_state`` is the
@@ -1090,6 +1088,8 @@ def store_decisions_from_redis(
 @shared_task(
     bind=True,
     max_retries=5,
+    task_soft_time_limit=120,
+    task_time_limit=180,
     acks_late=True,
     reject_on_worker_lost=True,
 )
@@ -1109,7 +1109,8 @@ def store_decisions_from_pickle(self, pickle_file: str, **kwargs):
     )
 
 
-@shared_task(bind=True, acks_late=True, reject_on_worker_lost=True)
+@shared_task(bind=True, acks_late=True, reject_on_worker_lost=True,
+             task_soft_time_limit=1500, task_time_limit=1740)
 def fetch_daily_decisions_distributed(
     self,
     target_date_str: str,

@@ -73,6 +73,40 @@ class TestSessionCsrfEnforcement:
 
         assert response.status_code == 200
 
+    @override_settings(
+        DEBUG=False,
+        ALLOWED_HOSTS=["*"],
+        DJANGO_EMAIL_VERIFICATION_REQUIRED=False,
+    )
+    def test_login_ignores_stale_session_cookie(self, user):
+        client = APIClient(enforce_csrf_checks=True)
+        client.force_login(user)
+
+        response = client.post(
+            "/api/auth/login/",
+            {"email": user.email, "password": "testpass123"},
+            format="json",
+        )
+
+        assert response.status_code == 200
+
+    @override_settings(
+        DEBUG=False,
+        ALLOWED_HOSTS=["*"],
+        DJANGO_EMAIL_VERIFICATION_REQUIRED=False,
+    )
+    def test_password_reset_ignores_stale_session_cookie(self, user):
+        client = APIClient(enforce_csrf_checks=True)
+        client.force_login(user)
+
+        response = client.post(
+            "/api/auth/request-password-reset/",
+            {"email": user.email},
+            format="json",
+        )
+
+        assert response.status_code == 200
+
 
 class TestCorsHeaders:
     @override_settings(CORS_ALLOWED_ORIGINS=[ALLOWED_ORIGIN])

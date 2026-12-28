@@ -159,25 +159,43 @@ def log_task_run(func=None, *, swallow_errors: bool = False):
         @functools.wraps(fn)
         def wrapper(*args, **kwargs):
             started = time.perf_counter()
-            logger.info(f"[task] {fn.__name__} started")
+            logger.bind(task_name=fn.__name__, task_status="started").info(
+                f"[task] {fn.__name__} started"
+            )
             try:
                 result = fn(*args, **kwargs)
             except Exception as exc:
-                logger.exception(
+                duration_s = round(time.perf_counter() - started, 3)
+                logger.bind(
+                    task_name=fn.__name__,
+                    duration_s=duration_s,
+                    task_status="error",
+                ).exception(
                     f"[task] {fn.__name__} FAILED after "
                     f"{time.perf_counter() - started:.1f}s"
                 )
                 if swallow_errors:
-                    logger.error(
+                    logger.bind(
+                        task_name=fn.__name__,
+                        duration_s=duration_s,
+                        task_status="error",
+                    ).error(
                         f"[task] {fn.__name__} — failure swallowed so the "
                         f"post-import chain continues"
                     )
                     return {"status": "error", "error": str(exc)}
                 raise
-            logger.info(
+            duration_s = round(time.perf_counter() - started, 3)
+            summary = _summarize_result(result)
+            logger.bind(
+                task_name=fn.__name__,
+                duration_s=duration_s,
+                task_status="ok",
+                result_summary=summary,
+            ).info(
                 f"[task] {fn.__name__} finished in "
                 f"{time.perf_counter() - started:.1f}s — "
-                f"{_summarize_result(result)}"
+                f"{summary}"
             )
             return result
 
@@ -1864,7 +1882,8 @@ def recover_self_counterparts(
     )
 
     logger.info(
-        f"Counterpart recovery complete: {summary['candidates']} candidate(s), "
+        f"Self-counterpart check (post-import) complete: "
+        f"{summary['candidates']} candidate(s), "
         f"{summary['recovered']} recovered, {summary['needs_review']} "
         f"needs_review, {summary['errors']} error(s)"
     )

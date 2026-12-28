@@ -91,6 +91,26 @@ class TestChunkAccounting:
         assert fake.last_match == get_import_chunk_scan_pattern(5)
         assert fake.last_match == f"{get_import_chunk_key('5_chunk_')}*"
 
+    def test_dispatched_state_does_not_skip_redelivery(self):
+        fake = FakeRedis()
+        cache = make_cache(fake)
+        cache.mark_chunk_dispatched(1, 0)
+
+        assert cache.get_job_chunk_dispatched(1) != {}
+        assert cache.get_chunk_state(1, 0) is None
+        assert cache.mark_chunk_state(1, 0, "completed") is True
+        assert cache.mark_chunk_state(1, 0, "completed") is False
+
+    def test_clear_dispatch_state_after_terminal_outcome(self):
+        fake = FakeRedis()
+        cache = make_cache(fake)
+        cache.mark_chunk_dispatched(1, 0)
+        cache.mark_chunk_dispatched(1, 1)
+
+        cache.mark_chunk_state(1, 0, "failed")
+
+        assert set(cache.get_job_chunk_dispatched(1).keys()) == {1}
+
     @pytest.mark.django_db
     def test_store_task_deletes_payload_after_work_and_counts_once(self):
         job = ImportJob.objects.create(

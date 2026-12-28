@@ -3,7 +3,7 @@ import json
 from datetime import date, datetime, time, timedelta
 
 from core.models.decision_health import HealthStatus
-from core.models.import_jobs import ImportJob, ImportJobStatus
+from core.models.import_jobs import ImportJob, ImportJobStatus, ImportJobType
 from core.services.import_job_queue import ImportJobQueue
 from core.services.pipeline_orchestrator import DecisionPipelineOrchestrator
 from core.tasks import (
@@ -800,6 +800,7 @@ class ImportJobAdmin(admin.ModelAdmin):
 
     list_display = (
         "id",
+        "goal_display",
         "start_date",
         "start_date_day",
         "status",
@@ -945,6 +946,14 @@ class ImportJobAdmin(admin.ModelAdmin):
         return "All"
 
     entity_name.short_description = "Entity"
+
+    @admin.display(description="Goal")
+    def goal_display(self, obj):
+        if obj.import_type == ImportJobType.HOURLY:
+            return f"Hourly {obj.start_date} window"
+        if obj.import_type == ImportJobType.BACKFILL:
+            return f"Backfill {obj.start_date}"
+        return f"Daily {obj.start_date}"
 
     def start_date_day(self, obj):
         """Display the day of the week for start_date"""

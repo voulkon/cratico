@@ -301,6 +301,105 @@ def test_import_pauses_and_then_resumes_job(
     assert result.status == RecoveryJobResultStatus.DISPATCHED
 
 
+def test_pending_import_does_not_pause_recovery_job(
+    django_capture_on_commit_callbacks, enqueued
+):
+    ImportJobFactory(status="pending")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-PEND-IMP")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["dispatched"] == 1
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+    assert job.paused_reason is None
+
+
+def test_running_import_pauses_and_reenqueues_dispatch(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    monkeypatch.setenv("COUNTERPART_RECOVERY_IMPORT_PAUSE_SECONDS", "123")
+    ImportJobFactory(status="processing")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-RUN-IMP")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["status"] == "paused"
+    assert result["reason"] == "import"
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.PAUSED
+    assert job.paused_reason == RecoveryJobPauseReason.IMPORT
+    assert enqueued[-1].task.endswith(".dispatch_counterpart_recovery_job")
+    assert enqueued[-1].countdown == 123
+
+
+def test_pause_guard_disabled_env_behavior(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    monkeypatch.setenv("COUNTERPART_RECOVERY_PAUSE_DURING_IMPORT", "false")
+    ImportJobFactory(status="running")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-GUARD-OFF")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["dispatched"] == 1
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+
+
+def test_sweeper_resumes_import_paused_job_when_no_active_import(
+    django_capture_on_commit_callbacks, enqueued
+):
+    org = _org("ORG-SWEEP-RESUME")
+    job = _job(
+        org,
+        status=RecoveryJobStatus.PAUSED,
+        paused_reason=RecoveryJobPauseReason.IMPORT,
+    )
+    decision, _ = _decision(org, "SWEEP-RESUME")
+    result = _result(job, decision)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        summary = tasks.sweep_counterpart_recovery_jobs()
+
+    assert summary == {"status": "ok", "jobs": 1}
+    job.refresh_from_db()
+    result.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+    assert job.paused_reason is None
+    assert result.status == RecoveryJobResultStatus.DISPATCHED
+
+
+def test_sweeper_keeps_operator_paused_job_paused(
+    django_capture_on_commit_callbacks, enqueued
+):
+    org = _org("ORG-SWEEP-OPERATOR")
+    job = _job(
+        org,
+        status=RecoveryJobStatus.PAUSED,
+        paused_reason=RecoveryJobPauseReason.MANUAL,
+    )
+    decision, _ = _decision(org, "SWEEP-OPERATOR")
+    _result(job, decision)
+
+    summary = tasks.sweep_counterpart_recovery_jobs()
+
+    assert summary == {"status": "ok", "jobs": 0}
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.PAUSED
+    assert job.paused_reason == RecoveryJobPauseReason.MANUAL
+    assert enqueued == []
+
+
 # ----------------------------------------------------------------------
 # Audit vs apply and the explicit fetch phase
 # ----------------------------------------------------------------------

@@ -1,4 +1,18 @@
 {
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Ops Control Tower",
+      "tooltip": "Queue/worker health, import progress and OPS_STATUS snapshots",
+      "type": "link",
+      "url": "/d/cratico-ops-control-tower"
+    }
+  ],
   "id": null,
   "title": "Diavgeia Application Overview",
     "tags": ["diavgeia", "application", "logs"],
