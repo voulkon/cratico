@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import { NetworkIcon } from '../components/Icons';
 import TopBarSlot from '../components/TopBarSlot';
@@ -17,6 +17,7 @@ import useDecisionsList from '../hooks/useDecisionsList';
 import useDecisionTypes from '../hooks/useDecisionTypes';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { createDynamicDateRangeUtils, formatAmount, resolveInitialDateRange, toLocalISODate } from '../utils/dateUtils';
+import { isAbortError } from '../utils/abort';
 import { useTranslation } from '../contexts/TranslationContext';
 import './EntityDetailPage.css';
 
@@ -60,8 +61,11 @@ const EntityDetailPage = () => {
 
   const [statistics, setStatistics] = useState(null);
   const [statisticsLoading, setStatisticsLoading] = useState(false);
+  const [statisticsWarming, setStatisticsWarming] = useState(false);
   const [statisticsError, setStatisticsError] = useState(null);
   const [error, setError] = useState(null);
+  const dateRangeAbortRef = useRef(null);
+  const statisticsAbortRef = useRef(null);
 
   // Enhanced date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
@@ -72,7 +76,6 @@ const EntityDetailPage = () => {
 
   // Decision type filtering state (via shared hook)
   const [isOrganizationsExpanded, setIsOrganizationsExpanded] = useState(true);
-  const [isTimeRangeExpanded, setIsTimeRangeExpanded] = useState(true);
   const [temporalSummary, setTemporalSummary] = useState(null);
 
   const requiresManualStatistics = explorationMode === 'temporal' || (explorationMode === 'entity' && entityType === 'organization');
@@ -147,6 +150,11 @@ const EntityDetailPage = () => {
   const { fetchContent: handleViewDocumentContent } = useDocumentContent();
   // Enhanced fetch functions for both modes
   const fetchEntityDateRange = useCallback(async () => {
+    dateRangeAbortRef.current?.abort();
+    const controller = new AbortController();
+    dateRangeAbortRef.current = controller;
+    const isCurrent = () => dateRangeAbortRef.current === controller && !controller.signal.aborted;
+
     try {
       setDateRangeLoading(true);
 
@@ -171,8 +179,11 @@ const EntityDetailPage = () => {
       } else {
         // Entity mode: fetch date-range via unified endpoint
         const response = await apiClient.get(
-          `/decisions/unified/?source=entity&entity_type=${entityType}&entity_id=${entityId}&view=date_range`
+          `/decisions/unified/?source=entity&entity_type=${entityType}&entity_id=${entityId}&view=date_range`,
+          { signal: controller.signal }
         );
+
+        if (!isCurrent()) return;
 
         setEntityDateRange(response.data);
 
@@ -204,10 +215,13 @@ const EntityDetailPage = () => {
       }
 
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Failed to fetch date range:', err);
       setError(t('errors.failedToLoad'));
     } finally {
-      setDateRangeLoading(false);
+      if (isCurrent()) {
+        setDateRangeLoading(false);
+      }
     }
   }, [explorationMode, entityType, entityId, parseTemporalDateRange, t, urlStartDate, urlEndDate]);
 
@@ -226,7 +240,13 @@ const EntityDetailPage = () => {
   const fetchStatistics = useCallback(async () => {
     if (!timeRange) return;
 
+    statisticsAbortRef.current?.abort();
+    const controller = new AbortController();
+    statisticsAbortRef.current = controller;
+    const isCurrent = () => statisticsAbortRef.current === controller && !controller.signal.aborted;
+
     setStatisticsLoading(true);
+    setStatisticsWarming(false);
     setStatisticsError(null);
 
     try {
@@ -251,7 +271,14 @@ const EntityDetailPage = () => {
         endpoint = `/entity/${entityType}/${entityId}/statistics/?${params.toString()}`;
       }
 
-      const response = await apiClient.get(endpoint, { timeout: 60000 });
+      const response = await apiClient.get(endpoint, {
+        timeout: 60000,
+        signal: controller.signal,
+        onDeferStateChange: (isWarming) => {
+          if (isCurrent()) setStatisticsWarming(isWarming);
+        },
+      });
+      if (!isCurrent()) return;
       setStatistics(response.data);
 
       if (explorationMode === 'temporal') {
@@ -260,10 +287,14 @@ const EntityDetailPage = () => {
         setEntityData(response.data.entity);
       }
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Failed to fetch statistics:', err);
       setStatisticsError(t('statistics.loadError'));
     } finally {
-      setStatisticsLoading(false);
+      if (isCurrent()) {
+        setStatisticsLoading(false);
+        setStatisticsWarming(false);
+      }
     }
   }, [explorationMode, entityType, entityId, timeRange, t, requiresManualStatistics]);
 
@@ -290,6 +321,7 @@ const EntityDetailPage = () => {
     pagination,
     loading,
     loadingMore,
+    warming: decisionsWarming,
     loadMore,
   } = useDecisionsList({
     endpoint: decisionsEndpoint,
@@ -375,6 +407,12 @@ const EntityDetailPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [explorationMode, entityType, entityId]);
 
+  // Abort in-flight requests when the page unmounts.
+  useEffect(() => () => {
+    dateRangeAbortRef.current?.abort();
+    statisticsAbortRef.current?.abort();
+  }, []);
+
   // Load decision types when time range changes (decisions are handled by useDecisionsList)
   // The useDecisionTypes hook auto-fetches on timeRange change, so nothing to do here.
 
@@ -385,8 +423,8 @@ const EntityDetailPage = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeRange, sortBy, debouncedSearchQuery, selectedDecisionTypes, amountFilters, organizationFilters, statsRequested]);
 
-  // Memoize dateRange for TopCounterparts to prevent duplicate fetches from
-  // referentially-new inline objects on every render.
+  // Memoize dateRange for counterpart sections to prevent duplicate fetches
+  // from referentially-new inline objects on every render.
   const topCounterpartDateRange = useMemo(() => ({
     start_date: timeRange?.startDate,
     end_date: timeRange?.endDate,
@@ -604,8 +642,6 @@ const EntityDetailPage = () => {
             activityData={entityDateRange.activity_chart}
             summaryPrefix={explorationMode === 'temporal' ? t('exploration.globalData') : t('exploration.entityData')}
             showDateSpanInfo={true}
-            open={isTimeRangeExpanded}
-            onToggle={setIsTimeRangeExpanded}
           />
         )}
       </div>
@@ -624,6 +660,8 @@ const EntityDetailPage = () => {
       ) : (
         <StatisticsGrid
           loading={statisticsLoading}
+          preparing={statisticsWarming}
+          preparingMessage={t('common.preparingData')}
           error={statisticsError}
           cards={statCards}
           onRetry={fetchStatistics}
@@ -647,10 +685,7 @@ const EntityDetailPage = () => {
       {/* Top Relationship Pairs - For temporal exploration, shows top Org×Entity combinations */}
       {explorationMode === 'temporal' && timeRange && (
         <TopRelationshipPairs
-          dateRange={{
-            start_date: timeRange.startDate,
-            end_date: timeRange.endDate
-          }}
+          dateRange={topCounterpartDateRange}
           limit={10}
           collapsible
         />
@@ -699,6 +734,8 @@ const EntityDetailPage = () => {
             onLoadMore={loadMore}
             emptyMessage={t('entityDetail.noDecisionsFound')}
             infiniteScroll={true}
+            warming={decisionsWarming}
+            preparingMessage={t('common.preparingData')}
             getDecisionKey={(d) => d.ada}
           />
         </DecisionsToolbar>

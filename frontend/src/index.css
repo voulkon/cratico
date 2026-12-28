@@ -38,6 +38,8 @@
 
   /* Content width — single knob for all page-level max-widths */
   --content-max-width: 1100px;
+  /* Homepage hero container width (matches the dashboard grid) */
+  --homepage-max-width: 1200px;
 
   /* Font scale — runtime zoom knob; scales ALL text via html font-size.
      All font-size variables below use rem so they inherit automatically. */
@@ -59,6 +61,10 @@
   --font-bold: 700;
   --font-black: 900;
   --font-semibold: 600;
+
+  /* Line heights */
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.4;
 
   /* Transitions */
   --transition-fast: 0.2s ease;
@@ -96,6 +102,11 @@
   --border-radius-md: var(--radius-md);
   --border-radius-sm: var(--radius-sm);
   --split-btn-height: var(--top-controls-height);
+  /* Homepage hero geometry */
+  --hero-control-height: 48px;
+  --hero-logo-size: 32px;
+  --hero-browse-icon-size: 18px;
+  --hero-search-input-padding-left: 46px;
   --search-max-width: var(--content-max-width);
   --logo-stroke-surrounding: var(--text-color);
   --logo-stroke-column: var(--palette-primary);
@@ -341,7 +352,7 @@ html {
 [data-theme="solarized-light"] {
   --bg-color: #fdf6e3;
   --text-color: #657b83;
-  --border-color: #eee8d5;
+  --border-color: #c9c1ab;
   --card-bg: #eee8d5;
   --card-bg-secondary: #e6dfc3;
   --surface-color: var(--card-bg);
@@ -398,7 +409,7 @@ html {
 [data-theme="solarized-dark"] {
   --bg-color: #002b36;
   --text-color: #839496;
-  --border-color: #073642;
+  --border-color: #23505c;
   --card-bg: #073642;
   --card-bg-secondary: #002b36;
   --surface-color: var(--card-bg);
@@ -735,6 +746,16 @@ textarea {
   font-size: inherit;
 }
 
+/* Native date picker popups follow the active theme. */
+input[type="date"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="solarized-dark"] input[type="date"] {
+  color-scheme: dark;
+}
+
 /* Global utility for balanced content with fixed controls */
 .balanced-content {
   padding-top: var(--top-controls-offset);
@@ -788,6 +809,8 @@ code {
     --controls-expanded-width: clamp(124px, 16vw, 160px);
     --controls-expanded-width-vertical: 90px;
     --controls-collapsed-width: 48px;
+    --hero-logo-size: 24px;
+    --hero-search-input-padding-left: 34px;
   }
 }
 
@@ -799,6 +822,8 @@ code {
     --controls-expanded-width: clamp(116px, 20vw, 140px);
     --controls-expanded-width-vertical: 80px;
     --controls-collapsed-width: 44px;
+    --hero-logo-size: 22px;
+    --hero-browse-icon-size: 16px;
   }
 }
 

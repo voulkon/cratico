@@ -22,6 +22,8 @@ const DecisionList = ({
   hideLoadMore = false,
   infiniteScroll = false,
   scrollMaxHeight = 'calc(100vh - 200px)',
+  warming = false,
+  preparingMessage = 'Preparing data...',
 }) => {
   const scrollContainerRef = useRef(null);
   const defaultGetKey = (decision) => decision.ada || decision.id;
@@ -38,7 +40,11 @@ const DecisionList = ({
   });
 
   if (loading && decisions.length === 0) {
-    return <div className="decision-list-loading">{/* skeleton placeholder */}</div>;
+    return (
+      <div className="decision-list-loading">
+        {warming && <span className="decision-list-preparing">{preparingMessage}</span>}
+      </div>
+    );
   }
 
   if (error) {
@@ -83,7 +89,9 @@ const DecisionList = ({
 
       {loadingMore && (
         <div className="loading-more-container">
-          <div className="loading-more-text" />
+          <div className="loading-more-text">
+            {warming ? preparingMessage : ''}
+          </div>
         </div>
       )}
 

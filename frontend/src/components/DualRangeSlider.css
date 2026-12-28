@@ -1,48 +1,46 @@
 .dual-range-slider {
-  margin: var(--spacing-xl) 0;
+  margin: var(--spacing-sm) 0;
 }
-
-.slider-header {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
-}
-
-.slider-values {
-  display: flex;
-  gap: var(--spacing-sm);
-  align-items: center;
-  font-size: var(--font-sm);
-  color: var(--muted-text);
-}
-
-.value-badge {
-  background-color: var(--palette-bg-subtle);
-  color: var(--accent-text, var(--palette-primary));
-  padding: var(--spacing-xs) var(--spacing-md);
-  border-radius: var(--radius-full);
-  font-weight: var(--font-semibold);
-  font-size: var(--font-sm);
-  font-variant-numeric: tabular-nums;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  word-break: break-word;
-}
-
-.value-separator {
-  color: var(--muted-text);
-  font-weight: var(--font-medium);
-}
-
 
 .slider-container {
   position: relative;
-  height: 44px;
-  padding: var(--spacing-xs) 0;
+  height: 70px;
+  padding: 0;
   margin-bottom: var(--spacing-xs);
+}
+
+/* Chart-style annotations under the track */
+.slider-annotations {
+  position: absolute;
+  top: 50px;
+  left: 0;
+  right: 0;
+  height: 16px;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.slider-annotation {
+  position: absolute;
+  top: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-xs);
+  line-height: 1.3;
+  font-weight: var(--font-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.slider-axis-label {
+  color: var(--muted-text);
+  font-weight: var(--font-normal);
+}
+
+.slider-annotation--hidden {
+  visibility: hidden;
 }
 
 /* Zoom controls — discreet, tucked under the bar */
@@ -99,7 +97,7 @@
 
 .slider-track {
   position: absolute;
-  top: 50%;
+  top: 24px;
   left: 0;
   right: 0;
   height: 8px;
@@ -124,7 +122,7 @@
 
 .slider-range {
   position: absolute;
-  top: 50%;
+  top: 24px;
   height: 12px;
   background-color: var(--palette-secondary);
   border-radius: var(--radius-sm);
@@ -135,7 +133,7 @@
 
 .slider-handle {
   position: absolute;
-  top: 50%;
+  top: 24px;
   width: 24px;
   height: 40px;
   background-color: var(--palette-primary);
@@ -259,8 +257,8 @@
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .slider-container {
-    height: 56px; /* More room for activity and larger handles on mobile */
-    padding: var(--spacing-md) 0;
+    height: 80px;
+    padding: 0;
   }
 
   .activity-background {
@@ -270,17 +268,25 @@
 
   /* Larger touch targets on mobile */
   .slider-handle {
+    top: 28px;
     width: 32px;
     height: 48px;
     border-width: 4px;
   }
 
   .slider-track {
+    top: 28px;
     height: 12px; /* Thicker track for easier tapping */
   }
 
   .slider-range {
+    top: 28px;
     height: 16px;
+  }
+
+  .slider-annotations {
+    top: 58px;
+    height: 18px;
   }
 
   .slider-tooltip.enhanced {
@@ -396,9 +402,4 @@
 .slider-handle.close.end:hover,
 .slider-handle.close.end.dragging {
   transform: translate(-50%, -50%) translateX(8px) scale(1.15);
-}
-
-/* When zoomed in, give the track a subtle indicator that we're viewing a window */
-.slider-container:has(.slider-handle) {
-  /* placeholder for future zoom-aware track styling */
 }

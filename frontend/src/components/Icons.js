@@ -57,6 +57,7 @@ export {
     Waves as IslandIcon,
     Leaf as EnvironmentIcon,
     ClipboardList as ClipboardListIcon,
+    List as ListIcon,
     SlidersHorizontal as SlidersIcon
 } from 'lucide-react';
 

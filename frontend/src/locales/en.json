@@ -82,6 +82,7 @@
     "associatedCompanies": "Associated companies ({count})",
     "confidence": "Confidence: {percentage}%",
     "loadingMore": "Loading more...",
+    "preparingData": "Preparing data...",
     "noRelatedEntities": "No related entities found",
     "noResults": "No results found",
     "of": "of",
@@ -96,7 +97,8 @@
     "unviewedOnly": "Unviewed Only"
   },
   "errors": {
-    "failedToLoad": "Failed to load data"
+    "failedToLoad": "Failed to load data",
+    "dataTakingTooLong": "Data is taking too long to prepare. Please refresh the page."
   },
   "organizations": {
     "title": "Organizations",
@@ -598,7 +600,6 @@
     "week": "Week",
     "month": "Month",
     "year": "Year",
-    "custom": "Custom",
     "apply": "Apply",
     "cancel": "Cancel",
     "clickToEdit": "Click to edit",

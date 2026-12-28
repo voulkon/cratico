@@ -10,51 +10,48 @@
   margin-bottom: 0;
 }
 
-.period-controls {
+.date-range-toolbar {
   display: flex;
   align-items: center;
-  justify-content: center;     /* center the period buttons */
-  gap: 12px;
+  justify-content: center;
+  gap: var(--spacing-sm);
   flex-wrap: wrap;
+  width: 100%;
 }
 
 .period-buttons-wrap {
-  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
   min-width: 0;
+  max-width: 100%;
 }
 
 .period-buttons {
   display: flex;
-  gap: 8px;
+  gap: var(--spacing-sm);
   flex-wrap: wrap;
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .period-scroll-button {
-  position: absolute;
-  top: 50%;
-  z-index: 2;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: var(--top-controls-height);
+  height: var(--top-controls-height);
   padding: 0;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--card-bg);
   color: var(--text-color);
-  box-shadow: 0 2px 6px var(--shadow);
-  transform: translateY(-50%);
+  box-shadow: 0 2px 8px var(--shadow);
   cursor: pointer;
   transition: var(--transition-fast);
-}
-
-.period-scroll-button--left {
-  left: 0;
-}
-
-.period-scroll-button--right {
-  right: 0;
 }
 
 .period-scroll-button:hover {
@@ -69,24 +66,38 @@
 }
 
 .explore-button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  height: var(--top-controls-height);
+  padding: 0 var(--spacing-md);
   border: 1px solid var(--palette-primary);
-  background: transparent;
+  background: var(--card-bg);
   color: var(--accent-text, var(--palette-primary));
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
-  transition: all 0.2s ease;
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  line-height: 1;
+  box-shadow: 0 2px 8px var(--shadow);
+  transition: var(--transition-fast);
   white-space: nowrap;
 }
 
 .explore-button:hover {
   background: var(--palette-primary);
   color: var(--bg-color);
+  transform: translateY(-2px);
+}
+
+.explore-button:active {
+  transform: translateY(0);
+}
+
+.explore-button:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
 }
 
 .explore-button:disabled {
@@ -95,20 +106,27 @@
 }
 
 .explore-button:disabled:hover {
-  background: transparent;
+  background: var(--card-bg);
   color: var(--accent-text, var(--palette-primary));
+  transform: none;
 }
 
 .period-button {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: var(--top-controls-height);
+  padding: 0 var(--spacing-md);
   border: 1px solid var(--border-color);
   background: var(--card-bg);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  line-height: 1;
   transition: all 0.2s ease;
   color: var(--text-color);
+  white-space: nowrap;
 }
 
 .period-button:hover {
@@ -122,45 +140,177 @@
   border-color: var(--palette-primary);
 }
 
+.date-range-display-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
 .date-range-display {
-  font-size: 13px;
-  color: var(--muted-text);
-  padding: 4px 8px;
-  background: var(--card-bg);
-  border-radius: 4px;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-sm);
   width: fit-content;
+  max-width: 100%;
+  min-height: var(--top-controls-height);
+  padding: 0 var(--spacing-md);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  line-height: 1.2;
+  box-shadow: 0 2px 8px var(--shadow);
+  transition: var(--transition-fast);
+}
+
+.date-range-display-chip:hover,
+.date-range-display-chip:focus-within {
+  border-color: var(--palette-primary);
+}
+
+.date-range-display-chip:hover .edit-hint,
+.date-range-display-chip:focus-within .edit-hint {
+  opacity: 1;
+}
+
+.date-range-display-chip:has(.date-inline-editor) .edit-hint {
+  display: none;
+}
+
+.date-range-display-editing {
+  align-items: stretch;
+  min-height: 0;
+  padding: var(--spacing-sm) var(--spacing-md);
 }
 
 .date-range-display.custom-range {
-  background: linear-gradient(135deg, var(--warning-bg) 0%, var(--warning-border) 100%);
-  border: 2px solid var(--palette-primary);
-  color: var(--text-color);
-  font-weight: 500;
+  border-color: var(--palette-primary);
+  box-shadow: 0 0 0 3px var(--palette-bg-subtle);
 }
 
-.date-display {
-  cursor: pointer;
-  display: flex;
+.date-range-icon {
+  flex-shrink: 0;
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.date-range-text {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 2px 4px;
-  border-radius: 4px;
-  transition: background 0.2s ease;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.date-display:hover {
+.date-range-separator {
+  flex-shrink: 0;
+  color: var(--muted-text);
+  font-weight: var(--font-normal);
+}
+
+.date-range-date-button {
+  flex-shrink: 0;
+  appearance: none;
+  border: none;
+  margin: 0;
+  padding: var(--spacing-xxs) var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.date-range-date-button:hover {
   background: var(--hover-bg);
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.date-range-date-button:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 1px;
+}
+
+.date-inline-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-xxs);
+  min-width: 0;
+}
+
+.date-inline-editor--end .date-inline-input {
+  order: 1;
+}
+
+.date-inline-input {
+  width: 104px;
+  height: calc(var(--top-controls-height) - var(--spacing-sm));
+  padding: 0 var(--spacing-sm);
+  border: 1px solid var(--palette-primary);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text-color);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.date-inline-input:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--palette-bg-subtle);
+}
+
+.date-inline-input.error {
+  border-color: var(--danger-color);
+  box-shadow: 0 0 0 2px var(--error-bg);
+}
+
+.date-inline-icon-button {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--top-controls-height) - var(--spacing-sm));
+  height: calc(var(--top-controls-height) - var(--spacing-sm));
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text-color);
+  cursor: pointer;
+  transition: var(--transition-fast);
+}
+
+.date-inline-icon-button:hover {
+  border-color: var(--palette-primary);
+  background: var(--hover-bg);
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.date-inline-icon-button:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 1px;
+}
+
+.date-inline-icon-button--apply {
+  border-color: var(--palette-primary);
+  color: var(--accent-text, var(--palette-primary));
 }
 
 .edit-hint {
+  flex-shrink: 0;
   opacity: 0.5;
-  font-size: 14px;
-  transition: opacity 0.2s ease;
-}
-
-.date-display:hover .edit-hint {
-  opacity: 1;
+  transition: opacity var(--transition-fast);
 }
 
 .date-inputs-wrapper {
@@ -316,7 +466,7 @@
     gap: var(--spacing-sm);
   }
 
-  .period-controls {
+  .date-range-toolbar {
     width: 100%;
     flex-direction: column;
     align-items: stretch;
@@ -326,15 +476,22 @@
 
   .period-buttons-wrap {
     width: 100%;
+    justify-content: center;
   }
 
   .period-buttons {
-    width: 100%;
+    flex: 1 1 auto;
+    width: auto;
     min-width: 0;
+    justify-content: center;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .period-buttons-wrap--scrollable .period-buttons {
+    justify-content: flex-start;
   }
 
   .period-buttons::-webkit-scrollbar {
@@ -344,8 +501,7 @@
   .period-button,
   .explore-button {
     flex-shrink: 0;
-    min-height: 44px;
-    padding: var(--spacing-xs) var(--spacing-md);
+    padding: 0 var(--spacing-sm);
   }
 
   .explore-button {
@@ -354,5 +510,16 @@
 
   .date-range-display {
     align-self: center;
+  }
+
+  .date-inline-editor {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .date-inline-input {
+    flex: 1 1 88px;
+    width: auto;
+    min-width: 0;
   }
 }

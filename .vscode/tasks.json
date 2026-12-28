@@ -6,7 +6,10 @@
             "type": "shell",
             "command": "npm start",
             "options": {
-                "cwd": "${workspaceFolder}/frontend"
+                "cwd": "${workspaceFolder}/frontend",
+                "env": {
+                    "REACT_APP_API_URL": "http://localhost/api"
+                }
             },
             "group": {
                 "kind": "build",

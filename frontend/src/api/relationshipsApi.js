@@ -9,7 +9,7 @@ const relationshipsApi = {
    * @param {string} afm - The AFM of the entity
    * @param {Object} params - Query parameters (start_date, end_date, limit, offset)
    */
-  getTopOrganizations: async (afm, params = {}) => {
+  getTopOrganizations: async (afm, params = {}, config = {}) => {
     const queryParams = new URLSearchParams();
 
     if (params.start_date) queryParams.set('start_date', params.start_date);
@@ -18,7 +18,7 @@ const relationshipsApi = {
     if (params.offset) queryParams.set('offset', params.offset.toString());
     if (params.search) queryParams.set('q', params.search);
 
-    const response = await apiClient.get(`/entities/${afm}/top-organizations/?${queryParams}`);
+    const response = await apiClient.get(`/entities/${afm}/top-organizations/?${queryParams}`, config);
     return response.data;
   },
 
@@ -27,7 +27,7 @@ const relationshipsApi = {
    * @param {string} orgUid - The UID of the organization
    * @param {Object} params - Query parameters (start_date, end_date, limit, offset)
    */
-  getTopCounterparts: async (orgUid, params = {}) => {
+  getTopCounterparts: async (orgUid, params = {}, config = {}) => {
     const queryParams = new URLSearchParams();
 
     if (params.start_date) queryParams.set('start_date', params.start_date);
@@ -36,7 +36,7 @@ const relationshipsApi = {
     if (params.offset) queryParams.set('offset', params.offset.toString());
     if (params.search) queryParams.set('q', params.search);
 
-    const response = await apiClient.get(`/organizations/${orgUid}/top-counterparts/?${queryParams}`);
+    const response = await apiClient.get(`/organizations/${orgUid}/top-counterparts/?${queryParams}`, config);
     return response.data;
   },
 

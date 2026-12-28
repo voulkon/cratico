@@ -1,17 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Card from './Card';
 import Chevron from './Chevron';
 import './CollapsibleCard.css';
 
 /**
  * CollapsibleCard — a single, canonical collapsible <details> card.
  *
- * Centralizes the card shell, summary row, and chevron for every collapsible
- * section in the app.  Consumers only provide title/subtitle/badge/content.
+ * Centralizes the collapsible summary row and chevron for every collapsible
+ * section in the app. The card shell and body padding come from the shared
+ * Card component. Consumers only provide title/subtitle/badge/content.
  *
  * Visual spec (enforced here, not duplicated across consumers):
- *   • Borderless card with --card-shadow, hover lift (translateY(-2px))
- *   • Centered title in --text-color (not --palette-primary)
- *   • Optional left accent border (4px --palette-primary)
+ *   • Shared Card shell with hover lift for collapsible cards
+ *   • Centered framed title in --text-color (not --palette-primary)
  *   • Chevron pinned absolute-right; optional badge sits left of it
  *   • Content divider (border-top) only visible when the card is open
  *
@@ -43,26 +45,39 @@ const CollapsibleCard = ({
   tag = 'details',
 }) => {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
+  const titleRef = useRef(null);
+  const [titleTooltip, setTitleTooltip] = useState(null);
 
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
 
-  const handleToggle = (e) => {
-    // Ignore toggle events that bubble up from nested <details> elements.
-    if (e.target !== e.currentTarget) return;
+  const showTitleTooltip = () => {
+    const el = titleRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    const text = el.textContent?.trim();
+    if (!text) return;
+    const rect = el.getBoundingClientRect();
+    setTitleTooltip({
+      text,
+      top: rect.bottom + 6,
+      left: rect.left + rect.width / 2,
+    });
+  };
 
-    // When tag="div" we manage state via click; when tag="details"
-    // the browser fires onToggle with e.target.open.
-    if (tag === 'div') {
-      const next = !isOpen;
-      if (isControlled) {
-        onToggle?.(next);
-      } else {
-        setUncontrolledOpen(next);
-      }
-      return;
-    }
-    const next = e.target.open;
+  const hideTitleTooltip = () => setTitleTooltip(null);
+
+  useEffect(() => {
+    if (!titleTooltip) return undefined;
+    const hide = () => setTitleTooltip(null);
+    window.addEventListener('scroll', hide, true);
+    window.addEventListener('resize', hide);
+    return () => {
+      window.removeEventListener('scroll', hide, true);
+      window.removeEventListener('resize', hide);
+    };
+  }, [titleTooltip]);
+
+  const setOpenState = (next) => {
     if (isControlled) {
       onToggle?.(next);
     } else {
@@ -70,18 +85,43 @@ const CollapsibleCard = ({
     }
   };
 
-  const rootClass = [
-    'collapsible-card',
-    accentBorder ? 'collapsible-card--accent' : '',
-    className,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const handleDivClick = (e) => {
+    if (e.target.closest?.('button, a, input, select, textarea, label')) {
+      return;
+    }
+    hideTitleTooltip();
+    setOpenState(!isOpen);
+  };
+
+  const handleDivKeyDown = (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      hideTitleTooltip();
+      setOpenState(!isOpen);
+    }
+  };
+
+  const handleDetailsToggle = (e) => {
+    // Ignore toggle events that bubble up from nested <details> elements.
+    if (e.target !== e.currentTarget) return;
+    hideTitleTooltip();
+    setOpenState(e.target.open);
+  };
+
+  const rootClass = ['collapsible-card', className].filter(Boolean).join(' ');
 
   const summaryContent = (
     <>
       <span className="collapsible-card__title-group">
-        <span className="collapsible-card__title">{title}</span>
+        <span
+          ref={titleRef}
+          className="collapsible-card__title"
+          onMouseEnter={showTitleTooltip}
+          onMouseLeave={hideTitleTooltip}
+        >
+          {title}
+        </span>
         {subtitle && (
           <span className="collapsible-card__subtitle">{subtitle}</span>
         )}
@@ -94,38 +134,69 @@ const CollapsibleCard = ({
     </>
   );
 
+  const tooltipNode = titleTooltip
+    ? createPortal(
+        <span
+          className="collapsible-card__tooltip"
+          role="tooltip"
+          style={{ top: titleTooltip.top, left: titleTooltip.left }}
+        >
+          {titleTooltip.text}
+        </span>,
+        document.body
+      )
+    : null;
+
   if (tag === 'div') {
     return (
-      <div className={rootClass}>
-        <div
-          className="collapsible-card__summary"
-          onClick={handleToggle}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              handleToggle();
-            }
-          }}
-        >
-          {summaryContent}
-        </div>
-        {isOpen && (
-          <div className="collapsible-card__content">{children}</div>
-        )}
-      </div>
+      <>
+        <Card className={rootClass} accentBorder={accentBorder} interactive>
+          <div
+            className="collapsible-card__summary"
+            onClick={handleDivClick}
+            role="button"
+            tabIndex={0}
+            aria-expanded={isOpen}
+            onFocus={showTitleTooltip}
+            onBlur={hideTitleTooltip}
+            onKeyDown={handleDivKeyDown}
+          >
+            {summaryContent}
+          </div>
+          <div
+            className="card__body collapsible-card__content"
+            hidden={!isOpen}
+          >
+            {children}
+          </div>
+        </Card>
+        {tooltipNode}
+      </>
     );
   }
 
   return (
-    <details className={rootClass} open={isOpen} onToggle={handleToggle}>
-      <summary className="collapsible-card__summary">
-        {summaryContent}
-      </summary>
+    <>
+      <Card
+        tag="details"
+        className={rootClass}
+        accentBorder={accentBorder}
+        interactive
+        open={isOpen}
+        onToggle={handleDetailsToggle}
+      >
+        <summary
+          className="collapsible-card__summary"
+          onFocus={showTitleTooltip}
+          onBlur={hideTitleTooltip}
+        >
+          {summaryContent}
+        </summary>
 
-      <div className="collapsible-card__content">{children}</div>
-    </details>
+        <div className="card__body collapsible-card__content">{children}</div>
+      </Card>
+      {tooltipNode}
+    </>
   );
 };
 

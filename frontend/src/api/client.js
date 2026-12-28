@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { t } from '../utils/i18n';
 
 // Create a global token getter that will be set by the app
 let getAuthToken = null;
@@ -39,20 +40,60 @@ apiClient.interceptors.request.use(async config => {
   (error) => Promise.reject(error)
 );
 
+const DEFER_MAX_RETRIES = 8;
+
+const createCanceledError = () => {
+  const error = new Error('canceled');
+  error.name = 'CanceledError';
+  error.code = 'ERR_CANCELED';
+  return error;
+};
+
+const notifyDeferState = (config, warming) => {
+  if (!config || typeof config.onDeferStateChange !== 'function') return;
+  if (config.__deferWarmingNotified === warming) return;
+  config.__deferWarmingNotified = warming;
+  try {
+    config.onDeferStateChange(warming);
+  } catch (error) {
+    console.error('Error in onDeferStateChange handler:', error);
+  }
+};
+
+const waitWithSignal = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) {
+    reject(createCanceledError());
+    return;
+  }
+
+  const onAbort = () => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+    reject(createCanceledError());
+  };
+
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    resolve();
+  }, ms);
+  signal?.addEventListener('abort', onAbort, { once: true });
+});
+
 // Add response interceptor to handle rate limiting and defer-on-miss (202)
 apiClient.interceptors.response.use(
   async (response) => {
     // ── Handle defer_on_miss: 202 Accepted → wait and retry ────────
     if (response.status === 202 && response.data?.status === 'warming') {
       const config = response.config;
+      notifyDeferState(config, true);
 
       // Track retry count on the request config
       config.__deferRetryCount = config.__deferRetryCount || 0;
-      const MAX_DEFER_RETRIES = 5;
 
-      if (config.__deferRetryCount >= MAX_DEFER_RETRIES) {
+      if (config.__deferRetryCount >= DEFER_MAX_RETRIES) {
+        notifyDeferState(config, false);
         return Promise.reject(
-          new Error('Data is taking too long to prepare. Please refresh the page.')
+          new Error(t('errors.dataTakingTooLong'))
         );
       }
       config.__deferRetryCount++;
@@ -62,13 +103,26 @@ apiClient.interceptors.response.use(
         || 30;
 
       console.log(
-        `[Defer] Data warming in progress (attempt ${config.__deferRetryCount}/${MAX_DEFER_RETRIES}), `
+        `[Defer] Data warming in progress (attempt ${config.__deferRetryCount}/${DEFER_MAX_RETRIES}), `
         + `retrying in ${retryAfter}s...`
       );
 
-      await new Promise(resolve => setTimeout(resolve, retryAfter * 1000));
+      try {
+        await waitWithSignal(retryAfter * 1000, config.signal);
+      } catch (error) {
+        notifyDeferState(config, false);
+        return Promise.reject(error);
+      }
+
+      if (config.signal?.aborted) {
+        notifyDeferState(config, false);
+        return Promise.reject(createCanceledError());
+      }
+
       return apiClient.request(config);
     }
+
+    notifyDeferState(response.config, false);
 
     // Store rate limit info for display
     if (response.headers['x-ratelimit-limit']) {
@@ -91,6 +145,8 @@ apiClient.interceptors.response.use(
     return response;
   },
   (error) => {
+    notifyDeferState(error.config, false);
+
     if (error.response?.status === 429) {
       // Rate limit exceeded
       const resetTime = error.response.headers['x-ratelimit-reset'];

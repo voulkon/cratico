@@ -147,6 +147,12 @@
 .scroll-sentinel {
   height: 1px;
   width: 100%;
+  flex-shrink: 0;
+}
+
+.decision-list-preparing {
+  color: var(--muted-text);
+  font-style: italic;
 }
 
 /* Responsive */

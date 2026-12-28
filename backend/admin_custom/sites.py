@@ -579,6 +579,17 @@ class CustomAdminSite(admin.AdminSite):
         }
         app_list.append(post_import_app)
 
+        # Custom sections are plain dicts and must supply the keys Django's
+        # admin templates (e.g. admin/app_list.html) resolve on each app.
+        for app in app_list:
+            app.setdefault("has_module_perms", True)
+            if not app.get("app_url"):
+                models = app.get("models", [])
+                app["app_url"] = models[0]["admin_url"] if models else "/api/admin/"
+            for model in app.get("models", []):
+                model.setdefault("add_url", None)
+                model.setdefault("view_only", True)
+
         return app_list
 
 

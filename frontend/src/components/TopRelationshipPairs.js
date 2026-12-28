@@ -2,8 +2,13 @@ import React, { useState, useEffect, useRef, useCallback, useContext, createCont
 import { useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
 import { useTranslation } from '../contexts/TranslationContext';
+import { isAbortError } from '../utils/abort';
+import { normalizeText } from '../utils/text';
 import { OrganizationIcon, EntityIcon } from './Icons';
 import CounterpartStats from './CounterpartStats';
+import CollapsibleCard from './CollapsibleCard';
+import ToggleSwitch from './ToggleSwitch';
+import useInfiniteScroll from '../hooks/useInfiniteScroll';
 import './TopCounterparts.css'; // Reuse the same styles
 
 // Import DateRangeContext if available; fall back to a dummy context
@@ -37,56 +42,69 @@ const TopRelationshipPairs = ({
 
   // Use prop dateRange if provided, otherwise fall back to context
   const dateRange = propDateRange || contextDateRange;
+  // Use scalar keys so a referentially-new inline object does not refetch.
+  const startDate = dateRange?.start_date ?? '';
+  const endDate = dateRange?.end_date ?? '';
 
   const [results, setResults] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [warming, setWarming] = useState(false);
   const [error, setError] = useState(null);
   const [directAssignmentsOnly, setDirectAssignmentsOnly] = useState(defaultDirectAssignmentsOnly);
-  const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(true);
   const [sectionCollapsed, setSectionCollapsed] = useState(defaultCollapsed);
 
-  const observerTarget = useRef(null);
-
-  // Reset state when filters change
-  useEffect(() => {
-    setResults([]);
-    setOffset(0);
-    setHasMore(true);
-    setError(null);
-  }, [dateRange, directAssignmentsOnly]);
+  const offsetRef = useRef(0);
+  const abortRef = useRef(null);
+  const scrollContainerRef = useRef(null);
 
   // Fetch function that can be called for initial load and pagination
   const fetchTopPairs = useCallback(async (currentOffset, isLoadingMore = false) => {
-    if (!dateRange || !dateRange.start_date || !dateRange.end_date) {
+    if (!startDate || !endDate) {
       setLoading(false);
+      setLoadingMore(false);
+      setWarming(false);
       return;
     }
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isCurrent = () => abortRef.current === controller && !controller.signal.aborted;
 
     try {
       if (isLoadingMore) {
         setLoadingMore(true);
       } else {
         setLoading(true);
+        setWarming(false);
       }
       setError(null);
+
+      const requestConfig = {
+        signal: controller.signal,
+        onDeferStateChange: (isWarming) => {
+          if (isCurrent()) setWarming(isWarming);
+        },
+      };
+
+      const params = new URLSearchParams({
+        start_date: startDate,
+        end_date: endDate,
+        limit: limit.toString(),
+        offset: currentOffset.toString(),
+      });
 
       let response;
 
       if (directAssignmentsOnly) {
         // Use direct assignments endpoint
-        const params = new URLSearchParams({
-          start_date: dateRange.start_date,
-          end_date: dateRange.end_date,
-          limit: limit,
-          offset: currentOffset
-        });
+        response = await apiClient.get(`/direct-assignments/top-pairs/?${params}`, requestConfig);
+        if (!isCurrent()) return;
 
-        response = await apiClient.get(`/direct-assignments/top-pairs/?${params}`);
-
-        const newResults = response.data.results.map(item => ({
+        const newResults = (response.data.results || []).map(item => ({
           'decision__organization__uid': item.organization.uid,
           'decision__organization__label': item.organization.label,
           'entity__afm': item.entity.afm,
@@ -96,8 +114,8 @@ const TopRelationshipPairs = ({
           'decision_count': item.decision_count
         }));
 
-        // For direct assignments, we need to check if we got fewer results than limit
-        // Note: The API might not return total_count, so we infer hasMore from results length
+        // The direct-assignments endpoint does not return a total count, so
+        // infer hasMore from whether the page was full.
         const receivedCount = newResults.length;
         setHasMore(receivedCount === limit);
 
@@ -109,17 +127,11 @@ const TopRelationshipPairs = ({
         }
       } else {
         // Use general relationships endpoint
-        const params = new URLSearchParams({
-          start_date: dateRange.start_date,
-          end_date: dateRange.end_date,
-          limit: limit,
-          offset: currentOffset
-        });
-
-        response = await apiClient.get(`/explore/temporal/top-relationships/?${params}`);
+        response = await apiClient.get(`/explore/temporal/top-relationships/?${params}`, requestConfig);
+        if (!isCurrent()) return;
 
         // Map general-endpoint keys to the same shape the render code expects
-        const newResults = response.data.results.map(item => ({
+        const newResults = (response.data.results || []).map(item => ({
           'decision__organization__uid': item.organization_uid,
           'decision__organization__label': item.organization_label,
           'entity__afm': item.entity_afm,
@@ -128,7 +140,7 @@ const TopRelationshipPairs = ({
           'total_amount': parseFloat(item.total_amount),
           'decision_count': item.decision_count
         }));
-        const total = response.data.pagination.total_count;
+        const total = response.data.pagination?.total_count ?? 0;
 
         setTotalCount(total);
         setHasMore(currentOffset + newResults.length < total);
@@ -140,272 +152,203 @@ const TopRelationshipPairs = ({
         }
       }
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Error fetching top relationship pairs:', err);
       setError(err.message);
     } finally {
+      if (isCurrent()) {
+        setLoading(false);
+        setLoadingMore(false);
+        setWarming(false);
+      }
+    }
+  }, [startDate, endDate, limit, directAssignmentsOnly]);
+
+  // Reset state and fetch when filters or date range change
+  useEffect(() => {
+    offsetRef.current = 0;
+    abortRef.current?.abort();
+    setResults([]);
+    setTotalCount(0);
+    setHasMore(true);
+    setError(null);
+    setWarming(false);
+
+    if (!startDate || !endDate) {
       setLoading(false);
       setLoadingMore(false);
+      return undefined;
     }
-  }, [dateRange, limit, directAssignmentsOnly]);
 
-  // Initial load
-  useEffect(() => {
     fetchTopPairs(0, false);
+
+    return () => {
+      abortRef.current?.abort();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dateRange, limit, directAssignmentsOnly]);
+  }, [startDate, endDate, limit, directAssignmentsOnly]);
 
   // Load more function
   const loadMore = useCallback(() => {
     if (!loadingMore && hasMore && !loading) {
-      const newOffset = offset + limit;
-      setOffset(newOffset);
+      const newOffset = offsetRef.current + limit;
+      offsetRef.current = newOffset;
       fetchTopPairs(newOffset, true);
     }
-  }, [loadingMore, hasMore, loading, offset, limit, fetchTopPairs]);
+  }, [loadingMore, hasMore, loading, limit, fetchTopPairs]);
 
-  // Infinite scroll observer
-  useEffect(() => {
-    if (!enableInfiniteScroll) return;
-
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries[0].isIntersecting && hasMore && !loadingMore && !loading) {
-          loadMore();
-        }
-      },
-      { threshold: 0.1 }
-    );
-
-    const currentTarget = observerTarget.current;
-    if (currentTarget) {
-      observer.observe(currentTarget);
-    }
-
-    return () => {
-      if (currentTarget) {
-        observer.unobserve(currentTarget);
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enableInfiniteScroll, hasMore, loadingMore, loading, offset]);
+  const { sentinelRef } = useInfiniteScroll({
+    hasMore,
+    loading,
+    loadingMore,
+    onLoadMore: loadMore,
+    enabled: enableInfiniteScroll,
+    rootRef: enableInfiniteScroll ? scrollContainerRef : null,
+  });
 
   const handlePairClick = (pair) => {
     // Navigate to relationship page
     const orgUid = pair['decision__organization__uid'];
     const entityAfm = pair['entity__afm'];
     navigate(
-      `/relationship/entity/${entityAfm}/org/${orgUid}?start_date=${dateRange.start_date}&end_date=${dateRange.end_date}`
+      `/relationship/entity/${entityAfm}/org/${orgUid}?start_date=${startDate}&end_date=${endDate}`
     );
   };
 
-  const rootClass = className || 'top-counterparts-section data-section';
+  const rootClass = ['top-counterparts-section', className].filter(Boolean).join(' ');
+  const preparingMessage = t('common.preparingData');
+  const loadingMessage = warming
+    ? preparingMessage
+    : `${t('common.loading')}...`;
 
-  const handleSectionToggle = () => {
-    setSectionCollapsed((prev) => !prev);
-  };
+  const hasResults = !loading && !error && results && results.length > 0;
+  const pairCountText = hasResults
+    ? (directAssignmentsOnly || !totalCount
+      ? `${results.length} ${t('relationships.pairs') || 'pairs'}`
+      : `${results.length} ${t('common.of')} ${totalCount}`)
+    : null;
 
-  if (error || !results || results.length === 0) {
-    // Debug: log what triggered the early-return so we know why the section
-    // might disappear when the toggle is clicked.
-    if (process.env.NODE_ENV === 'development') {
-      console.debug('[TopRelationshipPairs] early-return decision', {
-        hasError: !!error,
-        errorMessage: error || null,
-        resultsIsNullish: results == null,
-        resultsLength: results?.length ?? null,
-        loading,
-        directAssignmentsOnly,
-        dateRange,
-      });
+  const toolbar = showDirectAssignmentsToggle || hasResults ? (
+    <div className="top-pairs-toolbar">
+      {hasResults && (
+        <div className="counterparts-info">
+          <span className="info-text">{pairCountText}</span>
+        </div>
+      )}
+      {showDirectAssignmentsToggle && (
+        <ToggleSwitch
+          variant="chip"
+          size="sm"
+          checked={directAssignmentsOnly}
+          onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
+          label={t('filters.directAssignmentsOnly') || 'Direct assignments only'}
+        />
+      )}
+    </div>
+  ) : null;
+
+  const renderBody = () => {
+    if (loading) {
+      return <div className="counterparts-loading">{loadingMessage}</div>;
     }
 
-    if (loading) {
+    if (error || !results || results.length === 0) {
       return (
-        <div className={rootClass}>
-          <div className="section-header">
-            {collapsible && (
-              <button
-                className="dashboard-section-collapse-toggle"
-                onClick={handleSectionToggle}
-                aria-expanded={!sectionCollapsed}
-                title={sectionCollapsed ? 'Expand section' : 'Collapse section'}
-              >
-                <span
-                  className={`dashboard-collapse-chevron${sectionCollapsed ? ' dashboard-collapse-chevron--collapsed' : ''}`}
-                  aria-hidden="true"
-                />
-              </button>
-            )}
-            <h3 className="section-title">
-              {t('relationships.topPairs')}
-            </h3>
-          </div>
-          {!sectionCollapsed && (
-            <div className="counterparts-loading">{t('common.loading')}...</div>
-          )}
+        <div className="counterparts-loading">
+          {error
+            ? `${t('common.error') || 'Error'}: ${error}`
+            : t('common.noResults') || 'No results found for this filter.'}
         </div>
       );
     }
 
-    // Show empty state instead of returning null — preserves the section
-    // header with the toggle so the user can switch back.
     return (
-      <div className={rootClass}>
-        <div className="section-header">
-          {collapsible && (
-            <button
-              className="dashboard-section-collapse-toggle"
-              onClick={handleSectionToggle}
-              aria-expanded={!sectionCollapsed}
-              title={sectionCollapsed ? 'Expand section' : 'Collapse section'}
-            >
-              <span
-                className={`dashboard-collapse-chevron${sectionCollapsed ? ' dashboard-collapse-chevron--collapsed' : ''}`}
-                aria-hidden="true"
-              />
-            </button>
-          )}
-          <h3 className="section-title">{t('relationships.topPairs')}</h3>
-          {showDirectAssignmentsToggle && (
-            <label className="toggle-switch">
-              <input
-                type="checkbox"
-                checked={directAssignmentsOnly}
-                onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
-              />
-              <span className="toggle-slider"></span>
-              <span className="toggle-label">
-                {t('filters.directAssignmentsOnly') || 'Direct Assignments Only'}
-              </span>
-            </label>
-          )}
-        </div>
-        {!sectionCollapsed && (
-          <div className="counterparts-loading">
-            {error
-              ? `${t('common.error') || 'Error'}: ${error}`
-              : t('common.noResults') || 'No results found for this filter.'}
-          </div>
-        )}
-      </div>
-    );
-  }
+      <>
+        <div ref={scrollContainerRef} className="counterparts-scroll-container">
+          {results.map((pair, index) => {
+            const orgUid = pair['decision__organization__uid'];
+            const orgLabel = pair['decision__organization__label'] || '';
+            const entityAfm = pair['entity__afm'];
+            const entityName = pair['entity__name'] || '';
+            const orgLabelText = normalizeText(orgLabel);
+            const entityNameText = normalizeText(entityName);
 
-  return (
-    <div className={rootClass}>
-      <div className="section-header">
-        {collapsible && (
-          <button
-            className="dashboard-section-collapse-toggle"
-            onClick={handleSectionToggle}
-            aria-expanded={!sectionCollapsed}
-            title={sectionCollapsed ? 'Expand section' : 'Collapse section'}
-          >
-            <span
-              className={`dashboard-collapse-chevron${sectionCollapsed ? ' dashboard-collapse-chevron--collapsed' : ''}`}
-              aria-hidden="true"
-            />
-          </button>
-        )}
-        <h3 className="section-title">{t('relationships.topPairs')}</h3>
-        {!sectionCollapsed && showDirectAssignmentsToggle && (
-          <label className="toggle-switch">
-            <input
-              type="checkbox"
-              checked={directAssignmentsOnly}
-              onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
-            />
-            <span className="toggle-slider"></span>
-            <span className="toggle-label">
-              {t('filters.directAssignmentsOnly') || 'Direct Assignments Only'}
-            </span>
-          </label>
-        )}
-      </div>
-
-      {!sectionCollapsed && (
-        <>
-          <div className="counterparts-info">
-            <span className="info-text">
-              {directAssignmentsOnly || !totalCount
-                ? `${results.length} ${t('relationships.pairs') || 'pairs'}`
-                : `${results.length} ${t('common.of')} ${totalCount}`
-              }
-            </span>
-          </div>
-
-          <div className="counterparts-scroll-container">
-            {results.map((pair, index) => {
-          const orgUid = pair['decision__organization__uid'];
-          const orgLabel = pair['decision__organization__label'];
-          const entityAfm = pair['entity__afm'];
-          const entityName = pair['entity__name'];
-
-          return (
-            <button
-              key={`${orgUid}-${entityAfm}-${index}`}
-              className="counterpart-card relationship-pair-card"
-              onClick={() => handlePairClick(pair)}
-            >
-              <div className="counterpart-header">
-                <span className="counterpart-rank">#{index + 1}</span>
-                <div className="pair-names">
-                  <div className="pair-org">
-                    <span className="pair-label">
-                      <OrganizationIcon size={16} className="pair-icon" />
-                      <span className="pair-label-text" title={orgLabel}>{orgLabel}</span>
-                    </span>
-                  </div>
-                  <div className="pair-connector">⇄</div>
-                  <div className="pair-entity">
-                    <span className="pair-label">
-                      <EntityIcon size={16} className="pair-icon" />
-                      <span className="pair-label-text" title={entityName}>{entityName}</span>
-                    </span>
-                    <div className="pair-entity-details">
-                      <span className="pair-id">{t('relationships.afmLabel')}: {entityAfm}</span>
-                      {pair['entity__entity_type'] && (
-                        <span className="pair-entity-type">{pair['entity__entity_type']}</span>
-                      )}
-                    </div>
+            return (
+              <button
+                key={`${orgUid}-${entityAfm}-${index}`}
+                className="counterpart-card relationship-pair-card"
+                onClick={() => handlePairClick(pair)}
+              >
+                <div className="pair-org">
+                  <span className="pair-label">
+                    <OrganizationIcon size={16} className="pair-icon" />
+                    <span className="pair-label-text" title={orgLabelText}>{orgLabelText}</span>
+                  </span>
+                </div>
+                <div className="pair-amount-row">
+                  <span className="counterpart-rank">#{index + 1}</span>
+                  <CounterpartStats
+                    totalAmount={pair.total_amount}
+                    decisionCount={pair.decision_count}
+                  />
+                </div>
+                <div className="pair-entity">
+                  <span className="pair-label">
+                    <EntityIcon size={16} className="pair-icon" />
+                    <span className="pair-label-text" title={entityNameText}>{entityNameText}</span>
+                  </span>
+                  <div className="pair-entity-details">
+                    <span className="pair-id">{t('relationships.afmLabel')}: {entityAfm}</span>
                   </div>
                 </div>
-              </div>
-              <CounterpartStats
-                totalAmount={pair.total_amount}
-                decisionCount={pair.decision_count}
-              />
+              </button>
+            );
+          })}
+
+          {/* Loading indicator for pagination */}
+          {loadingMore && (
+            <div className="counterparts-loading-more">
+              <div className="spinner-small"></div>
+              <span>
+                {warming ? preparingMessage : (t('common.loadingMore') || 'Loading more...')}
+              </span>
+            </div>
+          )}
+
+          {/* Infinite scroll trigger */}
+          {enableInfiniteScroll && hasMore && !loadingMore && (
+            <div ref={sentinelRef} className="scroll-sentinel" />
+          )}
+
+          {/* Manual load more button when infinite scroll is disabled */}
+          {hasMore && !enableInfiniteScroll && (
+            <button
+              className="load-more-button"
+              onClick={loadMore}
+              disabled={loadingMore}
+            >
+              {loadingMore ? t('common.loading') : t('common.loadMore') || 'Load More'}
             </button>
-          );
-        })}
+          )}
+        </div>
+      </>
+    );
+  };
 
-        {/* Loading indicator for pagination */}
-        {loadingMore && (
-          <div className="counterparts-loading-more">
-            <div className="spinner-small"></div>
-            <span>{t('common.loadingMore') || 'Loading more...'}</span>
-          </div>
-        )}
-
-        {/* Infinite scroll trigger */}
-        {enableInfiniteScroll && hasMore && !loadingMore && (
-          <div ref={observerTarget} style={{ height: '20px', margin: '10px 0' }} />
-        )}
-
-        {/* Manual load more button when infinite scroll is disabled */}
-        {hasMore && !enableInfiniteScroll && (
-          <button
-            className="load-more-button"
-            onClick={loadMore}
-            disabled={loadingMore}
-          >
-            {loadingMore ? t('common.loading') : t('common.loadMore') || 'Load More'}
-          </button>
-        )}
+  return (
+    <CollapsibleCard
+      title={t('relationships.topPairs')}
+      open={collapsible ? !sectionCollapsed : true}
+      onToggle={collapsible ? (nextOpen) => setSectionCollapsed(!nextOpen) : undefined}
+      defaultOpen={!defaultCollapsed}
+      className={rootClass}
+      tag="div"
+    >
+      <div className="top-counterparts-content">
+        {toolbar}
+        {renderBody()}
       </div>
-        </>
-      )}
-    </div>
+    </CollapsibleCard>
   );
 };
 

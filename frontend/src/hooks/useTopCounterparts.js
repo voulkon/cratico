@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import relationshipsApi from '../api/relationshipsApi';
+import { isAbortError } from '../utils/abort';
 
 const DEBOUNCE_MS = 300;
 
@@ -11,6 +12,7 @@ const DEBOUNCE_MS = 300;
  *  - Debounced search (resets results when query changes)
  *  - Accumulation of results across pages for infinite scroll
  *  - Stable dependency tracking (avoids duplicate fetches from inline objects)
+ *  - Request cancellation when dependencies change or the component unmounts
  *
  * @param {string}   orgId         - Organization UID
  * @param {object}   dateRange     - { start_date, end_date }
@@ -29,11 +31,18 @@ const useTopCounterparts = ({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [warming, setWarming] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
 
   // Track the current offset so loadMore knows where to continue
   const offsetRef = useRef(0);
+  const abortRef = useRef(null);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   // Debounce the search query
   useEffect(() => {
@@ -50,6 +59,11 @@ const useTopCounterparts = ({
   );
 
   const fetchPage = useCallback(async (offset, append) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isCurrent = () => abortRef.current === controller && !controller.signal.aborted;
+
     try {
       if (!append) {
         setLoading(true);
@@ -71,7 +85,14 @@ const useTopCounterparts = ({
         params.search = debouncedQuery;
       }
 
-      const data = await relationshipsApi.getTopCounterparts(orgId, params);
+      const data = await relationshipsApi.getTopCounterparts(orgId, params, {
+        signal: controller.signal,
+        onDeferStateChange: (isWarming) => {
+          if (isCurrent()) setWarming(isWarming);
+        },
+      });
+
+      if (!isCurrent()) return;
 
       if (append) {
         setResults(prev => [...prev, ...(data.results || [])]);
@@ -82,17 +103,22 @@ const useTopCounterparts = ({
       setTotalCount(data.pagination?.total_count ?? 0);
       setHasMore(data.pagination?.has_more ?? false);
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Error fetching top counterparts:', err);
       if (!append) setError(err.response?.data?.error || err.message);
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setLoadingMore(false);
+        setWarming(false);
+      }
     }
   }, [orgId, dateKey, pageSize, debouncedQuery]);
 
   // Reset and fetch page 0 when dependencies change
   useEffect(() => {
     if (!enabled || !orgId || !dateRange) {
+      abortRef.current?.abort();
       setResults([]);
       setLoading(false);
       return;
@@ -124,6 +150,7 @@ const useTopCounterparts = ({
     loading,
     loadingMore,
     error,
+    warming,
     loadMore,
     refetch,
     searchQuery,

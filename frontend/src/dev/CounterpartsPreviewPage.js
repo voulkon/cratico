@@ -154,8 +154,8 @@ const CounterpartsPreviewPage = () => {
       {renderComponent()}
       {showEmptyNote && (
         <p className="counterparts-preview__note">
-          TopCounterparts returns null when the response is empty or fails, so the
-          section disappears from the page.
+          TopCounterparts keeps the card shell visible and renders the empty or
+          error state inside it.
         </p>
       )}
     </div>

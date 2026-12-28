@@ -537,14 +537,6 @@
   background: var(--palette-emphasis);
 }
 
-/* Time range slider section — mirror EntityDetailPage */
-.time-range-container {
-  margin: 1rem 0;
-  padding: 1rem;
-  border-radius: 8px;
-  border: 1px solid var(--border-color);
-}
-
 /* Search input at top of page */
 .entity-search-bar {
   margin-bottom: 1rem;

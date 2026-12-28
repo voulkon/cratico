@@ -102,27 +102,6 @@
   margin-bottom: var(--spacing-sm);
 }
 
-.time-range-container {
-  /* Inherits styles from .collapsible-section */
-}
-
-.time-range-header {
-  margin-bottom: var(--spacing-md);
-}
-
-.time-range-header h4 {
-  display: none;
-}
-
-.date-span-info {
-  font-size: var(--font-xs);
-  color: var(--muted-text);
-  background-color: var(--hover-bg);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-}
-
 .statistics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));

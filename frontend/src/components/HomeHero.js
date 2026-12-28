@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import SuperSearch from './SuperSearch';
 import LogoGlyph from './LogoGlyph';
-import { GlobeIcon } from './Icons';
+import { ListIcon } from './Icons';
 import './HomeHero.css';
 
 const HomeHero = () => {
@@ -36,9 +36,10 @@ const HomeHero = () => {
             className="homepage-browse-btn"
             onClick={() => navigate('/browse')}
             title={t('homepage.browse')}
+            aria-label={t('homepage.browse')}
           >
-            <GlobeIcon size={18} />
-            {t('homepage.browse')}
+            <ListIcon size={18} />
+            <span className="homepage-browse-label">{t('homepage.browse')}</span>
           </button>
         </div>
       </div>

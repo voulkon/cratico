@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useAuthConfig } from '../contexts/AuthConfigContext';
 import { DateRangeProvider } from '../contexts/DateRangeContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import TopBarSlot from '../components/TopBarSlot';
 import HomeHero from '../components/HomeHero';
 import { LockIcon } from '../components/Icons';
 import TopRelationshipPairs from '../components/TopRelationshipPairs';
@@ -41,7 +42,6 @@ const DashboardData = () => {
           limit={6}
           showDirectAssignmentsToggle={true}
           defaultDirectAssignmentsOnly={true}
-          className="data-section"
           collapsible
         />
       </DashboardGrid.Featured>
@@ -49,33 +49,39 @@ const DashboardData = () => {
       {/* Row 2, Column 1 — Highest Payment Decisions */}
       <TopPaymentsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Row 2, Column 2 — Highest Direct-Assignment Decisions */}
       <TopDirectAssignmentsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Row 3, Column 1 — Repeat €30k–€38k Recipients (by frequency) */}
       <TopBandedDaReceiversSection
         collapsible
+        defaultCollapsed
         directOnly
       />
 
       {/* Row 3, Column 2 — Repeat €30k–€38k Issuers (by frequency) */}
       <TopBandedDaGiversSection
         collapsible
+        defaultCollapsed
         directOnly
       />
 
       {/* Last row, Column 1 — Most Active Organizations (infinite scroll) */}
       <OrganizationsSection
         collapsible
+        defaultCollapsed
       />
 
       {/* Last row, Column 2 — Notable Recent Decisions (infinite scroll) */}
       <DecisionsSection
         collapsible
+        defaultCollapsed
       />
     </DashboardGrid>
   );
@@ -138,7 +144,11 @@ const HomePage = () => {
     <DateRangeProvider defaultPeriod="today">
       <div className="homepage">
         <div className="homepage-container">
-          <HomeHero />
+          {/* Hero — moved into the fixed top-bar slot so the top band is not
+              wasted. Falls back inline in standalone previews without a slot. */}
+          <TopBarSlot fallbackInline>
+            <HomeHero />
+          </TopBarSlot>
 
           {/* Date Range Selector + Dashboard Data — unified card */}
           <DashboardData />
