@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import useTopCounterparts from '../hooks/useTopCounterparts';
@@ -27,6 +27,7 @@ const TopCounterparts = ({
   const navigate = useNavigate();
 
   const isOrg = type === 'organization';
+  const scrollContainerRef = useRef(null);
 
   // ── Organization path: useTopCounterparts hook (infinite scroll + search) ──
   const orgHook = useTopCounterparts({
@@ -45,7 +46,7 @@ const TopCounterparts = ({
   });
 
   // ── Unified data from the active hook ──
-  const { results, loading, error, totalCount, hasMore, loadingMore, loadMore, searchQuery, setSearchQuery } =
+  const { results, loading, warming, error, totalCount, hasMore, loadingMore, loadMore, searchQuery, setSearchQuery } =
     isOrg ? orgHook : entityHook;
 
   const { sentinelRef } = useInfiniteScroll({
@@ -54,6 +55,7 @@ const TopCounterparts = ({
     loadingMore,
     onLoadMore: loadMore,
     enabled: true,
+    rootRef: scrollContainerRef,
   });
 
   const handleCounterpartClick = (counterpart) => {
@@ -73,34 +75,49 @@ const TopCounterparts = ({
   const title = type === 'entity'
     ? t('counterparts.topOrganizations')
     : t('counterparts.topEntities');
+  const subtitle = totalCount > 0 ? <> ({totalCount.toLocaleString()})</> : null;
+  const preparingMessage = t('common.preparingData');
+
+  const cardProps = {
+    title,
+    subtitle,
+    open: controlledOpen,
+    onToggle,
+    defaultOpen,
+    className: 'top-counterparts-section',
+  };
 
   // ── Loading state ──────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="top-counterparts-section">
-        <h3 className="section-title">{title}</h3>
-        <div className="counterparts-loading">{t('common.loading')}...</div>
-      </div>
+      <CollapsibleCard {...cardProps}>
+        <div className="top-counterparts-content">
+          <div className="counterparts-loading">
+            {warming ? preparingMessage : `${t('common.loading')}...`}
+          </div>
+        </div>
+      </CollapsibleCard>
     );
   }
 
   // ── Error / empty state ────────────────────────────────────────
   if (error || results.length === 0) {
-    return null;
+    return (
+      <CollapsibleCard {...cardProps}>
+        <div className="top-counterparts-content">
+          <div className="counterparts-loading">
+            {error
+              ? `${t('common.error') || 'Error'}: ${error}`
+              : t('common.noResults') || 'No results found for this filter.'}
+          </div>
+        </div>
+      </CollapsibleCard>
+    );
   }
 
   // ── Normal render ──────────────────────────────────────────────
-  const subtitle = totalCount > 0 ? <> ({totalCount.toLocaleString()})</> : null;
-
   return (
-    <CollapsibleCard
-      title={title}
-      subtitle={subtitle}
-      open={controlledOpen}
-      onToggle={onToggle}
-      defaultOpen={defaultOpen}
-      className="top-counterparts-section"
-    >
+    <CollapsibleCard {...cardProps}>
       <div className="top-counterparts-content">
       {/* Search input (both entity and organization paths) */}
       <div className="counterparts-search">
@@ -131,7 +148,7 @@ const TopCounterparts = ({
       </div>
 
       {/* Scrollable list with infinite scroll sentinel */}
-      <div className="counterparts-scroll-container">
+      <div ref={scrollContainerRef} className="counterparts-scroll-container">
         <div className="counterparts-grid">
           {results.map((counterpart, index) => {
             const name = type === 'entity'
@@ -175,7 +192,7 @@ const TopCounterparts = ({
         {/* Loading-more indicator */}
         {loadingMore && (
           <div className="counterparts-loading-more">
-            {t('common.loading')}...
+            {warming ? preparingMessage : `${t('common.loading')}...`}
           </div>
         )}
 

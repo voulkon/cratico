@@ -82,6 +82,7 @@
     "associatedCompanies": "Συνδεδεμένες επιχειρήσεις ({count})",
     "confidence": "Βεβαιότητα: {percentage}%",
     "loadingMore": "Φόρτωση περισσότερων...",
+    "preparingData": "Προετοιμασία δεδομένων...",
     "noRelatedEntities": "Δεν βρέθηκαν σχετικές οντότητες",
     "noResults": "Δεν βρέθηκαν αποτελέσματα",
     "of": "από",

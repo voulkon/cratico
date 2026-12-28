@@ -24,6 +24,23 @@
   flex-direction: column;
   /* Constrain height so the internal scroll container works */
   max-height: 560px;
+  min-height: 0;
+}
+
+/* Inside DashboardGrid the CollapsibleCard owns the height constraint. */
+.dashboard-grid-section .top-counterparts-content {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+/* Toolbar above the relationship-pairs list (direct-assignments toggle) */
+.top-pairs-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-bottom: var(--spacing-sm);
+  flex-shrink: 0;
 }
 
 /* Legacy section-header (kept for loading state) */
@@ -612,6 +629,7 @@
 .scroll-sentinel {
   height: 1px;
   width: 100%;
+  flex-shrink: 0;
 }
 
 /* End-of-list message */
@@ -741,5 +759,9 @@
   .toggle-label {
     white-space: normal;
     line-height: 1.2;
+  }
+
+  .top-pairs-toolbar {
+    justify-content: flex-start;
   }
 }

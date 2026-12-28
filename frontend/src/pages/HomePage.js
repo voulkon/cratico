@@ -41,7 +41,6 @@ const DashboardData = () => {
           limit={6}
           showDirectAssignmentsToggle={true}
           defaultDirectAssignmentsOnly={true}
-          className="data-section"
           collapsible
         />
       </DashboardGrid.Featured>

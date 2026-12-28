@@ -82,6 +82,7 @@
     "associatedCompanies": "Associated companies ({count})",
     "confidence": "Confidence: {percentage}%",
     "loadingMore": "Loading more...",
+    "preparingData": "Preparing data...",
     "noRelatedEntities": "No related entities found",
     "noResults": "No results found",
     "of": "of",
