@@ -65,8 +65,10 @@ const useUrlFilters = (defaultValues = {}) => {
     if (urlEndDate !== endDate) setEndDate(urlEndDate);
   }, [searchParams]);
 
-  // Update URL with current filter state
-  const updateUrl = useCallback((updates = {}) => {
+  // Update URL with current filter state. Replace by default so filter edits
+  // and URL sync do not pollute browser history (Back returns to the previous
+  // page instead of walking through same-page filter states).
+  const updateUrl = useCallback((updates = {}, { replace = true } = {}) => {
     const newParams = new URLSearchParams();
 
     const finalSort = updates.sortBy !== undefined ? updates.sortBy : sortBy;
@@ -94,7 +96,7 @@ const useUrlFilters = (defaultValues = {}) => {
     if (finalStartDate) newParams.set('start_date', finalStartDate);
     if (finalEndDate) newParams.set('end_date', finalEndDate);
 
-    setSearchParams(newParams);
+    setSearchParams(newParams, { replace });
   }, [sortBy, searchQuery, selectedTypes, selectedRoles, selectedOrgs, amountFilters, directAssignmentsOnly, searchParams, setSearchParams]);
 
   // Helper functions

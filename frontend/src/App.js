@@ -37,6 +37,7 @@ import { ViewportProvider } from './contexts/ViewportContext';
 import './App.css';
 import TopControls from './components/TopControls';
 import Footer from './components/Footer';
+import ScrollManager from './components/ScrollManager';
 import LegalPage from './pages/LegalPage';
 import './index.css';
 import RateLimitModal from './components/RateLimitModal';
@@ -161,6 +162,8 @@ function AuthenticatedApp({ controlsLayout }) {
 
   return (
     <>
+      <ScrollManager />
+
       {/* Unified overlay for all split buttons - shows when any is open */}
       {isAnyOpen && !isAuthPage && (
         <div
