@@ -76,7 +76,9 @@ def test_form_lists_openrouter_catalogue_and_defaults():
     assert "anthropic/claude-opus-4.1" in choices
     assert "openai/gpt-4o" in choices
     assert "~anthropic/claude-haiku-latest" in choices
+    assert "~deepseek/deepseek-v4-flash-latest" in choices
     assert "~anthropic/claude-haiku-latest" in field.initial
+    assert "~deepseek/deepseek-v4-flash-latest" in field.initial
     assert "qwen/qwen4-35b-a3b" in field.initial
 
     assert isinstance(field.widget, AIModelSelectorWidget)
