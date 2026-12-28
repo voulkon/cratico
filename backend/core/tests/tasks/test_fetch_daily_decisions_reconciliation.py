@@ -15,7 +15,10 @@ from datetime import date, timedelta
 from unittest.mock import MagicMock, patch
 
 import pytest
-from core.constants.decision_import_constants import SUBMISSION_DATE_MAX_AGE_DAYS
+from core.constants.decision_import_constants import (
+    CHUNK_DISPATCH_MAX_DELAY_SECONDS,
+    SUBMISSION_DATE_MAX_AGE_DAYS,
+)
 from core.models.import_jobs import ImportJob, ImportJobStatus, ImportJobType
 from core.tasks.tasks_decisions_import import fetch_daily_decisions_to_redis
 from diavgeia_api.models.decisions import Decision
@@ -148,6 +151,37 @@ class TestFetchDailyDecisionsReconciliation:
                 import_job.refresh_from_db()
                 assert import_job.total_decisions == len(sample_decisions)
                 assert import_job.status == ImportJobStatus.PROCESSING
+
+    def test_storage_tasks_dispatched_without_in_task_delay(
+        self, target_date, sample_decisions, mock_reconciliation_result, import_job
+    ):
+        with (
+            patch(
+                "core.services.decision_fetch_reconcile_service.DecisionFetchReconcileService"
+            ) as MockService,
+            patch("core.tasks.tasks_decisions_import.RedisDecisionCache"),
+            patch(
+                "core.tasks.tasks_decisions_import.store_decisions_from_redis"
+            ) as store,
+        ):
+            MockService.return_value.fetch_and_reconcile.return_value = (
+                sample_decisions,
+                mock_reconciliation_result,
+            )
+            store.apply_async.side_effect = [
+                MagicMock(id=f"store-{i}") for i in range(2)
+            ]
+
+            fetch_daily_decisions_to_redis.run(
+                target_date_str=target_date.isoformat(),
+                chunk_size=5,
+                job_id=import_job.id,
+            )
+
+        assert store.apply_async.call_count == 2
+        for call in store.apply_async.call_args_list:
+            delay = call.kwargs["kwargs"]["delay_seconds"]
+            assert 0 <= delay <= CHUNK_DISPATCH_MAX_DELAY_SECONDS
 
     def test_task_logs_reconciliation_results(
         self, target_date, sample_decisions, mock_reconciliation_result, import_job, loguru_capture

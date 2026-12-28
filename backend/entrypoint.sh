@@ -45,7 +45,10 @@ python manage.py test_services_integration
 
 # Run migrations
 echo "Running migrations..."
-python manage.py migrate
+if ! python manage.py migrate; then
+    echo "ERROR: Database migrations failed — refusing to start." >&2
+    exit 1
+fi
 
 # Create superuser only when an explicit password is configured (fail closed)
 if [ -n "${DJANGO_SUPERUSER_PASSWORD:-}" ]; then

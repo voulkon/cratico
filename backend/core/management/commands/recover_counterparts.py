@@ -22,6 +22,7 @@ Examples
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal, InvalidOperation
 
 from core.models.decisions import Decision
 from core.services.counterpart_recovery_service import (
@@ -61,6 +62,15 @@ class Command(BaseCommand):
             type=int,
             default=DEFAULT_CANDIDATE_LIMIT,
             help=f"Max decisions to process (default {DEFAULT_CANDIDATE_LIMIT}).",
+        )
+        parser.add_argument(
+            "--min-amount",
+            default=None,
+            metavar="EUR",
+            help=(
+                "Minimum decision amount to consider for the window "
+                "(default COUNTERPART_RECOVERY_MIN_AMOUNT or 100; 0 disables)."
+            ),
         )
         parser.add_argument(
             "--apply",
@@ -107,6 +117,16 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         imported_since = _aware(options["imported_since"])
         imported_until = _aware(options["imported_until"])
+        min_amount = None
+        if options["min_amount"] is not None:
+            try:
+                min_amount = Decimal(str(options["min_amount"]).strip())
+            except InvalidOperation as exc:
+                raise CommandError(
+                    f"Invalid --min-amount: {options['min_amount']!r}"
+                ) from exc
+            if min_amount < 0:
+                raise CommandError("--min-amount must be >= 0")
         service = CounterpartRecoveryService()
 
         if options["ada"]:
@@ -125,6 +145,7 @@ class Command(BaseCommand):
                 imported_since=imported_since,
                 imported_until=imported_until,
                 limit=options["limit"],
+                min_amount=min_amount,
             )
 
         if not decisions:

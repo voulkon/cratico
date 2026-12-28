@@ -39,6 +39,10 @@ class FakeRedis:
     def hget(self, key, field):
         return self.states.get(key, {}).get(field)
 
+    def hset(self, key, field, value):
+        self.states.setdefault(key, {})[field] = value
+        return 1
+
     def hgetall(self, key):
         return dict(self.states.get(key, {}))
 

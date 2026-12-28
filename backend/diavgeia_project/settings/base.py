@@ -158,6 +158,12 @@ RETRY_AFM_FETCHES_AFTER_NUMBER_OF_DAYS = int(
 # Set to higher values for parallel processing (requires more memory)
 IMPORT_MAX_CONCURRENT_JOBS = int(os.getenv("IMPORT_MAX_CONCURRENT_JOBS", "1"))
 
+# RabbitMQ consumer_timeout from docker/rabbitmq-config/rabbitmq.conf (seconds).
+# Every acks_late Celery task must declare a hard task_time_limit below this,
+# otherwise RabbitMQ closes the channel (PRECONDITION_FAILED 406) and kills the
+# consumer silently.
+CONSUMER_TIMEOUT_SECONDS = int(os.getenv("CONSUMER_TIMEOUT_SECONDS", "1800"))
+
 # AI summary ceiling: at most this many AI-summarised notification batches per
 # subscription per calendar day (Europe/Athens).  Further batches are still
 # created and emailed, without a summary (ai_summary_status = SKIPPED).

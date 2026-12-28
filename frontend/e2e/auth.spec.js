@@ -100,6 +100,7 @@ test.describe('django auth flow', () => {
     // AuthContext writes the token on success.
     await page.waitForFunction(
       () => !!localStorage.getItem('django_auth_token'),
+      null,
       { timeout: 15_000 },
     );
   });
@@ -118,6 +119,7 @@ test.describe('django auth flow', () => {
     await page.locator('.user-menu-dropdown .sign-out-inline').first().click();
     await page.waitForFunction(
       () => !localStorage.getItem('django_auth_token'),
+      null,
       { timeout: 15_000 },
     );
   });

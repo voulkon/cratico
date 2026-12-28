@@ -19,7 +19,20 @@
   "fiscalYearStartMonth": 0,
   "graphTooltip": 0,
   "id": null,
-  "links": [],
+  "links": [
+    {
+      "asDropdown": false,
+      "icon": "dashboard",
+      "includeVars": false,
+      "keepTime": false,
+      "tags": [],
+      "targetBlank": false,
+      "title": "Ops Control Tower",
+      "tooltip": "Queue/worker health, import progress and OPS_STATUS snapshots",
+      "type": "link",
+      "url": "/d/cratico-ops-control-tower"
+    }
+  ],
   "liveNow": false,
   "panels": [
     {

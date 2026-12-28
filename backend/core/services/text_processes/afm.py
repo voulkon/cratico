@@ -31,6 +31,56 @@ _KEYWORD_RE = re.compile(r"ΑΦΜ|Α\.Φ\.Μ\.|AFM", re.IGNORECASE)
 # Default window (chars) around a candidate in which we look for the keyword.
 _DEFAULT_WINDOW = 40
 
+# Amount, IBAN, and identifier context guards.  A checksum-valid 9-digit run
+# can still sit inside a larger amount or an IBAN; those are not AFMs.
+_CURRENCY_TOKEN = r"(?:€|EUR|ΕΥΡ[ΩΏ]|ΕΥΡ[ωώ])"
+_CURRENCY_PREFIX_RE = re.compile(
+    rf"(?<![0-9A-Z]){_CURRENCY_TOKEN}\s*$", re.IGNORECASE
+)
+_CURRENCY_SUFFIX_RE = re.compile(
+    rf"^{_CURRENCY_TOKEN}(?![0-9A-Z])", re.IGNORECASE
+)
+_IBAN_RE = re.compile(r"(?<![0-9A-Z])GR\d{2}[0-9A-Z ]{20,30}", re.IGNORECASE)
+
+
+def _iban_spans(text: str) -> list[tuple[int, int]]:
+    spans: list[tuple[int, int]] = []
+    for match in _IBAN_RE.finditer(text):
+        compact = re.sub(r"\s+", "", match.group(0))
+        if 24 <= len(compact) <= 34:
+            spans.append((match.start(), match.end()))
+    return spans
+
+
+def _amount_context_reason(text: str, start: int, end: int) -> str | None:
+    prefix = text[max(0, start - 24) : start]
+    tail = text[end : end + 24].lstrip()
+    if _CURRENCY_PREFIX_RE.search(prefix):
+        return "amount"
+    if _CURRENCY_SUFFIX_RE.match(tail):
+        return "amount"
+    if tail[:1] in (".", ",") and tail[1:2].isdigit():
+        return "amount"
+    if start >= 2 and text[start - 1] in ".," and text[start - 2].isdigit():
+        return "amount"
+    return None
+
+
+def _identifier_context_reason(text: str, start: int, end: int) -> str | None:
+    before = text[start - 1] if start > 0 else ""
+    after = text[end] if end < len(text) else ""
+    if (before and before in "/_-") or (after and after in "/_-"):
+        return "identifier"
+    if before.isascii() and before.isalpha():
+        prefix_match = re.search(r"[A-Za-z]+$", text[max(0, start - 4) : start])
+        prefix = prefix_match.group(0).upper() if prefix_match else ""
+        if prefix not in {"AFM", "EL", "GR"}:
+            return "identifier"
+    if after.isascii() and after.isalpha():
+        return "identifier"
+    return None
+
+
 # Role/payment keywords that hint a nearby AFM is the counterparty receiving
 # money (or otherwise transacting).  Matched case-insensitively in the same
 # context window and recorded as ``role_keywords`` on the span.
@@ -56,6 +106,7 @@ DEFAULT_CONTEXT_KEYWORDS = (
     "επωνυμία",
     "επωνυμίας",
 )
+
 
 # Placeholder AFMs (all same digit) are never real entities.
 def _is_placeholder_afm(afm: str) -> bool:
@@ -143,6 +194,8 @@ class AfmProcess(BaseTextProcess):
         ]
 
         spans: list[TextSpanData] = []
+        rejected: list[dict] = []
+        iban_spans = _iban_spans(text)
         for m in _CANDIDATE_RE.finditer(text):
             raw_candidate = m.group(1)
             candidate = normalize_afm(raw_candidate)
@@ -158,6 +211,28 @@ class AfmProcess(BaseTextProcess):
 
             if require_keyword and not keyword_match:
                 continue
+
+            strong_context = keyword_match is not None and bool(role_keywords)
+            if not strong_context:
+                reason = _amount_context_reason(
+                    text, start, end
+                ) or _identifier_context_reason(text, start, end)
+                if reason is None and any(
+                    start < iban_end and end > iban_start
+                    for iban_start, iban_end in iban_spans
+                ):
+                    reason = "iban"
+                if reason is not None:
+                    rejected.append(
+                        {
+                            "raw_afm": raw_candidate,
+                            "afm": candidate,
+                            "start": start,
+                            "end": end,
+                            "reason": reason,
+                        }
+                    )
+                    continue
 
             known = candidate in known_afms
             is_org = bool(org_afm) and (
@@ -204,6 +279,10 @@ class AfmProcess(BaseTextProcess):
         spans.sort(key=lambda s: s.start)
         return TextProcessResult(
             spans=spans,
-            meta={"detected_count": len(spans)},
+            meta={
+                "detected_count": len(spans),
+                "rejected": rejected,
+                "rejected_count": len(rejected),
+            },
             success=True,
         )

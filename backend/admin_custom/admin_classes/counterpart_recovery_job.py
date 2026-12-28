@@ -3,7 +3,10 @@ Read-only admin for counterpart-recovery backfill jobs and per-decision
 results, with pause / resume / cancel actions on jobs.
 """
 
+from datetime import timedelta
+
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -20,6 +23,19 @@ from core.tasks.tasks_counterpart_recovery import (
 )
 
 
+RATE_WINDOW_MINUTES = 15
+
+
+def _format_eta(eta_minutes):
+    if eta_minutes is None:
+        return "unknown"
+    if eta_minutes <= 0:
+        return "0m"
+    if eta_minutes < 60:
+        return f"{eta_minutes:.0f}m"
+    return f"{eta_minutes / 60:.1f}h"
+
+
 class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
     list_display = (
         "job_id_short",
@@ -27,7 +43,12 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
         "allow_ocr",
         "order_by",
         "status_colored",
+        "paused_reason",
+        "window_display",
         "progress_display",
+        "remaining_display",
+        "rate_display",
+        "eta_display",
         "recovered",
         "would_apply",
         "needs_review",
@@ -48,6 +69,7 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
         "mode",
         "allow_ocr",
         "limit",
+        "min_amount",
         "imported_since",
         "imported_until",
         "org_uid",
@@ -109,6 +131,7 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
                     "org_uids",
                     "imported_since",
                     "imported_until",
+                    "min_amount",
                     "limit",
                     "last_decision_id",
                     "chain_window_days",
@@ -156,9 +179,55 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
         ),
     )
 
+    def get_queryset(self, request):
+        queryset = super().get_queryset(request)
+        cutoff = timezone.now() - timedelta(minutes=RATE_WINDOW_MINUTES)
+        return queryset.annotate(
+            recent_finished_15m=Count(
+                "results",
+                filter=Q(results__finished_at__gte=cutoff),
+            )
+        )
+
     @admin.display(description="Job")
     def job_id_short(self, obj):
         return str(obj.job_id)[:8]
+
+    @admin.display(description="Window")
+    def window_display(self, obj):
+        if not obj.imported_since and not obj.imported_until:
+            return "all time"
+        since = obj.imported_since.isoformat() if obj.imported_since else "…"
+        until = obj.imported_until.isoformat() if obj.imported_until else "now"
+        return f"{since} → {until}"
+
+    def _recent_finished(self, obj):
+        value = getattr(obj, "recent_finished_15m", None)
+        if value is not None:
+            return value
+        if not obj.pk:
+            return 0
+        cutoff = timezone.now() - timedelta(minutes=RATE_WINDOW_MINUTES)
+        return obj.results.filter(finished_at__gte=cutoff).count()
+
+    @admin.display(description="Remaining")
+    def remaining_display(self, obj):
+        return max((obj.total_candidates or 0) - (obj.processed_count or 0), 0)
+
+    @admin.display(description="Rate")
+    def rate_display(self, obj):
+        rate = self._recent_finished(obj) / float(RATE_WINDOW_MINUTES)
+        return f"{rate:.2f}/min"
+
+    @admin.display(description="ETA")
+    def eta_display(self, obj):
+        remaining = max((obj.total_candidates or 0) - (obj.processed_count or 0), 0)
+        if remaining == 0:
+            return "done"
+        rate = self._recent_finished(obj) / float(RATE_WINDOW_MINUTES)
+        if rate <= 0:
+            return "unknown"
+        return _format_eta(remaining / rate)
 
     @admin.display(description="Status")
     def status_colored(self, obj):

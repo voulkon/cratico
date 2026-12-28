@@ -19,11 +19,12 @@ amount), then the decision's publication date, then id.
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime
 from datetime import timezone as dt_timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Iterable
 
 from core.models.amount_summaries import RelationshipAmountSummary
@@ -42,6 +43,23 @@ from django.db.models import ExpressionWrapper, F, IntegerField
 from django.utils import timezone
 
 ORDER_BY_CHOICES = ("value_recent", "recent_value", "value", "recent")
+
+# Ignore tiny decisions: they dominate the recent pool, almost never carry a
+# useful counterpart AFM, and waste document downloads/OCR/DB storage.
+DEFAULT_MIN_RECOVERY_AMOUNT = Decimal("100.00")
+MIN_RECOVERY_AMOUNT_ENV = "COUNTERPART_RECOVERY_MIN_AMOUNT"
+
+
+def min_recovery_amount() -> Decimal:
+    """Configured minimum amount (EUR) for recovery candidates."""
+    raw = os.environ.get(MIN_RECOVERY_AMOUNT_ENV)
+    if raw is None or not str(raw).strip():
+        return DEFAULT_MIN_RECOVERY_AMOUNT
+    try:
+        value = Decimal(str(raw).strip())
+    except InvalidOperation:
+        return DEFAULT_MIN_RECOVERY_AMOUNT
+    return value if value > 0 else Decimal("0")
 
 
 def normalize_org_vat(value) -> str | None:
@@ -207,6 +225,7 @@ def resolve_priority_candidates(
     since_id=None,
     order_by: str = "value_recent",
     limit: int | None = None,
+    min_amount: Decimal | None = None,
 ) -> list[CandidatePriority]:
     """Resolve the repairable pool and order it for the backfill job.
 
@@ -219,6 +238,7 @@ def resolve_priority_candidates(
     """
     if order_by not in ORDER_BY_CHOICES:
         raise ValueError(f"Unknown order_by: {order_by}")
+    threshold = min_recovery_amount() if min_amount is None else min_amount
 
     org_filter = merge_org_uids(org_uid, org_uids)
     entity_ids_by_org, all_entity_ids, all_org_uids = build_self_match_maps(org_filter)
@@ -330,10 +350,13 @@ def resolve_priority_candidates(
         info = candidates[decision_id]
         decision_amount = info["amount"] or Decimal("0")
         linked_total = summary_totals.get(decision_id, Decimal("0"))
+        priority_value = max(linked_total, decision_amount)
+        if threshold and priority_value < threshold:
+            continue
         results.append(
             CandidatePriority(
                 decision_id=decision_id,
-                priority_value=max(linked_total, decision_amount),
+                priority_value=priority_value,
                 priority_date=info["date"],
             )
         )

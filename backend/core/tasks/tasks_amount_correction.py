@@ -276,7 +276,7 @@ def finalize_amount_correction_job(job_id: str) -> dict[str, Any]:
         # totals computed before the sweep are stale either way).
         if (job.corrected or job.flagged) and not job.dry_run:
             from core.services.response_cache_service import response_cache
-            response_cache.invalidate_prefix("top_")
+            response_cache.invalidate_prefix("top_", keep_stale=True)
         return {"status": "completed"}
 
     return {"status": "running", "processed": job.processed_count}

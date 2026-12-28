@@ -156,7 +156,7 @@ class AmountCorrectionJob(models.Model):
             self.mark_completed()
             if (self.corrected or self.flagged) and not self.dry_run:
                 from core.services.response_cache_service import response_cache
-                response_cache.invalidate_prefix("top_")
+                response_cache.invalidate_prefix("top_", keep_stale=True)
 
 
 class AmountCorrectionJobResult(models.Model):

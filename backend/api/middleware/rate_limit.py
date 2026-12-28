@@ -58,6 +58,8 @@ from api.redis_keys import (
     get_user_ratelimit_key,
 )
 from api.services.security_service import security_service
+import ipaddress
+
 from api.utils.ip import get_client_ip, is_infrastructure_ip
 from api.utils.redaction import redact_mapping
 
@@ -286,7 +288,11 @@ class RateLimitMiddleware:
 
     def record_api_request(self, request):
         """Record API request analytics in Redis with bounded growth."""
-        ip = get_client_ip(request) or "unknown"
+        raw_ip = get_client_ip(request)
+        try:
+            ip = str(ipaddress.ip_address(raw_ip)) if raw_ip else None
+        except ValueError:
+            ip = None
         endpoint = normalize_endpoint_for_stats(request.path)
 
         # Increment total request counter (with TTL)
@@ -296,11 +302,12 @@ class RateLimitMiddleware:
         endpoint_key = get_endpoint_key(endpoint)
         safe_incr(endpoint_key, 1, timeout=STATS_EXPIRE)
 
-        # Track unique IPs (Redis Set, capped)
-        unique_ip_count = self._redis_call("scard", UNIQUE_IPS) or 0
-        if unique_ip_count < STATS_MAX_UNIQUE_IPS:
-            self._redis_call("sadd", UNIQUE_IPS, ip)
-        self._redis_call("expire", UNIQUE_IPS, STATS_EXPIRE)
+        # Track unique IPs (Redis Set, capped); skip unresolved/invalid IPs.
+        if ip:
+            unique_ip_count = self._redis_call("scard", UNIQUE_IPS) or 0
+            if unique_ip_count < STATS_MAX_UNIQUE_IPS:
+                self._redis_call("sadd", UNIQUE_IPS, ip)
+            self._redis_call("expire", UNIQUE_IPS, STATS_EXPIRE)
 
         # Store hourly stats (Sorted Set, trimmed to retention window)
         hour_key = int(time.time() / 3600)  # Current hour timestamp
@@ -328,23 +335,23 @@ class RateLimitMiddleware:
         method_key = get_method_key(request.method)
         safe_incr(method_key, 1, timeout=STATS_EXPIRE)
 
-        # Track which endpoints each IP visits (capped set, with TTL)
-        ip_endpoints_key = get_ip_endpoints_key(ip)
-        ip_endpoint_count = self._redis_call("scard", ip_endpoints_key) or 0
-        if ip_endpoint_count < STATS_MAX_ENDPOINTS_PER_IP or self._redis_call(
-            "sismember", ip_endpoints_key, endpoint
-        ):
-            self._redis_call("sadd", ip_endpoints_key, endpoint)
-        self._redis_call("expire", ip_endpoints_key, STATS_EXPIRE)
+        # Track which endpoints each IP visits and vice versa (only valid IPs).
+        if ip:
+            ip_endpoints_key = get_ip_endpoints_key(ip)
+            ip_endpoint_count = self._redis_call("scard", ip_endpoints_key) or 0
+            if ip_endpoint_count < STATS_MAX_ENDPOINTS_PER_IP or self._redis_call(
+                "sismember", ip_endpoints_key, endpoint
+            ):
+                self._redis_call("sadd", ip_endpoints_key, endpoint)
+            self._redis_call("expire", ip_endpoints_key, STATS_EXPIRE)
 
-        # Track which IPs visit each endpoint (capped set, with TTL)
-        endpoint_ips_key = get_endpoint_ips_key(endpoint)
-        endpoint_ip_count = self._redis_call("scard", endpoint_ips_key) or 0
-        if endpoint_ip_count < STATS_MAX_IPS_PER_ENDPOINT or self._redis_call(
-            "sismember", endpoint_ips_key, ip
-        ):
-            self._redis_call("sadd", endpoint_ips_key, ip)
-        self._redis_call("expire", endpoint_ips_key, STATS_EXPIRE)
+            endpoint_ips_key = get_endpoint_ips_key(endpoint)
+            endpoint_ip_count = self._redis_call("scard", endpoint_ips_key) or 0
+            if endpoint_ip_count < STATS_MAX_IPS_PER_ENDPOINT or self._redis_call(
+                "sismember", endpoint_ips_key, ip
+            ):
+                self._redis_call("sadd", endpoint_ips_key, ip)
+            self._redis_call("expire", endpoint_ips_key, STATS_EXPIRE)
 
         # Optionally track user agent (bounded/canonicalized + capped cardinality)
         raw_user_agent = request.META.get("HTTP_USER_AGENT")

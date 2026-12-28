@@ -255,6 +255,34 @@ class DecisionPipelineOrchestrator:
                 )
             return None
 
+    def _step_import_decisions(self, decision_dtos) -> Dict[str, Decision]:
+        """Stage 0 (batch): import several Decision DTOs with one importer pass.
+
+        The importer caches relations for the whole batch, so a chunk of ten
+        decisions shares organization, signer, unit and act-type lookups.
+        Returns a mapping of ADA to the saved Decision instance; missing ADAs
+        were skipped or failed inside the importer.
+        """
+        dtos = [dto for dto in decision_dtos if getattr(dto, "ada", None)]
+        if not dtos:
+            return {}
+
+        logger.debug(f"Importing {len(dtos)} decisions from DTOs in one batch")
+        self.decision_importer.import_many(dtos)
+
+        adas = [dto.ada for dto in dtos]
+        decisions = {
+            decision.ada: decision
+            for decision in Decision.objects.filter(ada__in=adas)
+        }
+        missing = [ada for ada in adas if ada not in decisions]
+        if missing:
+            logger.error(
+                f"Batch import did not save {len(missing)} decision(s): "
+                f"{', '.join(missing[:10])}"
+            )
+        return decisions
+
     def _step_resolve_organizations(
         self, decision: Decision, health_check: DecisionHealthCheck
     ):

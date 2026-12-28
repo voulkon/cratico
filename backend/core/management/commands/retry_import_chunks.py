@@ -44,12 +44,34 @@ class Command(BaseCommand):
             action="store_true",
             help="Retry all chunks that exist in Redis but haven't completed",
         )
+        parser.add_argument(
+            "--limit",
+            dest="limit",
+            type=int,
+            default=None,
+            help="Maximum number of chunks to dispatch in one run",
+        )
+        parser.add_argument(
+            "--max-batch",
+            dest="max_batch",
+            type=int,
+            default=None,
+            help="Alias for --limit (largest usable value wins)",
+        )
 
     def handle(self, *args, **options):
         job_id = options["job_id"]
         chunk_ids = options.get("chunk_ids", [])
         dry_run = options["dry_run"]
         all_missing = options["all_missing"]
+        limits = [
+            value
+            for value in (options.get("limit"), options.get("max_batch"))
+            if value is not None
+        ]
+        if any(value < 1 for value in limits):
+            raise CommandError("--limit/--max-batch must be >= 1")
+        limit = min(limits) if limits else None
 
         # Get the import job
         try:
@@ -85,7 +107,17 @@ class Command(BaseCommand):
         redis_cache = RedisDecisionCache()
         recovery = ImportChunkRecoveryService(redis_cache)
         snapshot = recovery.inspect_job(job)
-        redis_chunks = [f"{job.id}_chunk_{index}" for index in snapshot["recoverable"]]
+        # Pending chunks (never dispatched / lease expired) plus failed chunks
+        # whose payload survived, which a manual retry may reopen.
+        chunk_indexes = set(snapshot["recoverable"])
+        for index, outcome in redis_cache.get_job_chunk_states(job.id).items():
+            if outcome == "failed" and redis_cache.chunk_exists(
+                f"{job.id}_chunk_{index}"
+            ):
+                chunk_indexes.add(index)
+        redis_chunks = [
+            f"{job.id}_chunk_{index}" for index in sorted(chunk_indexes)
+        ]
 
         self.stdout.write(f"\n=== Redis Chunk Discovery ===")
         self.stdout.write(f"Scanning pattern: {get_import_chunk_scan_pattern(job.id)}")
@@ -100,10 +132,11 @@ class Command(BaseCommand):
             chunks_to_retry = chunk_ids
             self.stdout.write(f"\nRetrying {len(chunks_to_retry)} specific chunks")
         elif all_missing:
-            # Retry all chunks found in Redis
-            chunks_to_retry = redis_chunks
+            # Retry chunks found in Redis, optionally bounded by --limit.
+            chunks_to_retry = redis_chunks[:limit] if limit else redis_chunks
             self.stdout.write(
-                f"\nRetrying all {len(chunks_to_retry)} chunks found in Redis"
+                f"\nRetrying {len(chunks_to_retry)} of {len(redis_chunks)} "
+                f"chunks found in Redis"
             )
         else:
             # Show what's available but don't retry
@@ -165,20 +198,22 @@ class Command(BaseCommand):
                 if previous_state == "failed":
                     job.reopen_chunk_failure()
                 redis_cache.clear_chunk_state(job.id, chunk_index)
+                redis_cache.clear_chunk_dispatched(job.id, chunk_index)
 
-                # Dispatch retry task with delay to avoid overwhelming the system
-                delay_seconds = i * 0.5  # Stagger by 0.5s each
-
+                # Dispatch immediately.  Never sleep per task in a loop: the
+                # old i * 0.5 delay accumulated to hours for a large backlog.
                 result = store_decisions_from_redis.delay(
                     chunk_id=chunk_id,
                     job_id=job.id,
                     skip_opensearch=False,
-                    delay_seconds=delay_seconds,
+                    delay_seconds=0,
                 )
+                redis_cache.mark_chunk_dispatched(job.id, chunk_index)
 
                 self.stdout.write(
                     self.style.SUCCESS(
-                        f"  {i}/{len(chunks_to_retry)} [OK] Dispatched: {chunk_id} (task: {result.id[:8]}..., delay: {delay_seconds:.1f}s)"
+                        f"  {i}/{len(chunks_to_retry)} [OK] Dispatched: {chunk_id} "
+                        f"(task: {result.id[:8]}...)"
                     )
                 )
                 retried += 1

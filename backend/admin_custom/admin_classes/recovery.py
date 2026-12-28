@@ -150,6 +150,7 @@ class CounterpartRecoveryAttemptAdmin(admin.ModelAdmin):
             "APPLIED": "#198754",
             "NEEDS_REVIEW": "#b8860b",
             "NO_CANDIDATE": "#6c757d",
+            "NO_TEXT": "#6c757d",
             "REJECTED": "#dc3545",
             "FAILED": "#dc3545",
         }

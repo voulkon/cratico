@@ -10,6 +10,7 @@ Run via:
 Schedule via cron or Celery beat for periodic execution (e.g., daily).
 """
 
+import ipaddress
 from datetime import datetime
 
 from api.redis_keys import (
@@ -100,11 +101,18 @@ class Command(BaseCommand):
                 logger.warning(f"Failed to parse daily traffic data: {e}")
                 continue
 
-        # Persist IP journey data using centralized keys
+        # Persist IP journey data using centralized keys.  Old or malformed
+        # entries (e.g. comma-separated forwarded chains) must not abort the
+        # whole persist run; skip them and let the reset below clear them.
         unique_ips = redis.smembers(UNIQUE_IPS)
         ip_count = 0
         for ip_bytes in unique_ips:
-            ip = ip_bytes.decode("utf-8")
+            ip = ip_bytes.decode("utf-8", errors="replace")
+            try:
+                ipaddress.ip_address(ip)
+            except ValueError:
+                logger.warning(f"Skipping invalid IP in analytics set: {ip!r}")
+                continue
             ip_endpoints_key = get_ip_endpoints_key(ip)
             endpoints = redis.smembers(ip_endpoints_key)
 

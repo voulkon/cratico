@@ -95,6 +95,10 @@ class CounterpartRecoveryJob(models.Model):
     )
     allow_ocr = models.BooleanField(default=False)
     limit = models.PositiveIntegerField(null=True, blank=True)
+    #: Minimum effective decision amount (EUR) to include in the snapshot.
+    min_amount = models.DecimalField(
+        max_digits=15, decimal_places=2, null=True, blank=True
+    )
     imported_since = models.DateTimeField(null=True, blank=True)
     imported_until = models.DateTimeField(null=True, blank=True)
     org_uid = models.CharField(max_length=64, null=True, blank=True)

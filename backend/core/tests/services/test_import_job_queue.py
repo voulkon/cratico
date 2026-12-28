@@ -853,6 +853,61 @@ class TestConcurrencyEdgeCases:
         dispatched = queue_with_new_limit.dispatch_next_job()
         assert dispatched is None
 
+    @patch("core.services.import_job_queue.ImportJobQueue.MAX_CONCURRENT_JOBS", 2)
+    def test_two_pending_jobs_active_and_third_waits_in_fifo_order(
+        self, sample_date, mock_celery_task, clear_import_queue
+    ):
+        mock_celery_task.delay.side_effect = lambda **kwargs: MagicMock(
+            id=f"task-{kwargs.get('job_id')}"
+        )
+        queue_with_new_limit = ImportJobQueue()
+        jobs = [
+            ImportJob.objects.create(
+                start_date=sample_date + timedelta(days=offset),
+                end_date=sample_date + timedelta(days=offset),
+                status=ImportJobStatus.PENDING,
+                created_at=timezone.now() + timedelta(seconds=offset),
+            )
+            for offset in range(3)
+        ]
+
+        first = queue_with_new_limit.dispatch_next_job()
+        second = queue_with_new_limit.dispatch_next_job()
+        third = queue_with_new_limit.dispatch_next_job()
+
+        assert first.id == jobs[0].id
+        assert second.id == jobs[1].id
+        assert third is None
+        for job in jobs:
+            job.refresh_from_db()
+        assert jobs[0].status == ImportJobStatus.FETCHING
+        assert jobs[1].status == ImportJobStatus.FETCHING
+        assert jobs[2].status == ImportJobStatus.PENDING
+
+    @patch("core.services.import_job_queue.ImportJobQueue.MAX_CONCURRENT_JOBS", 2)
+    def test_processing_count_blocks_dispatch_at_limit(
+        self, queue, sample_date, mock_celery_task, clear_import_queue
+    ):
+        ImportJob.objects.create(
+            start_date=sample_date,
+            end_date=sample_date,
+            status=ImportJobStatus.PROCESSING,
+        )
+        ImportJob.objects.create(
+            start_date=sample_date + timedelta(days=1),
+            end_date=sample_date + timedelta(days=1),
+            status=ImportJobStatus.PROCESSING,
+        )
+        ImportJob.objects.create(
+            start_date=sample_date + timedelta(days=2),
+            end_date=sample_date + timedelta(days=2),
+            status=ImportJobStatus.PENDING,
+        )
+        queue_with_new_limit = ImportJobQueue()
+
+        assert queue_with_new_limit.can_start_new_job() is False
+        assert queue_with_new_limit.dispatch_next_job() is None
+
     def test_enqueue_and_dispatch_race_condition_prevention(
         self, queue, sample_date, mock_celery_task, clear_import_queue
     ):

@@ -318,6 +318,32 @@ def cached_view(
                     f"[Cache Decorator MISS] No cache found for {cache_prefix}, "
                 )
 
+            # Stale-while-revalidate: analytics invalidations keep a short-TTL
+            # stale backup.  Serve it immediately and refresh in the background
+            # instead of returning 202 (or running the heavy query synchronously).
+            stale_response = response_cache.get_stale(cache_key)
+            if stale_response is not None:
+                if log_cache_operations:
+                    logger.info(
+                        f"[Cache Decorator STALE HIT] Serving stale backup for "
+                        f"{cache_prefix} | key={cache_key}"
+                    )
+                if response_cache.get_warmup_status(cache_key) is None:
+                    response_cache.set_warmup_status(
+                        cache_key, WARMUP_STATUS_IN_PROGRESS
+                    )
+                    _dispatch_warmup(
+                        cache_key=cache_key,
+                        cache_prefix=cache_prefix,
+                        request=request,
+                        defer_warmup_task=defer_warmup_task,
+                    )
+                response = Response(stale_response)
+                response.accepted_renderer = JSONRenderer()
+                response.accepted_media_type = "application/json"
+                response.renderer_context = {}
+                return response
+
             # ── defer_on_miss path ────────────────────────────────────
             defer_enabled = (
                 defer_on_miss(request) if callable(defer_on_miss) else defer_on_miss

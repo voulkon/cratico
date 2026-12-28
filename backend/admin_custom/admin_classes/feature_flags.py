@@ -407,6 +407,17 @@ class FeatureFlagForm(forms.ModelForm):
             )
             self.fields["selected_ai_models"].widget.records = records
             self.fields["selected_ai_models"].initial = current_values
+            if not (
+                self.instance
+                and self.instance.pk
+                and self.instance.list_value
+            ):
+                self.fields["selected_ai_models"].help_text = (
+                    "The flag has no stored list yet, so the effective fallback "
+                    "allowlist is pre-selected. Save this form to persist the "
+                    "selection; after that, the AI_ALLOWED_MODELS flag controls "
+                    "the runtime allowlist."
+                )
 
         # Customize checkbox labels to show "UID - Label" format
         self.fields["selected_decision_types"].label_from_instance = (

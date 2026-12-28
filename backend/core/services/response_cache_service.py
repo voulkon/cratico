@@ -59,6 +59,18 @@ class ResponseCacheService:
     EXPIRE_CURRENT = API_CACHE_EXPIRE_CURRENT  # 5min
     EXPIRE_STATS = API_CACHE_EXPIRE_STATS  # 10min
 
+    # Stale-while-revalidate backup: analytics invalidations copy the old
+    # values here so requests keep getting 200s while warmup recomputes the
+    # primaries; ``set()`` clears the backup as soon as a fresh value lands.
+    STALE_PREFIX = "api_cache_stale:"
+    STALE_BACKUP_TTL = 1800  # 30 min
+
+    @classmethod
+    def _stale_key(cls, cache_key: str) -> str:
+        if cache_key.startswith("api_cache:"):
+            return cls.STALE_PREFIX + cache_key[len("api_cache:") :]
+        return cls.STALE_PREFIX + cache_key
+
     @staticmethod
     def build_key(view_name: str, **params) -> str:
         """
@@ -100,6 +112,17 @@ class ResponseCacheService:
         return value
 
     @staticmethod
+    def get_stale(cache_key: str) -> Optional[Any]:
+        """Return the stale backup value for an invalidated key, if any."""
+        try:
+            return cache.get(ResponseCacheService._stale_key(cache_key))
+        except Exception:
+            logger.exception(
+                f"[ResponseCache GET STALE] Cache lookup failed | key={cache_key}"
+            )
+            return None
+
+    @staticmethod
     def set(
         cache_key: str,
         data: Any,
@@ -133,6 +156,13 @@ class ResponseCacheService:
             timeout_source = "default (current)"
 
         cache.set(cache_key, data, effective_timeout)
+        # A fresh primary value supersedes any stale-while-revalidate backup.
+        try:
+            cache.delete(ResponseCacheService._stale_key(cache_key))
+        except Exception:
+            logger.warning(
+                f"[ResponseCache SET] failed to clear stale backup | key={cache_key}"
+            )
 
         # Individual SETs are debug-level detail: callers that write many keys
         # (e.g. paginated warmup) emit a single centralized summary instead.
@@ -219,21 +249,73 @@ class ResponseCacheService:
             return 0
 
     @staticmethod
-    def invalidate_prefix(view_name: str) -> int:
+    def _iter_matching_keys(pattern: str, key_fragment: str):
+        from django.core.cache import cache
+
+        try:
+            iterator = cache.iter_keys(pattern)
+        except (AttributeError, NotImplementedError):
+            cache_dict = getattr(cache, "_cache", None)
+            if cache_dict is None:
+                return
+            for key in list(cache_dict.keys()):
+                if key_fragment in str(key):
+                    yield key
+            return
+        except Exception:
+            logger.exception(f"ResponseCache: failed to scan keys {pattern}")
+            return
+        for key in iterator:
+            yield key
+
+    @classmethod
+    def _backup_keys(cls, pattern: str, key_fragment: str, label: str) -> int:
+        """Copy matching cache keys to the short-TTL stale namespace."""
+        backed_up = 0
+        for key in cls._iter_matching_keys(pattern, key_fragment):
+            key_str = str(key)
+            if key_str.startswith("warmup:") or key_str.startswith(cls.STALE_PREFIX):
+                continue
+            try:
+                value = cache.get(key)
+                if value is None:
+                    continue
+                cache.set(
+                    cls._stale_key(key_str),
+                    value,
+                    cls.STALE_BACKUP_TTL,
+                )
+                backed_up += 1
+            except Exception:
+                logger.warning(f"ResponseCache: failed to back up stale key {key_str}")
+        if backed_up:
+            logger.info(
+                f"ResponseCache: kept {backed_up} stale backup key(s) for {label}"
+            )
+        return backed_up
+
+    @staticmethod
+    def invalidate_prefix(view_name: str, *, keep_stale: bool = False) -> int:
         """
         Invalidate all cached responses for a specific view.
 
-        Uses the Django cache backend's delete_pattern (works with both
-        django-redis and LocMemCache).
+        With ``keep_stale=True`` the current values are copied to a short-TTL
+        stale namespace first so requests can be served stale while warmup
+        recomputes the primaries (avoids the invalidate→warm empty gap).
 
         Args:
             view_name: The view identifier used in build_key()
+            keep_stale: keep a short-lived stale backup of the invalidated keys
 
         Returns:
             Number of keys deleted
         """
         pattern = f"*api_cache:da:{view_name}*"
         key_fragment = f":{view_name}:"
+        if keep_stale:
+            ResponseCacheService._backup_keys(
+                pattern, key_fragment, f"view={view_name}"
+            )
         return ResponseCacheService._delete_keys(
             pattern, key_fragment, f"view={view_name}"
         )

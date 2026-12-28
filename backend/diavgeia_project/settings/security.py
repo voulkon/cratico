@@ -6,6 +6,8 @@ Contains CORS, CSP, and cookie security configurations.
 
 import os
 
+from corsheaders.defaults import default_headers
+
 from api.constants import DEFAULT_TRUSTED_PROXY_CIDRS
 
 # Import from base module for FRONTEND_DOMAINS_clean and DEBUG
@@ -32,6 +34,7 @@ TRUSTED_PROXY_CIDRS = [
 
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOWED_ORIGINS = FRONTEND_DOMAINS_clean
+CORS_ALLOW_HEADERS = (*default_headers, "x-auth-mode")
 
 # CSRF
 CSRF_TRUSTED_ORIGINS = FRONTEND_DOMAINS_clean

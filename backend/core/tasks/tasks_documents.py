@@ -14,6 +14,8 @@ from .tasks_opensearch import index_recent_documents
 @shared_task(
     bind=True,
     max_retries=3,
+    task_soft_time_limit=1500,
+    task_time_limit=1740,
     acks_late=True,
     reject_on_worker_lost=True,
 )

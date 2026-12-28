@@ -28,6 +28,7 @@ from .document_analysis import DocumentAnalysis, DocumentEmbedding, DocumentExtr
 from .entities import AFMEntity, DecisionEntityRelationship
 from .feature_flags import FeatureFlag, FeatureFlagAuditLog
 from .import_thresholds import ImportThreshold
+from .missing_entities import MissingEntity
 from .one_liner_config import OneLinerConfig, one_liner_config_key
 from .organizations import (
     Organization,

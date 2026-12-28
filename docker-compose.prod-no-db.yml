@@ -37,6 +37,37 @@ x-redis-env: &redis-env
   REDIS_DB: "${REDIS_DB:-1}"
   REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
 
+# Shared environment for the split workers.  Each worker overrides
+# CELERY_QUEUES and CELERY_CONCURRENCY to isolate pipeline, import-chunk and
+# counterpart-recovery work on the shared 16 GB host.
+x-worker-env: &worker-env
+  <<: [*app-env, *ai-env, *aws-env, *redis-env]
+  DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
+  OPENSEARCH_URL: "${OPENSEARCH_URL}"
+  INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
+  CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+  JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
+  JAEGER_PORT: "${JAEGER_PORT:-4317}"
+  HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
+  EXTRACT_THE_DOCS_FROM_PDFS: "${EXTRACT_THE_DOCS_FROM_PDFS:-true}"
+  TRANSMIT_TO_JAEGER: "${TRANSMIT_TO_JAEGER:-false}"
+  GEMI_API_KEY: "${GEMI_API_KEY}"
+  LIGHT_WORKER: "${LIGHT_WORKER:-false}"
+  DJANGO_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
+  CELERY_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
+  DB_LOG_LEVEL: "${DB_LOG_LEVEL:-WARNING}"
+  CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000}"
+  CELERY_WORKER_MAX_TASKS_PER_CHILD: "${CELERY_WORKER_MAX_TASKS_PER_CHILD:-100}"
+  OMP_THREAD_LIMIT: "1"
+  OCR_MAX_CONCURRENT: "${OCR_MAX_CONCURRENT:-2}"
+  OCR_SLOT_TTL_SECONDS: "${OCR_SLOT_TTL_SECONDS:-1800}"
+  OCR_PAGE_TIMEOUT_SECONDS: "${OCR_PAGE_TIMEOUT_SECONDS:-60}"
+  OCR_MAX_SECONDS_PER_DOCUMENT: "${OCR_MAX_SECONDS_PER_DOCUMENT:-300}"
+  OCR_MAX_PAGES: "${OCR_MAX_PAGES:-20}"
+  OCR_MAX_PIXELS: "${OCR_MAX_PIXELS:-12000000}"
+  OCR_MAX_NATIVE_CHARS: "${OCR_MAX_NATIVE_CHARS:-50000}"
+  OCR_COMPUTE_CONFIDENCE: "${OCR_COMPUTE_CONFIDENCE:-false}"
+
 services:
   # ───────────────────── Observability ──────────────────────
   # All four services are behind the "observability" profile (opt-in):
@@ -118,6 +149,7 @@ services:
   rabbitmq:
     image: rabbitmq:3.12-management
     container_name: diavgeia_rabbitmq
+    hostname: rabbitmq
     restart: always
     expose:
       - "5672"
@@ -126,6 +158,7 @@ services:
     environment:
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_NODENAME=rabbit@rabbitmq
     networks:
       - internal
     volumes:
@@ -254,19 +287,26 @@ services:
       pgbouncer:
         condition: service_healthy
 
-  worker:
+  # Three workers by latency class (prod + dev share a 15 GiB / 8 vCPU host):
+  #   control: always-available beat tasks, watchdogs and sweepers (celery)
+  #   import:  fetch, chunk storage and post-import chain (import_chunks)
+  #   heavy:   Docling/OCR/AI and counterpart recovery (pipeline, counterpart_recovery)
+  # Per-stack limits: 768m + 1536m + 3g = 5.25 GiB, 0.5 + 0.75 + 2.0 = 3.25 CPUs.
+  # Every limit is env-overridable so prod and dev can be tuned separately.
+  # Healthchecks use a cheap process probe, not `celery inspect ping`: that
+  # spawns a full Django/Celery process per check and starves startup under CPU
+  # caps. Consumer loss is caught by the RabbitMQ alerts instead.
+  worker-control:
     build:
       context: .
       dockerfile: docker/Dockerfile.worker
       args:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
-    container_name: diavgeia_worker
+    container_name: diavgeia_worker_control
     restart: always
-    # A deploy must never hang waiting for an immortal OCR child.
     stop_grace_period: 30s
-    # Backstop: a runaway can degrade but cannot take the host.
-    cpus: "3.0"
-    mem_limit: 4g
+    cpus: "${WORKER_CONTROL_CPUS:-0.5}"
+    mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
     networks:
       - internal
@@ -276,47 +316,85 @@ services:
       pgbouncer:
         condition: service_healthy
     environment:
-      <<: [*app-env, *ai-env, *aws-env, *redis-env]
-      # Same vital remote connections via PgBouncer
-      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
-      OPENSEARCH_URL: "${OPENSEARCH_URL}"
-      INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
-      JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
-      JAEGER_PORT: "${JAEGER_PORT:-4317}"
-      HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
-      EXTRACT_THE_DOCS_FROM_PDFS: "${EXTRACT_THE_DOCS_FROM_PDFS:-true}"
-      TRANSMIT_TO_JAEGER: "${TRANSMIT_TO_JAEGER:-false}"
-      GEMI_API_KEY: "${GEMI_API_KEY}"
-      # Needed so worker-generated notification emails link to the canonical host.
-      LIGHT_WORKER: "${LIGHT_WORKER:-false}"
-      DJANGO_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
-      CELERY_LOG_LEVEL: "${WORKER_LOG_LEVEL:-INFO}"
-      DB_LOG_LEVEL: "${DB_LOG_LEVEL:-WARNING}"
-      CELERY_CONCURRENCY: "${CELERY_CONCURRENCY:-2}"
-      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${CELERY_WORKER_MAX_MEMORY_PER_CHILD:-2500000}"
-      CELERY_WORKER_MAX_TASKS_PER_CHILD: "${CELERY_WORKER_MAX_TASKS_PER_CHILD:-100}"
-      # One core per Tesseract process; global OCR concurrency is capped in code.
-      OMP_THREAD_LIMIT: "1"
-      OCR_MAX_CONCURRENT: "${OCR_MAX_CONCURRENT:-2}"
-      OCR_SLOT_TTL_SECONDS: "${OCR_SLOT_TTL_SECONDS:-1800}"
-      OCR_PAGE_TIMEOUT_SECONDS: "${OCR_PAGE_TIMEOUT_SECONDS:-60}"
-      OCR_MAX_SECONDS_PER_DOCUMENT: "${OCR_MAX_SECONDS_PER_DOCUMENT:-300}"
-      OCR_MAX_PAGES: "${OCR_MAX_PAGES:-20}"
-      OCR_MAX_PIXELS: "${OCR_MAX_PIXELS:-12000000}"
-      OCR_MAX_NATIVE_CHARS: "${OCR_MAX_NATIVE_CHARS:-50000}"
-      OCR_COMPUTE_CONFIDENCE: "${OCR_COMPUTE_CONFIDENCE:-false}"
-    # `restart: always` does NOT restart an unhealthy container.  The ping
-    # fails exactly when the consumer is dead (the 2026-11-10 failure mode);
-    # autoheal below watches the label.
+      <<: *worker-env
+      CELERY_QUEUES: "celery"
+      CELERY_CONCURRENCY: "${CELERY_CONTROL_CONCURRENCY:-2}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_CONTROL_MAX_MEMORY_PER_CHILD:-250000}"
     healthcheck:
-      test: ["CMD-SHELL", "celery -A diavgeia_project inspect ping -d celery@$$HOSTNAME --timeout 5 | grep -q pong"]
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
-      start_period: 120s
+      start_period: 300s
     labels:
       autoheal: "true"
+
+  worker-import:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        LIGHT_WORKER: ${LIGHT_WORKER:-false}
+    container_name: diavgeia_worker_import
+    restart: always
+    stop_grace_period: 30s
+    cpus: "${WORKER_IMPORT_CPUS:-0.75}"
+    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1536m}"
+    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    networks:
+      - internal
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+    environment:
+      <<: *worker-env
+      CELERY_QUEUES: "import_chunks"
+      CELERY_CONCURRENCY: "${CELERY_IMPORT_CONCURRENCY:-4}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_IMPORT_MAX_MEMORY_PER_CHILD:-280000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
+
+  worker-heavy:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        LIGHT_WORKER: ${LIGHT_WORKER:-false}
+    container_name: diavgeia_worker_heavy
+    restart: always
+    stop_grace_period: 30s
+    cpus: "${WORKER_HEAVY_CPUS:-2.0}"
+    mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-3g}"
+    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    networks:
+      - internal
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      pgbouncer:
+        condition: service_healthy
+    environment:
+      <<: *worker-env
+      CELERY_QUEUES: "pipeline,counterpart_recovery"
+      CELERY_CONCURRENCY: "${CELERY_HEAVY_CONCURRENCY:-2}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_HEAVY_MAX_MEMORY_PER_CHILD:-1000000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
+
   beat:
     build:
       context: .
@@ -431,6 +509,16 @@ services:
     image: gcr.io/cadvisor/cadvisor:latest
     profiles: ["observability","resource-monitoring"]
     restart: always
+    # Shared 8-vCPU host with ~40 containers: collect Docker CPU/memory only,
+    # drop systemd slices and container labels, and cap the process CPU.
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --store_container_labels=false
+      - --enable_metrics=cpu,cpuLoad,memory,oom_event
+      - --max_procs=1
+    cpus: "0.5"
+    mem_limit: 512m
     volumes:
       - /:/rootfs:ro
       - /var/run/docker.sock:/var/run/docker.sock:ro

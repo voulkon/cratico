@@ -39,6 +39,12 @@ IMPORT_PROGRESS_PREFIX = (
 IMPORT_CHUNK_STATE_PREFIX = (
     f"{IMPORT_CHUNKS_NS}:chunk_state:"  # import:chunk_state:<job_id>
 )
+# Per-chunk dispatch hash: field=chunk_index, value=dispatched_at_epoch.
+# Separate from terminal state so an in-flight chunk is not redelivered
+# until its lease expires, while never-dispatched/past-lease chunks are.
+IMPORT_CHUNK_DISPATCH_PREFIX = (
+    f"{IMPORT_CHUNKS_NS}:chunk_dispatch:"  # import:chunk_dispatch:<job_id>
+)
 
 #  Import job queue keys
 IMPORT_JOB_QUEUE_PENDING = f"{IMPORT_JOB_QUEUE_NS}:pending"
@@ -277,6 +283,11 @@ def get_import_progress_key(job_id: int, milestone: int) -> str:
 def get_import_chunk_state_key(job_id: int) -> str:
     """Generate Redis key for the per-chunk accounting hash of an import job."""
     return f"{IMPORT_CHUNK_STATE_PREFIX}{job_id}"
+
+
+def get_import_chunk_dispatch_key(job_id: int) -> str:
+    """Generate Redis key for the per-chunk dispatch-tracking hash of a job."""
+    return f"{IMPORT_CHUNK_DISPATCH_PREFIX}{job_id}"
 
 
 def get_import_chunk_scan_pattern(job_id: int) -> str:

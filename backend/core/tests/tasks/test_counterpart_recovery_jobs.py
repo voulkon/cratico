@@ -130,8 +130,9 @@ def _seed_recoverable(
     is_scanned=False,
     page_count=1,
     ocr_applied=False,
+    amount=None,
 ):
-    decision, relationship = _decision(org, ada)
+    decision, relationship = _decision(org, ada, amount=amount)
     AFMEntityFactory(afm=REAL_AFM, total_appearances=3)
     extraction = DocumentExtractionFactory(
         decision=decision,
@@ -300,6 +301,105 @@ def test_import_pauses_and_then_resumes_job(
     assert result.status == RecoveryJobResultStatus.DISPATCHED
 
 
+def test_pending_import_does_not_pause_recovery_job(
+    django_capture_on_commit_callbacks, enqueued
+):
+    ImportJobFactory(status="pending")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-PEND-IMP")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["dispatched"] == 1
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+    assert job.paused_reason is None
+
+
+def test_running_import_pauses_and_reenqueues_dispatch(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    monkeypatch.setenv("COUNTERPART_RECOVERY_IMPORT_PAUSE_SECONDS", "123")
+    ImportJobFactory(status="processing")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-RUN-IMP")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["status"] == "paused"
+    assert result["reason"] == "import"
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.PAUSED
+    assert job.paused_reason == RecoveryJobPauseReason.IMPORT
+    assert enqueued[-1].task.endswith(".dispatch_counterpart_recovery_job")
+    assert enqueued[-1].countdown == 123
+
+
+def test_pause_guard_disabled_env_behavior(
+    django_capture_on_commit_callbacks, enqueued, monkeypatch
+):
+    monkeypatch.setenv("COUNTERPART_RECOVERY_PAUSE_DURING_IMPORT", "false")
+    ImportJobFactory(status="running")
+    org = _org()
+    job = _job()
+    decision, _ = _decision(org, "JOB-GUARD-OFF")
+    _result(job, decision)
+
+    result = _dispatch(job, django_capture_on_commit_callbacks)
+
+    assert result["dispatched"] == 1
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+
+
+def test_sweeper_resumes_import_paused_job_when_no_active_import(
+    django_capture_on_commit_callbacks, enqueued
+):
+    org = _org("ORG-SWEEP-RESUME")
+    job = _job(
+        org,
+        status=RecoveryJobStatus.PAUSED,
+        paused_reason=RecoveryJobPauseReason.IMPORT,
+    )
+    decision, _ = _decision(org, "SWEEP-RESUME")
+    result = _result(job, decision)
+
+    with django_capture_on_commit_callbacks(execute=True):
+        summary = tasks.sweep_counterpart_recovery_jobs()
+
+    assert summary == {"status": "ok", "jobs": 1}
+    job.refresh_from_db()
+    result.refresh_from_db()
+    assert job.status == RecoveryJobStatus.RUNNING
+    assert job.paused_reason is None
+    assert result.status == RecoveryJobResultStatus.DISPATCHED
+
+
+def test_sweeper_keeps_operator_paused_job_paused(
+    django_capture_on_commit_callbacks, enqueued
+):
+    org = _org("ORG-SWEEP-OPERATOR")
+    job = _job(
+        org,
+        status=RecoveryJobStatus.PAUSED,
+        paused_reason=RecoveryJobPauseReason.MANUAL,
+    )
+    decision, _ = _decision(org, "SWEEP-OPERATOR")
+    _result(job, decision)
+
+    summary = tasks.sweep_counterpart_recovery_jobs()
+
+    assert summary == {"status": "ok", "jobs": 0}
+    job.refresh_from_db()
+    assert job.status == RecoveryJobStatus.PAUSED
+    assert job.paused_reason == RecoveryJobPauseReason.MANUAL
+    assert enqueued == []
+
+
 # ----------------------------------------------------------------------
 # Audit vs apply and the explicit fetch phase
 # ----------------------------------------------------------------------
@@ -307,7 +407,9 @@ def test_import_pauses_and_then_resumes_job(
 
 def test_audit_mode_writes_progress_but_no_attempts_or_spans(enqueued):
     org = _org()
-    decision, _relationship, _extraction = _seed_recoverable(org, "JOB-AUDIT")
+    decision, _relationship, _extraction = _seed_recoverable(
+        org, "JOB-AUDIT", amount=Decimal("150.00")
+    )
     job = _job(
         org,
         mode=RecoveryJobMode.AUDIT,
@@ -699,6 +801,7 @@ def test_chained_window_job_creates_next_window_and_skips_global_cache_invalidat
         imported_until=top,
         chain_floor=floor,
         chain_window_days=1,
+        min_amount=Decimal("250.00"),
         total_candidates=1,
     )
     _result(
@@ -728,6 +831,7 @@ def test_chained_window_job_creates_next_window_and_skips_global_cache_invalidat
     assert nxt.chain_floor == floor
     assert nxt.chain_window_days == 1
     assert nxt.chain_ocr is False
+    assert nxt.min_amount == Decimal("250.00")
     assert cache.get(JOB_LOCK_KEY) == str(nxt.job_id)
     assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
     assert enqueued[-1].args == (str(nxt.job_id),)
@@ -813,7 +917,7 @@ def test_priority_ordering_value_then_recent_and_org_roles_excluded():
     low, _ = _decision(
         org1,
         "PRIO-LOW",
-        amount=Decimal("100.00"),
+        amount=Decimal("150.00"),
         publish_timestamp=now - timedelta(days=1),
     )
     high_old, _ = _decision(
@@ -831,7 +935,13 @@ def test_priority_ordering_value_then_recent_and_org_roles_excluded():
     latest, _ = _decision(
         org1,
         "PRIO-LATEST",
-        amount=Decimal("10.00"),
+        amount=Decimal("200.00"),
+        publish_timestamp=now,
+    )
+    tiny, _ = _decision(
+        org1,
+        "PRIO-TINY",
+        amount=Decimal("40.00"),
         publish_timestamp=now,
     )
     org_role, _ = _decision(
@@ -848,10 +958,16 @@ def test_priority_ordering_value_then_recent_and_org_roles_excluded():
     assert [item.decision_id for item in value_recent] == [
         high_new.id,
         high_old.id,
-        low.id,
         latest.id,
+        low.id,
     ]
     assert all(item.decision_id != org_role.id for item in value_recent)
+    assert all(item.decision_id != tiny.id for item in value_recent)
+
+    below_zero = pool_service.resolve_priority_candidates(
+        org_uids=[org1.uid, org2.uid], order_by="value_recent", min_amount=Decimal("0")
+    )
+    assert tiny.id in [item.decision_id for item in below_zero]
 
     recent_value = pool_service.resolve_priority_candidates(
         org_uids=[org1.uid, org2.uid], order_by="recent_value"
@@ -878,7 +994,12 @@ def test_priority_ordering_value_then_recent_and_org_roles_excluded():
 
 def test_priority_resolver_supports_truncated_org_vat_prefix():
     org = _org("ORG-PREFIX", vat="09000980")
-    decision, _ = _decision(org, "PRIO-PREFIX", counterpart_afm="090009802")
+    decision, _ = _decision(
+        org,
+        "PRIO-PREFIX",
+        amount=Decimal("150.00"),
+        counterpart_afm="090009802",
+    )
     candidates = pool_service.resolve_priority_candidates(org_uid=org.uid)
     assert [item.decision_id for item in candidates] == [decision.id]
 
@@ -886,7 +1007,7 @@ def test_priority_resolver_supports_truncated_org_vat_prefix():
 def test_job_snapshot_orders_results_and_from_job_targets_needs_ocr(enqueued):
     org = _org()
     other_org = _org("ORG-SNAP-OTHER")
-    low, _ = _decision(org, "SNAP-LOW", amount=Decimal("50.00"))
+    low, _ = _decision(org, "SNAP-LOW", amount=Decimal("150.00"))
     high, _ = _decision(org, "SNAP-HIGH", amount=Decimal("900.00"))
 
     parent = _job(
@@ -898,7 +1019,7 @@ def test_job_snapshot_orders_results_and_from_job_targets_needs_ocr(enqueued):
         parent,
         low,
         status=RecoveryJobResultStatus.NEEDS_OCR,
-        priority_value=Decimal("50.00"),
+        priority_value=Decimal("150.00"),
         priority_date=timezone.now(),
     )
     parent_high = _result(
@@ -938,7 +1059,7 @@ def test_job_snapshot_orders_results_and_from_job_targets_needs_ocr(enqueued):
         child.results.order_by("id").values_list("decision_id", "priority_value")
     )
     assert child_results == [
-        (parent_low.decision_id, Decimal("50.00")),
+        (parent_low.decision_id, Decimal("150.00")),
         (parent_high.decision_id, Decimal("900.00")),
     ]
 
@@ -1085,15 +1206,19 @@ def test_command_window_chain_sets_window_and_chain_fields(monkeypatch):
         "--window-days",
         "1",
         "--chain-ocr",
+        "--min-amount",
+        "500",
         "--force",
         stdout=out,
     )
     job = CounterpartRecoveryJob.objects.get()
+    assert job.min_amount == Decimal("500.00")
     assert job.imported_since.isoformat() == "2026-12-13T00:00:00+00:00"
     assert job.imported_until.isoformat() == "2026-12-14T00:00:00+00:00"
     assert job.chain_floor.isoformat() == "2026-12-01T00:00:00+00:00"
     assert job.chain_window_days == 1
     assert job.chain_ocr is True
+    assert job.min_amount == Decimal("500.00")
     assert calls == [str(job.job_id)]
 
 
