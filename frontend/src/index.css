@@ -62,6 +62,10 @@
   --font-black: 900;
   --font-semibold: 600;
 
+  /* Line heights */
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.4;
+
   /* Transitions */
   --transition-fast: 0.2s ease;
   --transition-normal: 0.3s ease;
