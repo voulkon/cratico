@@ -8,12 +8,14 @@ const ToggleSwitch = ({
   ariaLabel,
   disabled = false,
   variant,
+  size,
   className = '',
 }) => {
   const classes = [
     'toggle-switch',
     checked ? 'is-checked' : '',
     variant ? `toggle-switch--${variant}` : '',
+    size ? `toggle-switch--${size}` : '',
     disabled ? 'is-disabled' : '',
     className,
   ]

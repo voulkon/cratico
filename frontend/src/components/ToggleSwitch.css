@@ -115,6 +115,32 @@
   white-space: nowrap;
 }
 
+/* Small size modifier for tighter toolbars */
+
+.toggle-switch--sm {
+  gap: var(--spacing-xs);
+}
+
+.toggle-switch--chip.toggle-switch--sm {
+  padding: var(--spacing-xxs) var(--spacing-sm);
+}
+
+.toggle-switch--sm .toggle-slider {
+  width: 28px;
+  height: 16px;
+}
+
+.toggle-switch--sm .toggle-slider::after {
+  width: 10px;
+  height: 10px;
+  top: 2px;
+  left: 2px;
+}
+
+.toggle-switch--sm input:checked + .toggle-slider::after {
+  transform: translateX(12px);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toggle-slider,
   .toggle-slider::after,
