@@ -742,6 +742,16 @@ textarea {
   font-size: inherit;
 }
 
+/* Native date picker popups follow the active theme. */
+input[type="date"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] input[type="date"],
+[data-theme="solarized-dark"] input[type="date"] {
+  color-scheme: dark;
+}
+
 /* Global utility for balanced content with fixed controls */
 .balanced-content {
   padding-top: var(--top-controls-offset);
