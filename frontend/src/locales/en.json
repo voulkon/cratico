@@ -97,7 +97,8 @@
     "unviewedOnly": "Unviewed Only"
   },
   "errors": {
-    "failedToLoad": "Failed to load data"
+    "failedToLoad": "Failed to load data",
+    "dataTakingTooLong": "Data is taking too long to prepare. Please refresh the page."
   },
   "organizations": {
     "title": "Organizations",

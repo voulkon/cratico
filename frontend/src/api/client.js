@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { t } from '../utils/i18n';
 
 // Create a global token getter that will be set by the app
 let getAuthToken = null;
@@ -92,7 +93,7 @@ apiClient.interceptors.response.use(
       if (config.__deferRetryCount >= DEFER_MAX_RETRIES) {
         notifyDeferState(config, false);
         return Promise.reject(
-          new Error('Data is taking too long to prepare. Please refresh the page.')
+          new Error(t('errors.dataTakingTooLong'))
         );
       }
       config.__deferRetryCount++;
