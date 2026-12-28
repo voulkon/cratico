@@ -30,7 +30,7 @@
   flex-direction: row;
   align-items: center;
   gap: var(--spacing-sm);
-  transition: left var(--transition-normal);
+  transition: left var(--transition-normal), right var(--transition-normal);
   /* Immune to font scaling */
   font-size: 16px;
   --font-xs: 12px;
@@ -73,16 +73,17 @@
   left: 420px; /* sidebar width (400px) + spacing */
 }
 
-/* Shrink right edge when controls column is collapsed,
-   matching .main-area.controls-collapsed behaviour. */
-.left-controls.controls-collapsed {
-  right: calc(var(--controls-collapsed-width) + var(--spacing-md));
-}
-
 /* Vertical layouts: controls stack, so the reserved right space is narrower. */
 .left-controls.layout-vertical-right,
 .left-controls.layout-vertical-left {
   right: calc(var(--controls-expanded-width-vertical) + var(--spacing-md));
+}
+
+/* Shrink right edge when controls column is collapsed,
+   matching .main-area.controls-collapsed behaviour.
+   Declared after the layout rules so it wins at equal specificity. */
+.left-controls.controls-collapsed {
+  right: calc(var(--controls-collapsed-width) + var(--spacing-md));
 }
 
 /* Top controls wrapper — fixed to the viewport top-right.
