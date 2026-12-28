@@ -32,8 +32,13 @@ describe('DateRangeSelector', () => {
 
   it('still renders the existing period buttons', () => {
     renderSelector();
-    ['Yesterday', 'Week', 'Month', 'Year', 'Custom'].forEach((label) => {
+    ['Yesterday', 'Week', 'Month', 'Year'].forEach((label) => {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     });
+  });
+
+  it('does not render a Custom period button', () => {
+    renderSelector();
+    expect(screen.queryByRole('button', { name: 'Custom' })).not.toBeInTheDocument();
   });
 });

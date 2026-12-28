@@ -9,7 +9,6 @@ const DateRangeSelector = ({ className = '' }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { period, setPeriod, dateRange, setCustomRange } = useDateRange();
-  const [isEditing, setIsEditing] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [displayStartDate, setDisplayStartDate] = useState('');
@@ -18,15 +17,19 @@ const DateRangeSelector = ({ className = '' }) => {
   const startInputRef = useRef(null);
   const endInputRef = useRef(null);
   const periodButtonsRef = useRef(null);
+  const periodDragRef = useRef({ active: false, pointerId: null, startX: 0, startScrollLeft: 0, moved: false });
+  const suppressPeriodClickRef = useRef(false);
   const [periodScroll, setPeriodScroll] = useState({ left: false, right: false });
+  const [editingField, setEditingField] = useState(null);
 
   const updatePeriodScroll = useCallback(() => {
     const el = periodButtonsRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
+    const hasOverflow = maxScroll > 2;
     const next = {
-      left: el.scrollLeft > 1,
-      right: maxScroll - el.scrollLeft > 1,
+      left: hasOverflow && el.scrollLeft > 1,
+      right: hasOverflow && maxScroll - el.scrollLeft > 1,
     };
     setPeriodScroll((prev) => (
       prev.left === next.left && prev.right === next.right ? prev : next
@@ -38,18 +41,28 @@ const DateRangeSelector = ({ className = '' }) => {
     if (!el) return undefined;
 
     updatePeriodScroll();
+    const raf = requestAnimationFrame(updatePeriodScroll);
     el.addEventListener('scroll', updatePeriodScroll, { passive: true });
     window.addEventListener('resize', updatePeriodScroll);
+    window.addEventListener('load', updatePeriodScroll);
 
     let observer;
     if (typeof ResizeObserver !== 'undefined') {
       observer = new ResizeObserver(updatePeriodScroll);
       observer.observe(el);
+      Array.from(el.children).forEach((child) => observer.observe(child));
+    }
+
+    const fonts = document.fonts;
+    if (fonts && fonts.ready && typeof fonts.ready.then === 'function') {
+      fonts.ready.then(updatePeriodScroll).catch(() => {});
     }
 
     return () => {
+      cancelAnimationFrame(raf);
       el.removeEventListener('scroll', updatePeriodScroll);
       window.removeEventListener('resize', updatePeriodScroll);
+      window.removeEventListener('load', updatePeriodScroll);
       if (observer) observer.disconnect();
     };
   }, [updatePeriodScroll]);
@@ -57,13 +70,76 @@ const DateRangeSelector = ({ className = '' }) => {
   const scrollPeriods = (direction) => {
     const el = periodButtonsRef.current;
     if (!el) return;
+    const maxScroll = el.scrollWidth - el.clientWidth;
+    if (maxScroll <= 2) return;
     const amount = Math.max(Math.round(el.clientWidth * 0.66), 160);
-    const target = el.scrollLeft + direction * amount;
+    const target = Math.max(0, Math.min(maxScroll, el.scrollLeft + direction * amount));
+    if (Math.abs(target - el.scrollLeft) < 1) return;
     if (typeof el.scrollTo === 'function') {
       el.scrollTo({ left: target, behavior: 'smooth' });
     } else {
       el.scrollLeft = target;
     }
+  };
+
+  const handlePeriodPointerDown = (e) => {
+    suppressPeriodClickRef.current = false;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const el = periodButtonsRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    periodDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startScrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handlePeriodPointerMove = (e) => {
+    const drag = periodDragRef.current;
+    if (!drag.active || drag.pointerId !== e.pointerId) return;
+    const el = periodButtonsRef.current;
+    if (!el) return;
+    const deltaX = e.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(deltaX) < 4) return;
+      drag.moved = true;
+      if (typeof el.setPointerCapture === 'function') {
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch (_) {
+          // Pointer capture is best-effort.
+        }
+      }
+    }
+    el.scrollLeft = drag.startScrollLeft - deltaX;
+  };
+
+  const endPeriodDrag = (e) => {
+    const drag = periodDragRef.current;
+    if (!drag.active) return;
+    if (e && drag.pointerId !== e.pointerId) return;
+    if (drag.moved) {
+      suppressPeriodClickRef.current = true;
+      const el = periodButtonsRef.current;
+      if (el && typeof el.releasePointerCapture === 'function') {
+        try {
+          el.releasePointerCapture(drag.pointerId);
+        } catch (_) {
+          // Pointer capture is best-effort.
+        }
+      }
+    }
+    drag.active = false;
+    drag.moved = false;
+  };
+
+  const handlePeriodClickCapture = (e) => {
+    if (!suppressPeriodClickRef.current) return;
+    suppressPeriodClickRef.current = false;
+    e.preventDefault();
+    e.stopPropagation();
   };
 
   // Format date to DD/MM/YYYY for display
@@ -171,32 +247,50 @@ const DateRangeSelector = ({ className = '' }) => {
     return true;
   };
 
-  const applyCustomRange = () => {
-    if (!validateDateRange()) {
-      return;
-    }
+  const resetDatesFromRange = () => {
+    if (!dateRange) return;
+    setStartDate(dateRange.start_date);
+    setEndDate(dateRange.end_date);
+    setDisplayStartDate(formatDateForDisplay(dateRange.start_date));
+    setDisplayEndDate(formatDateForDisplay(dateRange.end_date));
+  };
 
-    setCustomRange({
-      start_date: startDate,
-      end_date: endDate
-    });
+  const beginInlineEdit = (field) => {
+    resetDatesFromRange();
+    setValidationError('');
+    setEditingField(field);
+  };
+
+  const cancelInlineEdit = () => {
+    resetDatesFromRange();
+    setValidationError('');
+    setEditingField(null);
+  };
+
+  const validateInlineField = (field) => {
+    const displayValue = field === 'start' ? displayStartDate : displayEndDate;
+    if (!isValidDisplayFormat(displayValue)) {
+      setValidationError(t('dateRange.invalidDate') || 'Please enter valid dates');
+      return false;
+    }
+    return validateDateRange();
+  };
+
+  const applyInlineEdit = (field) => {
+    if (!validateInlineField(field)) return;
+    setCustomRange({ start_date: startDate, end_date: endDate });
     setPeriod('custom');
-    setIsEditing(false);
+    setEditingField(null);
     setValidationError('');
   };
 
-  const handleKeyPress = (e) => {
+  const handleInlineKeyPress = (e, field) => {
     if (e.key === 'Enter') {
-      applyCustomRange();
+      e.preventDefault();
+      applyInlineEdit(field);
     } else if (e.key === 'Escape') {
-      setIsEditing(false);
-      setValidationError('');
-      if (dateRange) {
-        setStartDate(dateRange.start_date);
-        setEndDate(dateRange.end_date);
-        setDisplayStartDate(formatDateForDisplay(dateRange.start_date));
-        setDisplayEndDate(formatDateForDisplay(dateRange.end_date));
-      }
+      e.preventDefault();
+      cancelInlineEdit();
     }
   };
 
@@ -205,8 +299,7 @@ const DateRangeSelector = ({ className = '' }) => {
     { value: 'yesterday', label: t('dateRange.yesterday') || 'Yesterday' },
     { value: 'week', label: t('dateRange.week') || 'Week' },
     { value: 'month', label: t('dateRange.month') || 'Month' },
-    { value: 'year', label: t('dateRange.year') || 'Year' },
-    { value: 'custom', label: t('dateRange.custom') || 'Custom' }
+    { value: 'year', label: t('dateRange.year') || 'Year' }
   ];
 
   const handleExploreClick = () => {
@@ -217,8 +310,8 @@ const DateRangeSelector = ({ className = '' }) => {
 
   return (
     <div className={`date-range-selector ${className}`}>
-      <div className="period-controls">
-        <div className="period-buttons-wrap">
+      <div className="date-range-toolbar">
+        <div className={`period-buttons-wrap ${periodScroll.left || periodScroll.right ? 'period-buttons-wrap--scrollable' : ''}`}>
           {periodScroll.left && (
             <button
               type="button"
@@ -230,16 +323,24 @@ const DateRangeSelector = ({ className = '' }) => {
               <ChevronLeft size={16} />
             </button>
           )}
-          <div className="period-buttons" ref={periodButtonsRef}>
+          <div
+            className="period-buttons"
+            ref={periodButtonsRef}
+            onPointerDown={handlePeriodPointerDown}
+            onPointerMove={handlePeriodPointerMove}
+            onPointerUp={endPeriodDrag}
+            onPointerCancel={endPeriodDrag}
+            onPointerLeave={endPeriodDrag}
+            onClickCapture={handlePeriodClickCapture}
+          >
             {periods.map(({ value, label }) => (
               <button
                 key={value}
                 className={`period-button ${period === value ? 'active' : ''}`}
                 onClick={() => {
                   setPeriod(value);
-                  if (value === 'custom') {
-                    setIsEditing(true);
-                  }
+                  setEditingField(null);
+                  setValidationError('');
                 }}
               >
                 {label}
@@ -258,6 +359,135 @@ const DateRangeSelector = ({ className = '' }) => {
             </button>
           )}
         </div>
+        {dateRange && (
+          <div className="date-range-display-container">
+            <div className={`date-range-display date-range-display-chip ${period === 'custom' ? 'custom-range' : ''}`}>
+              <CalendarIcon size={16} className="date-range-icon" aria-hidden="true" />
+              <span className="date-range-text">
+                {editingField === 'start' ? (
+                  <span className="date-inline-editor">
+                    <input
+                      type="text"
+                      value={displayStartDate}
+                      onChange={(e) => handleDisplayChange('start', e.target.value)}
+                      onKeyDown={(e) => handleInlineKeyPress(e, 'start')}
+                      className={`date-inline-input ${validationError ? 'error' : ''}`}
+                      placeholder="DD/MM/YYYY"
+                      maxLength={10}
+                      autoFocus
+                      aria-label={t('dateRange.startDate') || 'Start date'}
+                    />
+                    <input
+                      ref={startInputRef}
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => handleNativeDateChange('start', e.target.value)}
+                      className="date-picker-hidden"
+                      tabIndex={-1}
+                    />
+                    <button
+                      className="date-inline-icon-button"
+                      onClick={() => startInputRef.current?.showPicker?.() || startInputRef.current?.click()}
+                      title={t('dateRange.openCalendar') || 'Open calendar'}
+                      type="button"
+                    >
+                      <CalendarIcon size={14} />
+                    </button>
+                    <button
+                      className="date-inline-icon-button date-inline-icon-button--apply"
+                      onClick={() => applyInlineEdit('start')}
+                      title={t('dateRange.apply') || 'Apply'}
+                      type="button"
+                    >
+                      <CheckIcon size={14} />
+                    </button>
+                    <button
+                      className="date-inline-icon-button"
+                      onClick={cancelInlineEdit}
+                      title={t('dateRange.cancel') || 'Cancel'}
+                      type="button"
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="date-range-date-button"
+                    onClick={() => beginInlineEdit('start')}
+                    title={t('dateRange.clickToEdit') || 'Click to edit'}
+                  >
+                    {formatDateForDisplay(dateRange.start_date)}
+                  </button>
+                )}
+                <span className="date-range-separator" aria-hidden="true">→</span>
+                {editingField === 'end' ? (
+                  <span className="date-inline-editor">
+                    <input
+                      type="text"
+                      value={displayEndDate}
+                      onChange={(e) => handleDisplayChange('end', e.target.value)}
+                      onKeyDown={(e) => handleInlineKeyPress(e, 'end')}
+                      className={`date-inline-input ${validationError ? 'error' : ''}`}
+                      placeholder="DD/MM/YYYY"
+                      maxLength={10}
+                      autoFocus
+                      aria-label={t('dateRange.endDate') || 'End date'}
+                    />
+                    <input
+                      ref={endInputRef}
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => handleNativeDateChange('end', e.target.value)}
+                      className="date-picker-hidden"
+                      tabIndex={-1}
+                    />
+                    <button
+                      className="date-inline-icon-button"
+                      onClick={() => endInputRef.current?.showPicker?.() || endInputRef.current?.click()}
+                      title={t('dateRange.openCalendar') || 'Open calendar'}
+                      type="button"
+                    >
+                      <CalendarIcon size={14} />
+                    </button>
+                    <button
+                      className="date-inline-icon-button date-inline-icon-button--apply"
+                      onClick={() => applyInlineEdit('end')}
+                      title={t('dateRange.apply') || 'Apply'}
+                      type="button"
+                    >
+                      <CheckIcon size={14} />
+                    </button>
+                    <button
+                      className="date-inline-icon-button"
+                      onClick={cancelInlineEdit}
+                      title={t('dateRange.cancel') || 'Cancel'}
+                      type="button"
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className="date-range-date-button"
+                    onClick={() => beginInlineEdit('end')}
+                    title={t('dateRange.clickToEdit') || 'Click to edit'}
+                  >
+                    {formatDateForDisplay(dateRange.end_date)}
+                  </button>
+                )}
+              </span>
+              <PencilIcon size={14} className="edit-hint" aria-hidden="true" />
+            </div>
+            {editingField && validationError && (
+              <div className="validation-error">
+                <AlertIcon size={14} className="validation-error-icon" />
+                {validationError}
+              </div>
+            )}
+          </div>
+        )}
         <button
           className="explore-button"
           onClick={handleExploreClick}
@@ -268,103 +498,6 @@ const DateRangeSelector = ({ className = '' }) => {
           <span>{t('dateRange.explore') || 'Explore'}</span>
         </button>
       </div>
-      {dateRange && (
-        <div className={`date-range-display ${period === 'custom' ? 'custom-range' : ''}`}>
-          {isEditing || period === 'custom' ? (
-            <div className="date-inputs-wrapper">
-              <div className="date-inputs">
-                <div className="date-input-container">
-                  <input
-                    type="text"
-                    value={displayStartDate}
-                    onChange={(e) => handleDisplayChange('start', e.target.value)}
-                    onKeyDown={handleKeyPress}
-                    className={`date-input ${validationError ? 'error' : ''}`}
-                    placeholder="DD/MM/YYYY"
-                    maxLength={10}
-                  />
-                  <input
-                    ref={startInputRef}
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => handleNativeDateChange('start', e.target.value)}
-                    className="date-picker-hidden"
-                    tabIndex={-1}
-                  />
-                  <button
-                    className="calendar-button"
-                    onClick={() => startInputRef.current?.showPicker?.() || startInputRef.current?.click()}
-                    title={t('dateRange.openCalendar') || 'Open calendar'}
-                    type="button"
-                  >
-                    <CalendarIcon size={16} />
-                  </button>
-                </div>
-                <span className="date-separator">-</span>
-                <div className="date-input-container">
-                  <input
-                    type="text"
-                    value={displayEndDate}
-                    onChange={(e) => handleDisplayChange('end', e.target.value)}
-                    onKeyDown={handleKeyPress}
-                    className={`date-input ${validationError ? 'error' : ''}`}
-                    placeholder="DD/MM/YYYY"
-                    maxLength={10}
-                  />
-                  <input
-                    ref={endInputRef}
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => handleNativeDateChange('end', e.target.value)}
-                    className="date-picker-hidden"
-                    tabIndex={-1}
-                  />
-                  <button
-                    className="calendar-button"
-                    onClick={() => endInputRef.current?.showPicker?.() || endInputRef.current?.click()}
-                    title={t('dateRange.openCalendar') || 'Open calendar'}
-                    type="button"
-                  >
-                    <CalendarIcon size={16} />
-                  </button>
-                </div>
-                <button
-                  onClick={applyCustomRange}
-                  className="apply-button"
-                  title={t('dateRange.apply') || 'Apply'}
-                  type="button"
-                >
-                  <CheckIcon size={16} />
-                </button>
-                {period === 'custom' && (
-                  <button
-                    onClick={() => {
-                      setIsEditing(false);
-                      setValidationError('');
-                    }}
-                    className="cancel-button"
-                    title={t('dateRange.cancel') || 'Cancel'}
-                    type="button"
-                  >
-                    <XIcon size={16} />
-                  </button>
-                )}
-              </div>
-              {validationError && (
-                <div className="validation-error">
-                  <AlertIcon size={14} className="validation-error-icon" />
-                  {validationError}
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="date-display" onClick={() => setIsEditing(true)}>
-              {formatDateForDisplay(dateRange.start_date)} - {formatDateForDisplay(dateRange.end_date)}
-              <PencilIcon size={14} className="edit-hint" title={t('dateRange.clickToEdit') || 'Click to edit'} />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };
