@@ -220,14 +220,29 @@ const TopRelationshipPairs = ({
     ? preparingMessage
     : `${t('common.loading')}...`;
 
-  const toggleControl = showDirectAssignmentsToggle ? (
+  const hasResults = !loading && !error && results && results.length > 0;
+  const pairCountText = hasResults
+    ? (directAssignmentsOnly || !totalCount
+      ? `${results.length} ${t('relationships.pairs') || 'pairs'}`
+      : `${results.length} ${t('common.of')} ${totalCount}`)
+    : null;
+
+  const toolbar = showDirectAssignmentsToggle || hasResults ? (
     <div className="top-pairs-toolbar">
-      <ToggleSwitch
-        variant="chip"
-        checked={directAssignmentsOnly}
-        onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
-        label={t('filters.directAssignmentsOnly') || 'Direct assignments only'}
-      />
+      {hasResults && (
+        <div className="counterparts-info">
+          <span className="info-text">{pairCountText}</span>
+        </div>
+      )}
+      {showDirectAssignmentsToggle && (
+        <ToggleSwitch
+          variant="chip"
+          size="sm"
+          checked={directAssignmentsOnly}
+          onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
+          label={t('filters.directAssignmentsOnly') || 'Direct assignments only'}
+        />
+      )}
     </div>
   ) : null;
 
@@ -248,15 +263,6 @@ const TopRelationshipPairs = ({
 
     return (
       <>
-        <div className="counterparts-info">
-          <span className="info-text">
-            {directAssignmentsOnly || !totalCount
-              ? `${results.length} ${t('relationships.pairs') || 'pairs'}`
-              : `${results.length} ${t('common.of')} ${totalCount}`
-            }
-          </span>
-        </div>
-
         <div ref={scrollContainerRef} className="counterparts-scroll-container">
           {results.map((pair, index) => {
             const orgUid = pair['decision__organization__uid'];
@@ -338,7 +344,7 @@ const TopRelationshipPairs = ({
       tag="div"
     >
       <div className="top-counterparts-content">
-        {toggleControl}
+        {toolbar}
         {renderBody()}
       </div>
     </CollapsibleCard>

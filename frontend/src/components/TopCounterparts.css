@@ -37,10 +37,29 @@
 /* Toolbar above the relationship-pairs list (direct-assignments toggle) */
 .top-pairs-toolbar {
   display: flex;
-  justify-content: center;
+  justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--spacing-sm);
+  gap: var(--spacing-sm);
+  margin-bottom: var(--spacing-xs);
   flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.top-pairs-toolbar .toggle-switch--chip {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.top-pairs-toolbar .toggle-switch--chip .toggle-label {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-align: right;
+  line-height: 1.15;
+}
+
+.top-pairs-toolbar .counterparts-info {
+  margin-bottom: 0;
+  align-items: center;
 }
 
 /* Legacy section-header (kept for loading state) */
@@ -90,8 +109,10 @@
   overflow-y: auto;
   overflow-x: hidden;
   margin: 0 -8px;
-  padding: 0 8px;
+  padding: var(--spacing-sm) 8px 0;
   min-height: 0;
+  border-top: var(--neo-divider-width) solid var(--border-color);
+  box-shadow: inset 0 6px 6px -6px var(--shadow-hover);
 }
 
 .counterparts-scroll-container::-webkit-scrollbar {
@@ -190,25 +211,11 @@
   margin-bottom: var(--spacing-lg);
 }
 
-/* Alternating hard-shadow colour — each card visually distinct,
-   zero hardcoded colours, works in both light and dark themes. */
-.counterpart-card:nth-child(even) {
-  box-shadow:
-    var(--card-shadow),
-    0 3px 0 var(--palette-bg-subtle);
-}
-
 .counterpart-card:hover {
   box-shadow:
     var(--card-shadow-hover),
     0 4px 0 var(--border-color);
   transform: translateY(-3px);
-}
-
-.counterpart-card:nth-child(even):hover {
-  box-shadow:
-    var(--card-shadow-hover),
-    0 4px 0 var(--palette-bg-subtle);
 }
 
 /* No trailing margin on the last card in a grid */
@@ -333,6 +340,7 @@
   gap: var(--spacing-xs);
   padding: var(--spacing-sm) var(--spacing-md);
   margin-bottom: var(--spacing-sm);
+  border: var(--neo-divider-width) solid var(--border-color);
   border-radius: var(--radius-md);
   text-align: center;
 }
@@ -355,12 +363,12 @@
   text-align: center;
   font-size: var(--font-md);
   line-height: 1.25;
-  padding: 0 calc(var(--spacing-lg) + var(--spacing-xs));
+  padding: 0 calc(var(--spacing-lg) + var(--spacing-sm) + var(--spacing-xs));
 }
 
 .relationship-pair-card .pair-icon {
   position: absolute;
-  left: 0;
+  left: var(--spacing-xs);
   top: 50%;
   transform: translateY(-50%);
 }
@@ -376,32 +384,23 @@
 }
 
 .pair-amount-row {
-  position: relative;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
+  column-gap: var(--spacing-sm);
   width: 100%;
   min-width: 0;
-  flex-wrap: wrap;
-  padding: var(--spacing-xs) calc(24px + var(--spacing-sm));
+  padding: var(--spacing-xs) 0;
 }
 
 .relationship-pair-card .counterpart-rank {
-  position: absolute;
-  left: 0;
-  top: 50%;
-  transform: translateY(-50%);
+  justify-self: start;
+  width: var(--spacing-xxl);
+  padding: var(--spacing-xxs) 0;
 }
 
 .relationship-pair-card .counterpart-stats {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--spacing-sm);
-  width: auto;
-  min-width: 0;
-  padding: 0;
-  flex-shrink: 1;
+  display: contents;
 }
 
 .relationship-pair-card .counterpart-stats::before {
@@ -409,6 +408,7 @@
 }
 
 .relationship-pair-card .stat-value.amount {
+  justify-self: center;
   font-size: var(--font-md);
   padding: 2px var(--spacing-sm);
   white-space: nowrap;
@@ -418,8 +418,10 @@
 }
 
 .relationship-pair-card .stat-subtitle {
+  justify-self: end;
+  min-width: 0;
   font-size: var(--font-xs);
-  text-align: center;
+  text-align: right;
 }
 
 .pair-org,
@@ -693,6 +695,6 @@
   }
 
   .top-pairs-toolbar {
-    justify-content: center;
+    justify-content: space-between;
   }
 }
