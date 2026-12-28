@@ -396,7 +396,7 @@
     "topEntities": "Κορυφαίες Οντότητες",
     "showing": "Εμφάνιση",
     "of": "από",
-    "decisionsCount": "{count} αποφάσεις",
+    "decisionsCount": "({count})",
     "searchPlaceholder": "Αναζήτηση οντοτήτων...",
     "allLoaded": "Εμφανίζονται όλες οι {count} οντότητες"
   },
