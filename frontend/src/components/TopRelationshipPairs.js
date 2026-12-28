@@ -6,6 +6,7 @@ import { isAbortError } from '../utils/abort';
 import { OrganizationIcon, EntityIcon } from './Icons';
 import CounterpartStats from './CounterpartStats';
 import CollapsibleCard from './CollapsibleCard';
+import ToggleSwitch from './ToggleSwitch';
 import useInfiniteScroll from '../hooks/useInfiniteScroll';
 import './TopCounterparts.css'; // Reuse the same styles
 
@@ -221,17 +222,12 @@ const TopRelationshipPairs = ({
 
   const toggleControl = showDirectAssignmentsToggle ? (
     <div className="top-pairs-toolbar">
-      <label className="toggle-switch">
-        <input
-          type="checkbox"
-          checked={directAssignmentsOnly}
-          onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
-        />
-        <span className="toggle-slider"></span>
-        <span className="toggle-label">
-          {t('filters.directAssignmentsOnly') || 'Direct Assignments Only'}
-        </span>
-      </label>
+      <ToggleSwitch
+        variant="chip"
+        checked={directAssignmentsOnly}
+        onChange={(e) => setDirectAssignmentsOnly(e.target.checked)}
+        label={t('filters.directAssignmentsOnly') || 'Direct assignments only'}
+      />
     </div>
   ) : null;
 
