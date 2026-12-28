@@ -260,9 +260,11 @@ const TopRelationshipPairs = ({
         <div ref={scrollContainerRef} className="counterparts-scroll-container">
           {results.map((pair, index) => {
             const orgUid = pair['decision__organization__uid'];
-            const orgLabel = pair['decision__organization__label'];
+            const orgLabel = pair['decision__organization__label'] || '';
             const entityAfm = pair['entity__afm'];
-            const entityName = pair['entity__name'];
+            const entityName = pair['entity__name'] || '';
+            const orgLabelText = orgLabel.replace(/\s+/g, ' ').trim();
+            const entityNameText = entityName.replace(/\s+/g, ' ').trim();
 
             return (
               <button
@@ -270,34 +272,28 @@ const TopRelationshipPairs = ({
                 className="counterpart-card relationship-pair-card"
                 onClick={() => handlePairClick(pair)}
               >
-                <div className="counterpart-header">
+                <div className="pair-org">
+                  <span className="pair-label">
+                    <OrganizationIcon size={16} className="pair-icon" />
+                    <span className="pair-label-text" title={orgLabelText}>{orgLabelText}</span>
+                  </span>
+                </div>
+                <div className="pair-amount-row">
                   <span className="counterpart-rank">#{index + 1}</span>
-                  <div className="pair-names">
-                    <div className="pair-org">
-                      <span className="pair-label">
-                        <OrganizationIcon size={16} className="pair-icon" />
-                        <span className="pair-label-text" title={orgLabel}>{orgLabel}</span>
-                      </span>
-                    </div>
-                    <div className="pair-connector">⇄</div>
-                    <div className="pair-entity">
-                      <span className="pair-label">
-                        <EntityIcon size={16} className="pair-icon" />
-                        <span className="pair-label-text" title={entityName}>{entityName}</span>
-                      </span>
-                      <div className="pair-entity-details">
-                        <span className="pair-id">{t('relationships.afmLabel')}: {entityAfm}</span>
-                        {pair['entity__entity_type'] && (
-                          <span className="pair-entity-type">{pair['entity__entity_type']}</span>
-                        )}
-                      </div>
-                    </div>
+                  <CounterpartStats
+                    totalAmount={pair.total_amount}
+                    decisionCount={pair.decision_count}
+                  />
+                </div>
+                <div className="pair-entity">
+                  <span className="pair-label">
+                    <EntityIcon size={16} className="pair-icon" />
+                    <span className="pair-label-text" title={entityNameText}>{entityNameText}</span>
+                  </span>
+                  <div className="pair-entity-details">
+                    <span className="pair-id">{t('relationships.afmLabel')}: {entityAfm}</span>
                   </div>
                 </div>
-                <CounterpartStats
-                  totalAmount={pair.total_amount}
-                  decisionCount={pair.decision_count}
-                />
               </button>
             );
           })}
