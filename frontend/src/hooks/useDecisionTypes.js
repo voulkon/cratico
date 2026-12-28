@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import apiClient from '../api/client';
 import { dedupByKey } from '../utils/collectionUtils';
+import { isAbortError } from '../utils/abort';
 
 /**
  * Fetch the full set of decision types available for a given context.
@@ -24,6 +25,13 @@ import { dedupByKey } from '../utils/collectionUtils';
 const useDecisionTypes = ({ endpoint, dateRange, extraParams } = {}) => {
   const [decisionTypes, setDecisionTypes] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [warming, setWarming] = useState(false);
+  const abortRef = useRef(null);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   // Keep a stable JSON snapshot of extraParams so that a new object literal
   // passed by the caller every render does NOT trigger a refetch. We compare
@@ -39,6 +47,11 @@ const useDecisionTypes = ({ endpoint, dateRange, extraParams } = {}) => {
   const fetchDecisionTypes = useCallback(async () => {
     if (!endpoint || !dateRange?.startDate || !dateRange?.endDate) return;
 
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isCurrent = () => abortRef.current === controller && !controller.signal.aborted;
+
     try {
       setLoading(true);
       const params = new URLSearchParams({
@@ -46,14 +59,24 @@ const useDecisionTypes = ({ endpoint, dateRange, extraParams } = {}) => {
         end_date: dateRange.endDate,
         ...(extraParamsRef.current || {}),
       });
-      const response = await apiClient.get(`${endpoint}?${params.toString()}`);
+      const response = await apiClient.get(`${endpoint}?${params.toString()}`, {
+        signal: controller.signal,
+        onDeferStateChange: (isWarming) => {
+          if (isCurrent()) setWarming(isWarming);
+        },
+      });
+      if (!isCurrent()) return;
       const types = dedupByKey(response.data.decision_types || [], 'uid');
       setDecisionTypes(types);
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Failed to fetch decision types:', err);
       setDecisionTypes([]);
     } finally {
-      setLoading(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setWarming(false);
+      }
     }
   }, [endpoint, dateRange?.startDate, dateRange?.endDate, extraParamsKey]);
 
@@ -61,7 +84,7 @@ const useDecisionTypes = ({ endpoint, dateRange, extraParams } = {}) => {
     fetchDecisionTypes();
   }, [fetchDecisionTypes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { decisionTypes, loading, refetch: fetchDecisionTypes };
+  return { decisionTypes, loading, warming, refetch: fetchDecisionTypes };
 };
 
 export default useDecisionTypes;

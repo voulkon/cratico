@@ -4,3 +4,10 @@
   gap: var(--spacing-xl);
   margin-bottom: var(--spacing-xxxl);
 }
+
+.stat-card--preparing {
+  grid-column: 1 / -1;
+  text-align: center;
+  color: var(--muted-text);
+  font-style: italic;
+}

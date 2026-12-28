@@ -4,12 +4,24 @@ import './StatisticsGrid.css';
 
 const StatisticsGrid = ({
   loading,
+  preparing = false,
+  preparingMessage = 'Preparing data...',
   error,
   cards,
   onRetry,
   columns = 4,
 }) => {
   if (loading) {
+    if (preparing) {
+      return (
+        <div className="statistics-grid">
+          <div className="stat-card stat-card--preparing" role="status">
+            {preparingMessage}
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="statistics-grid">
         {Array.from({ length: columns }).map((_, i) => (

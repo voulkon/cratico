@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import apiClient from '../api/client';
+import { isAbortError } from '../utils/abort';
 
 /**
  * Unified hook to manage decisions fetching, pagination, and loading states.
@@ -28,11 +29,19 @@ const useDecisionsList = ({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [warming, setWarming] = useState(false);
+
+  const abortRef = useRef(null);
 
   // Stabilise the params object by comparing its JSON form, so inline
   // objects passed from JSX don't cause infinite re-fetches.
   const paramsKey = JSON.stringify(params);
   const prevParamsKey = useRef(paramsKey);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
 
   // Build a stable query-string from the params bag
   const buildQueryString = useCallback((page) => {
@@ -51,6 +60,11 @@ const useDecisionsList = ({
   }, [paramsKey, pageSize]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fetchPage = useCallback(async (page, append) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const isCurrent = () => abortRef.current === controller && !controller.signal.aborted;
+
     try {
       if (!append) {
         setLoading(true);
@@ -60,7 +74,14 @@ const useDecisionsList = ({
       }
 
       const qs = buildQueryString(page);
-      const response = await apiClient.get(`${endpoint}?${qs}`);
+      const response = await apiClient.get(`${endpoint}?${qs}`, {
+        signal: controller.signal,
+        onDeferStateChange: (isWarming) => {
+          if (isCurrent()) setWarming(isWarming);
+        },
+      });
+
+      if (!isCurrent()) return;
 
       if (append) {
         setDecisions(prev => [...prev, ...(response.data.results || [])]);
@@ -70,11 +91,15 @@ const useDecisionsList = ({
 
       setPagination(response.data.pagination);
     } catch (err) {
+      if (isAbortError(err) || !isCurrent()) return;
       console.error('Error fetching decisions:', err);
       if (!append) setError(err.response?.data?.error || err.message);
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
+      if (isCurrent()) {
+        setLoading(false);
+        setLoadingMore(false);
+        setWarming(false);
+      }
     }
   }, [endpoint, buildQueryString]);
 
@@ -110,6 +135,7 @@ const useDecisionsList = ({
     loading,
     loadingMore,
     error,
+    warming,
     loadMore,
     refetch,
   };
