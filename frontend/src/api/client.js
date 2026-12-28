@@ -13,7 +13,10 @@ const apiClient = axios.create({
   baseURL: process.env.REACT_APP_API_URL || '/api',
   timeout: 10000,
   headers: {
-    'Content-Type': 'application/json'
+    'Content-Type': 'application/json',
+    // The SPA authenticates with a DRF token, never with the Django session
+    // cookie (which may belong to a Django admin login in the same browser).
+    'X-Auth-Mode': 'token'
   }
 });
 
