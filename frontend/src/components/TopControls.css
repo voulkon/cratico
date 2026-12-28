@@ -98,6 +98,9 @@
   align-items: flex-end;
   gap: var(--spacing-sm);
   max-width: calc(var(--controls-expanded-width) - var(--spacing-md));
+  /* The wrapper box spans the hidden collapsible column; keep it transparent
+     to pointer events so only visible controls capture clicks. */
+  pointer-events: none;
   /* Immune to font scaling: override all rem-based font vars with fixed px.
      rem always resolves from html, but CSS custom properties cascade from here. */
   font-size: 16px;
@@ -118,6 +121,10 @@
   right: auto;
   left: var(--spacing-md);
   align-items: flex-start;
+}
+
+.top-controls-wrapper > * {
+  pointer-events: auto;
 }
 
 .top-controls-collapsible {
