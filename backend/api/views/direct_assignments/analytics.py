@@ -465,6 +465,7 @@ def entity_direct_assignment_top_organizations(request, afm):
     cache_params=["start_date", "end_date", "limit", "offset"],
     end_date_param="end_date",
     defer_on_miss=True,
+    defer_retry_after=5,
 )
 @monitor_query_performance(operation="direct_assignments_top_pairs_global")
 def direct_assignment_top_pairs_global(request):

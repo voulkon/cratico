@@ -302,7 +302,7 @@ def _temporal_amount_rank(request, source, view_name, start_dt, end_dt):
     should_cache_fn=_should_cache_unified,
     log_cache_operations=True,
     defer_on_miss=_should_defer_unified,
-    defer_retry_after=30,
+    defer_retry_after=5,
 )
 def decisions_unified_api(request):
     """
