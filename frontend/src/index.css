@@ -38,6 +38,8 @@
 
   /* Content width — single knob for all page-level max-widths */
   --content-max-width: 1100px;
+  /* Homepage hero container width (matches the dashboard grid) */
+  --homepage-max-width: 1200px;
 
   /* Font scale — runtime zoom knob; scales ALL text via html font-size.
      All font-size variables below use rem so they inherit automatically. */
@@ -96,6 +98,11 @@
   --border-radius-md: var(--radius-md);
   --border-radius-sm: var(--radius-sm);
   --split-btn-height: var(--top-controls-height);
+  /* Homepage hero geometry */
+  --hero-control-height: 48px;
+  --hero-logo-size: 32px;
+  --hero-browse-icon-size: 18px;
+  --hero-search-input-padding-left: 46px;
   --search-max-width: var(--content-max-width);
   --logo-stroke-surrounding: var(--text-color);
   --logo-stroke-column: var(--palette-primary);
@@ -788,6 +795,8 @@ code {
     --controls-expanded-width: clamp(124px, 16vw, 160px);
     --controls-expanded-width-vertical: 90px;
     --controls-collapsed-width: 48px;
+    --hero-logo-size: 24px;
+    --hero-search-input-padding-left: 34px;
   }
 }
 
@@ -799,6 +808,8 @@ code {
     --controls-expanded-width: clamp(116px, 20vw, 140px);
     --controls-expanded-width-vertical: 80px;
     --controls-collapsed-width: 44px;
+    --hero-logo-size: 22px;
+    --hero-browse-icon-size: 16px;
   }
 }
 

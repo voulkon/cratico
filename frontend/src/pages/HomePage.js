@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useAuthConfig } from '../contexts/AuthConfigContext';
 import { DateRangeProvider } from '../contexts/DateRangeContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import TopBarSlot from '../components/TopBarSlot';
 import HomeHero from '../components/HomeHero';
 import { LockIcon } from '../components/Icons';
 import TopRelationshipPairs from '../components/TopRelationshipPairs';
@@ -137,7 +138,11 @@ const HomePage = () => {
     <DateRangeProvider defaultPeriod="today">
       <div className="homepage">
         <div className="homepage-container">
-          <HomeHero />
+          {/* Hero — moved into the fixed top-bar slot so the top band is not
+              wasted. Falls back inline in standalone previews without a slot. */}
+          <TopBarSlot fallbackInline>
+            <HomeHero />
+          </TopBarSlot>
 
           {/* Date Range Selector + Dashboard Data — unified card */}
           <DashboardData />

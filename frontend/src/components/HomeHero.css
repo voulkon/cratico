@@ -60,11 +60,25 @@
   --search-max-width: none;
 }
 
+/* The search input and browse button share one height token so they
+   always line up, in the hero and in the top bar. */
+.hero-action-bar .hero-super-search .super-search-input-wrapper {
+  height: var(--hero-control-height);
+}
+
+.hero-action-bar .hero-super-search .super-search-input {
+  height: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
 .hero-action-bar .homepage-browse-btn {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-sm);
-  padding: var(--spacing-lg) var(--spacing-xl);
+  height: var(--hero-control-height);
+  padding: 0 var(--spacing-xl);
   background-color: var(--card-bg);
   border: 2px solid var(--border-color);
   border-radius: var(--radius-lg);
@@ -116,9 +130,185 @@
 
   .hero-action-bar .homepage-browse-btn {
     width: 100%;
-    justify-content: center;
-    min-height: 44px;
-    padding: var(--spacing-sm) var(--spacing-lg);
+    padding: 0 var(--spacing-lg);
     font-size: var(--font-md);
+  }
+}
+
+/* ==================================================================
+   Hero in the fixed top bar (desktop) — used instead of the in-flow
+   hero so the top-bar slot is not left empty on the homepage.
+   ================================================================== */
+#top-bar-slot:has(> .hero-section) {
+  /* Let the SuperSearch results dropdown extend below the top band. */
+  overflow: visible;
+}
+
+#top-bar-slot > .hero-section {
+  flex: 1;
+  width: 100%;
+  max-width: var(--homepage-max-width);
+  min-width: 0;
+  padding: 0 var(--spacing-xl);
+  text-align: left;
+  overflow: visible;
+  white-space: normal;
+  text-overflow: clip;
+}
+
+#top-bar-slot .hero-content {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-lg);
+  min-width: 0;
+}
+
+#top-bar-slot .hero-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: 0;
+  flex-shrink: 0;
+}
+
+#top-bar-slot .hero-brand svg {
+  justify-self: auto;
+  width: var(--hero-logo-size);
+  height: var(--hero-logo-size);
+}
+
+#top-bar-slot .hero-wordmark {
+  text-align: left;
+  min-width: 0;
+}
+
+#top-bar-slot .hero-title {
+  font-size: var(--font-lg);
+  line-height: 1.1;
+}
+
+#top-bar-slot .hero-tagline {
+  font-size: var(--font-xs);
+  line-height: 1.2;
+  margin-top: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#top-bar-slot .hero-action-bar {
+  --hero-control-height: var(--top-controls-height);
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--spacing-sm);
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+#top-bar-slot .hero-super-search {
+  min-width: 0;
+}
+
+#top-bar-slot .super-search-input {
+  padding-left: var(--hero-search-input-padding-left);
+  font-size: var(--font-md);
+}
+
+#top-bar-slot .super-search-icon {
+  left: var(--spacing-md);
+  font-size: var(--font-md);
+}
+
+#top-bar-slot .homepage-browse-btn {
+  width: auto;
+  padding: 0 var(--spacing-lg);
+  font-size: var(--font-md);
+  flex-shrink: 0;
+}
+
+#top-bar-slot .homepage-browse-btn svg {
+  width: var(--hero-browse-icon-size);
+  height: var(--hero-browse-icon-size);
+}
+
+@media (max-width: 1100px) {
+  #top-bar-slot .hero-tagline {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  /* Mobile page content is full width, so drop the mirrored left offset
+     that normally centers the page-header slot between the collapsed
+     controls. The hero then starts at the same left edge as the grid. */
+  .left-controls:has(> #top-bar-slot > .hero-section) {
+    left: 0;
+  }
+
+  /* Trim the right edge to the collapse toggle so the hero's browse
+     button sits one spacing unit away from it, matching the left edge. */
+  .left-controls.controls-collapsed:has(> #top-bar-slot > .hero-section) {
+    right: calc(var(--top-controls-height) + var(--spacing-sm));
+  }
+
+  #top-bar-slot > .hero-section {
+    padding: 0 var(--spacing-sm);
+  }
+
+  #top-bar-slot .hero-content {
+    gap: var(--spacing-sm);
+  }
+
+  #top-bar-slot .hero-brand {
+    gap: var(--spacing-xs);
+  }
+
+  #top-bar-slot .hero-title {
+    font-size: var(--font-md);
+  }
+
+  #top-bar-slot .hero-action-bar {
+    gap: var(--spacing-xs);
+  }
+
+  #top-bar-slot .super-search-input {
+    font-size: var(--font-sm);
+  }
+
+  #top-bar-slot .super-search-icon {
+    left: var(--spacing-sm);
+    font-size: var(--font-sm);
+  }
+
+  #top-bar-slot .super-search-clear,
+  #top-bar-slot .super-search-loading {
+    right: var(--spacing-sm);
+  }
+
+  #top-bar-slot .homepage-browse-btn {
+    gap: var(--spacing-xs);
+    padding: 0 var(--spacing-sm);
+    font-size: var(--font-sm);
+  }
+}
+
+@media (max-width: 600px) {
+  #top-bar-slot .homepage-browse-label {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .left-controls.controls-collapsed:has(> #top-bar-slot > .hero-section) {
+    right: calc(var(--top-controls-height) + var(--spacing-xs));
+  }
+
+  #top-bar-slot > .hero-section {
+    padding: 0 var(--spacing-sm);
+  }
+
+  #top-bar-slot .hero-title {
+    font-size: var(--font-sm);
   }
 }
