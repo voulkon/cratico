@@ -348,7 +348,7 @@ html {
 [data-theme="solarized-light"] {
   --bg-color: #fdf6e3;
   --text-color: #657b83;
-  --border-color: #eee8d5;
+  --border-color: #c9c1ab;
   --card-bg: #eee8d5;
   --card-bg-secondary: #e6dfc3;
   --surface-color: var(--card-bg);
@@ -405,7 +405,7 @@ html {
 [data-theme="solarized-dark"] {
   --bg-color: #002b36;
   --text-color: #839496;
-  --border-color: #073642;
+  --border-color: #23505c;
   --card-bg: #073642;
   --card-bg-secondary: #002b36;
   --surface-color: var(--card-bg);
