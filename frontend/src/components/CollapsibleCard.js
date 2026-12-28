@@ -77,29 +77,36 @@ const CollapsibleCard = ({
     };
   }, [titleTooltip]);
 
-  const handleToggle = (e) => {
-    // Ignore toggle events that bubble up from nested <details> elements.
-    if (e.target !== e.currentTarget) return;
-
-    hideTitleTooltip();
-
-    // When tag="div" we manage state via click; when tag="details"
-    // the browser fires onToggle with e.target.open.
-    if (tag === 'div') {
-      const next = !isOpen;
-      if (isControlled) {
-        onToggle?.(next);
-      } else {
-        setUncontrolledOpen(next);
-      }
-      return;
-    }
-    const next = e.target.open;
+  const setOpenState = (next) => {
     if (isControlled) {
       onToggle?.(next);
     } else {
       setUncontrolledOpen(next);
     }
+  };
+
+  const handleDivClick = (e) => {
+    if (e.target.closest?.('button, a, input, select, textarea, label')) {
+      return;
+    }
+    hideTitleTooltip();
+    setOpenState(!isOpen);
+  };
+
+  const handleDivKeyDown = (e) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      hideTitleTooltip();
+      setOpenState(!isOpen);
+    }
+  };
+
+  const handleDetailsToggle = (e) => {
+    // Ignore toggle events that bubble up from nested <details> elements.
+    if (e.target !== e.currentTarget) return;
+    hideTitleTooltip();
+    setOpenState(e.target.open);
   };
 
   const rootClass = ['collapsible-card', className].filter(Boolean).join(' ');
@@ -146,23 +153,22 @@ const CollapsibleCard = ({
         <Card className={rootClass} accentBorder={accentBorder} interactive>
           <div
             className="collapsible-card__summary"
-            onClick={handleToggle}
+            onClick={handleDivClick}
             role="button"
             tabIndex={0}
+            aria-expanded={isOpen}
             onFocus={showTitleTooltip}
             onBlur={hideTitleTooltip}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                handleToggle();
-              }
-            }}
+            onKeyDown={handleDivKeyDown}
           >
             {summaryContent}
           </div>
-          {isOpen && (
-            <div className="card__body collapsible-card__content">{children}</div>
-          )}
+          <div
+            className="card__body collapsible-card__content"
+            hidden={!isOpen}
+          >
+            {children}
+          </div>
         </Card>
         {tooltipNode}
       </>
@@ -177,7 +183,7 @@ const CollapsibleCard = ({
         accentBorder={accentBorder}
         interactive
         open={isOpen}
-        onToggle={handleToggle}
+        onToggle={handleDetailsToggle}
       >
         <summary
           className="collapsible-card__summary"

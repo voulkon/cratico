@@ -97,6 +97,10 @@
   border-top: var(--neo-divider-width) solid var(--border-color);
 }
 
+.collapsible-card__content[hidden] {
+  display: none;
+}
+
 /* Floating tooltip for ellipsized titles (rendered in a body portal) */
 .collapsible-card__tooltip {
   position: fixed;

@@ -551,7 +551,7 @@
   flex-shrink: 0;
 }
 
-.dashboard-grid-section > .collapsible-card > .collapsible-card__content {
+.dashboard-grid-section > .collapsible-card > .collapsible-card__content:not([hidden]) {
   flex: 1;
   min-height: 0;
   display: flex;
