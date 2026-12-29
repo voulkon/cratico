@@ -155,6 +155,7 @@
   gap: var(--spacing-sm);
   width: fit-content;
   max-width: 100%;
+  min-width: 0;
   min-height: var(--top-controls-height);
   padding: 0 var(--spacing-md);
   border: 1px solid var(--border-color);
@@ -202,10 +203,12 @@
 .date-range-text {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
   gap: var(--spacing-xs);
   min-width: 0;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 .date-range-separator {
@@ -216,6 +219,7 @@
 
 .date-range-date-button {
   flex-shrink: 0;
+  white-space: nowrap;
   appearance: none;
   border: none;
   margin: 0;

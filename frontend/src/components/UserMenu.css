@@ -249,21 +249,49 @@
   background: var(--hover-bg);
 }
 
-.menu-action.primary {
-  background: var(--palette-primary);
-  color: white;
-}
-
-.menu-action.primary:hover {
-  background: var(--palette-secondary);
-}
-
 .menu-action.danger {
   color: var(--error-color);
 }
 
 .menu-action.danger:hover {
   background: var(--error-light);
+}
+
+/* Dimmed preview of signed-in features with a translucent sign-in overlay */
+.menu-locked {
+  position: relative;
+}
+
+.menu-locked-preview {
+  pointer-events: none;
+  user-select: none;
+  opacity: 0.35;
+  filter: grayscale(0.5);
+}
+
+.menu-locked-preview .menu-action {
+  cursor: default;
+}
+
+.menu-action.sign-in-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin-bottom: 0;
+  justify-content: center;
+  text-align: center;
+  gap: var(--spacing-xs);
+  background: color-mix(in srgb, var(--card-bg) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--palette-primary) 45%, transparent);
+  border-radius: var(--radius-sm);
+  color: var(--accent-text, var(--palette-primary));
+  font-weight: var(--font-semibold);
+  backdrop-filter: blur(1px);
+}
+
+.menu-action.sign-in-overlay:hover {
+  background: color-mix(in srgb, var(--card-bg) 70%, transparent);
+  border-color: var(--palette-primary);
 }
 
 /* Color Palette Section - Compact */
