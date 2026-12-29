@@ -61,7 +61,7 @@
     "directAssignmentsOnly" : "Direct assignments only"
   },
   "common": {
-    "showingResults" : "Showing {start}–{end} of {total}",
+    "showingResults" : "{start}–{end} of {total}",
     "loading": "Loading...",
     "pauseAnimation": "Pause animation",
     "resumeAnimation": "Resume animation",

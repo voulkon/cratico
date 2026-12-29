@@ -61,7 +61,7 @@
     "directAssignmentsOnly" : "Μόνο απευθείας αναθέσεις"
   },
   "common": {
-    "showingResults" : "Εμφάνιση {start}–{end} από {total}",
+    "showingResults" : "{start}–{end} από {total}",
     "loading": "Φόρτωση...",
     "pauseAnimation": "Παύση κίνησης",
     "resumeAnimation": "Συνέχιση κίνησης",
