@@ -210,7 +210,6 @@
     "errorLoadingDecision": "Σφάλμα φόρτωσης απόφασης",
     "decisionNotFound": "Η απόφαση δεν βρέθηκε",
     "decisionNotFoundMessage": "Η απόφαση με ID {id} δεν μπόρεσε να βρεθεί.",
-    "decisionDetails": "Λεπτομέρειες Απόφασης",
     "financialYear": "Οικονομικό Έτος",
     "timeline": "Χρονολόγιο",
     "published": "Δημοσιεύθηκε",

@@ -210,7 +210,6 @@
     "errorLoadingDecision": "Error loading decision",
     "decisionNotFound": "Decision not found",
     "decisionNotFoundMessage": "Decision with ID {id} could not be found.",
-    "decisionDetails": "Decision Details",
     "financialYear": "Financial Year",
     "timeline": "Timeline",
     "published": "Published",
