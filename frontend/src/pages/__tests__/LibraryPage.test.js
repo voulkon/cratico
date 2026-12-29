@@ -103,6 +103,7 @@ beforeEach(() => {
   api.updateFolder.mockResolvedValue({});
   api.deleteFolder.mockResolvedValue({});
   api.updateBookmark.mockResolvedValue({});
+  api.reorderBookmarks.mockResolvedValue({ reordered: 2 });
   api.deleteBookmark.mockResolvedValue({});
   api.toggleBookmarkPublic.mockResolvedValue({});
   api.toggleFolderPublic.mockResolvedValue({});
@@ -265,7 +266,8 @@ describe('LibraryPage sharing', () => {
     );
     expect(await screen.findByText('Link copied!')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
+    const toast = (await screen.findByText('Link copied!')).closest('.library-share-feedback-toast');
+    fireEvent.click(toast.querySelector('.library-share-feedback-unshare'));
     await waitFor(() => expect(api.toggleBookmarkPublic).toHaveBeenCalledWith(11, false));
   });
 
@@ -292,7 +294,8 @@ describe('LibraryPage sharing', () => {
     );
     expect(await screen.findByText('Link copied!')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Make private' }));
+    const toast = (await screen.findByText('Link copied!')).closest('.library-share-feedback-toast');
+    fireEvent.click(toast.querySelector('.library-share-feedback-unshare'));
     await waitFor(() => expect(api.toggleFolderPublic).toHaveBeenCalledWith(2, false));
   });
 
@@ -358,5 +361,148 @@ describe('LibraryPage folder management', () => {
     expect(window.confirm).toHaveBeenCalledWith(
       'Delete this folder? Bookmarks will be moved to root.'
     );
+  });
+});
+
+
+const makeDataTransfer = () => ({
+  data: {},
+  setData(type, value) {
+    this.data[type] = value;
+  },
+  getData(type) {
+    return this.data[type] || '';
+  },
+  effectAllowed: '',
+  dropEffect: '',
+});
+
+describe('LibraryPage inline editing', () => {
+  test('renames a bookmark inline and commits on Enter', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(bookmarkCard('Alpha').querySelector('.library-bookmark-title'));
+    const input = screen.getByDisplayValue('Alpha');
+    fireEvent.change(input, { target: { value: 'Alpha Renamed' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    await waitFor(() =>
+      expect(api.updateBookmark).toHaveBeenCalledWith(10, { title: 'Alpha Renamed' })
+    );
+  });
+
+  test('cancels inline rename on Escape', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(bookmarkCard('Alpha').querySelector('.library-bookmark-title'));
+    const input = screen.getByDisplayValue('Alpha');
+    fireEvent.change(input, { target: { value: 'Alpha Renamed' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+
+    expect(api.updateBookmark).not.toHaveBeenCalled();
+    expect(bookmarkCard('Alpha').querySelector('.library-bookmark-title').textContent).toBe('Alpha');
+  });
+
+  test('edits notes inline and saves on blur', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    const card = bookmarkCard('Alpha');
+    fireEvent.click(card.querySelector('.library-bookmark-notes-trigger'));
+    const textarea = card.querySelector('.library-bookmark-notes-textarea');
+    fireEvent.change(textarea, { target: { value: 'updated notes' } });
+    fireEvent.blur(textarea);
+
+    await waitFor(() =>
+      expect(api.updateBookmark).toHaveBeenCalledWith(10, { notes: 'updated notes' })
+    );
+    expect(card.querySelector('.library-bookmark-notes-textarea')).toBeNull();
+  });
+});
+
+describe('LibraryPage drag and drop', () => {
+  test('shows the insertion line and reorders bookmarks on drop', async () => {
+    api.getBookmarks.mockResolvedValue([
+      { ...bookmarksFixture[1], id: 20, title: 'First', folder_id: null, folder_name: null },
+      { ...bookmarksFixture[1], id: 21, title: 'Second', folder_id: null, folder_name: null },
+    ]);
+    renderPage();
+    await screen.findByText('First');
+    const dataTransfer = makeDataTransfer();
+
+    fireEvent.dragStart(bookmarkCard('First'), { dataTransfer });
+    const targetWrapper = bookmarkCard('Second').closest('.library-bookmark-card-wrapper');
+    fireEvent.dragOver(targetWrapper, { dataTransfer });
+    expect(targetWrapper.className).toContain('drop-after');
+
+    fireEvent.drop(targetWrapper, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.reorderBookmarks).toHaveBeenCalledWith(null, [21, 20])
+    );
+  });
+
+  test('moves a bookmark into a folder on drop', async () => {
+    const { container } = renderPage();
+    await screen.findByText('Beta');
+    const dataTransfer = makeDataTransfer();
+
+    fireEvent.dragStart(bookmarkCard('Beta'), { dataTransfer });
+    fireEvent.dragOver(folderItem(container, 'Research'), { dataTransfer });
+    fireEvent.drop(folderItem(container, 'Research'), { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.updateBookmark).toHaveBeenCalledWith(11, { folder_id: 1 })
+    );
+  });
+
+  test('moves a bookmark to root on drop over All Bookmarks', async () => {
+    const { container } = renderPage();
+    await screen.findByText('Alpha');
+    const dataTransfer = makeDataTransfer();
+
+    fireEvent.dragStart(bookmarkCard('Alpha'), { dataTransfer });
+    const rootTarget = Array.from(container.querySelectorAll('.library-view-mode-btn')).find((b) =>
+      b.textContent.includes('All Bookmarks')
+    );
+    fireEvent.drop(rootTarget, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.updateBookmark).toHaveBeenCalledWith(10, { folder_id: null })
+    );
+  });
+});
+
+describe('LibraryPage public toggles and deletion', () => {
+  test('toggles bookmark public state from the card', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(bookmarkCard('Alpha').querySelector('.bookmark-globe-toggle-btn'));
+
+    await waitFor(() => expect(api.toggleBookmarkPublic).toHaveBeenCalledWith(10, true));
+  });
+
+  test('toggles folder public state from the folder row', async () => {
+    const { container } = renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(
+      folderItem(container, 'Research').querySelector('[title="Make public"]')
+    );
+
+    await waitFor(() => expect(api.toggleFolderPublic).toHaveBeenCalledWith(1, true));
+  });
+
+  test('deletes a bookmark from the card after confirmation', async () => {
+    renderPage();
+    await screen.findByText('Alpha');
+
+    fireEvent.click(bookmarkCard('Alpha').querySelector('.library-bookmark-delete-btn'));
+
+    await waitFor(() => expect(api.deleteBookmark).toHaveBeenCalledWith(10));
+    expect(window.confirm).toHaveBeenCalledWith('Delete this bookmark?');
   });
 });

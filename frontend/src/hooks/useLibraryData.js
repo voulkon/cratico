@@ -40,5 +40,14 @@ export default function useLibraryData({ onBookmarksLoaded } = {}) {
     }
   }, []);
 
-  return { folders, bookmarks, isLoading, loadData, loadBookmarks };
+  const loadFolders = useCallback(async () => {
+    try {
+      const foldersData = await getFolders();
+      setFolders(foldersData);
+    } catch (error) {
+      console.error('Failed to load folders:', error);
+    }
+  }, []);
+
+  return { folders, bookmarks, isLoading, loadData, loadBookmarks, loadFolders };
 }

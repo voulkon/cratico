@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Folder,
@@ -13,9 +13,13 @@ import {
   ArrowRight,
   Plus,
   Globe,
-  GlobeLock
+  GlobeLock,
+  GripVertical,
+  NotebookPen,
+  Share2,
+  Copy
 } from 'lucide-react';
-import { updateBookmark, deleteBookmark } from '../api/bookmarks';
+import { updateBookmark, deleteBookmark, reorderBookmarks } from '../api/bookmarks';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import useLibraryData from '../hooks/useLibraryData';
 import useFolderModal from '../hooks/useFolderModal';
@@ -32,7 +36,7 @@ export default function LibraryPage() {
   const navigate = useNavigate();
 
   // Data
-  const { folders, bookmarks, isLoading, loadData, loadBookmarks } = useLibraryData();
+  const { folders, bookmarks, isLoading, loadData, loadBookmarks, loadFolders } = useLibraryData();
   const {
     showFolderModal,
     editingFolder,
@@ -48,6 +52,14 @@ export default function LibraryPage() {
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [selectedBookmark, setSelectedBookmark] = useState(null);
   const [viewMode, setViewMode] = useState('all'); // 'all', 'favorites', 'recent'
+  const [expandedBookmark, setExpandedBookmark] = useState(null);
+  const [editingTitleId, setEditingTitleId] = useState(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [draggingBookmarkId, setDraggingBookmarkId] = useState(null);
+  const [dragOverFolderId, setDragOverFolderId] = useState(null);
+  const [dragOverBookmark, setDragOverBookmark] = useState(null);
+  const notesDraftRef = useRef({});
+  const titleInputRef = useRef(null);
 
   const refreshBookmarks = useCallback(async () => {
     const params = {};
@@ -65,21 +77,27 @@ export default function LibraryPage() {
     await loadBookmarks(params, sortRecent);
   }, [selectedFolder, viewMode, loadBookmarks]);
 
+  const reloadLibrary = useCallback(async () => {
+    await Promise.all([refreshBookmarks(), loadFolders()]);
+  }, [refreshBookmarks, loadFolders]);
+
   const {
     shareFeedback,
     copyBookmarkLink,
     copyFolderLink,
+    toggleBookmarkPublicState,
+    toggleFolderPublicState,
     unshareBookmark,
     unshareFolder,
   } = useShareLinks({
     onBookmarksChange: (bookmark) => {
       refreshBookmarks();
-      if (selectedBookmark?.id === bookmark.id) {
-        setSelectedBookmark({ ...bookmark, is_public: false });
-      }
+      setSelectedBookmark((prev) =>
+        prev?.id === bookmark.id ? { ...prev, is_public: !bookmark.is_public } : prev
+      );
     },
     onFoldersChange: () => {
-      loadData();
+      loadFolders();
     },
   });
 
@@ -106,23 +124,27 @@ export default function LibraryPage() {
     navigate(bookmark.url);
   }
 
-  async function handleToggleFavorite(bookmark) {
+  async function handleToggleFavorite(bookmark, e) {
+    e?.stopPropagation();
     try {
-      await updateBookmark(bookmark.id, { is_favorite: !bookmark.is_favorite });
+      const nextValue = !bookmark.is_favorite;
+      await updateBookmark(bookmark.id, { is_favorite: nextValue });
       refreshBookmarks();
-      if (selectedBookmark?.id === bookmark.id) {
-        setSelectedBookmark({ ...bookmark, is_favorite: !bookmark.is_favorite });
-      }
+      setSelectedBookmark((prev) =>
+        prev?.id === bookmark.id ? { ...prev, is_favorite: nextValue } : prev
+      );
     } catch (error) {
       console.error('Failed to toggle favorite:', error);
     }
   }
 
-  async function handleDeleteBookmark(bookmarkId) {
+  async function handleDeleteBookmark(bookmarkId, e) {
+    e?.stopPropagation();
     if (!window.confirm('Delete this bookmark?')) return;
     try {
       await deleteBookmark(bookmarkId);
       refreshBookmarks();
+      loadFolders();
       if (selectedBookmark?.id === bookmarkId) {
         setSelectedBookmark(null);
       }
@@ -151,6 +173,420 @@ export default function LibraryPage() {
     }
   }
 
+  // ── Inline notes editing ──────────────────────────────────────────
+
+  function handleStartNotesEdit(bookmark, e) {
+    e.stopPropagation();
+    if (expandedBookmark && expandedBookmark !== bookmark.id && notesDraftRef.current[expandedBookmark] !== undefined) {
+      const prevId = expandedBookmark;
+      const draft = notesDraftRef.current[prevId];
+      delete notesDraftRef.current[prevId];
+      const prevBookmark = bookmarks.find(b => b.id === prevId);
+      if (draft !== (prevBookmark?.notes || '')) {
+        updateBookmark(prevId, { notes: draft })
+          .then(() => {
+            setSelectedBookmark((prev) =>
+              prev?.id === prevId ? { ...prev, notes: draft } : prev
+            );
+            refreshBookmarks();
+          })
+          .catch(console.error);
+      }
+    }
+    notesDraftRef.current[bookmark.id] = bookmark.notes || '';
+    setExpandedBookmark(bookmark.id);
+  }
+
+  function handleNotesBlur(bookmark) {
+    const draft = notesDraftRef.current[bookmark.id];
+    delete notesDraftRef.current[bookmark.id];
+    if (draft !== undefined && draft !== (bookmark.notes || '')) {
+      updateBookmark(bookmark.id, { notes: draft })
+        .then(() => {
+          setSelectedBookmark((prev) =>
+            prev?.id === bookmark.id ? { ...prev, notes: draft } : prev
+          );
+          refreshBookmarks();
+        })
+        .catch(console.error);
+    }
+    setExpandedBookmark(prev => (prev === bookmark.id ? null : prev));
+  }
+
+  // ── Inline title rename ───────────────────────────────────────────
+
+  function startTitleEdit(bookmark, e) {
+    e.stopPropagation();
+    if (expandedBookmark && notesDraftRef.current[expandedBookmark] !== undefined) {
+      const draft = notesDraftRef.current[expandedBookmark];
+      delete notesDraftRef.current[expandedBookmark];
+      const prevBookmark = bookmarks.find(b => b.id === expandedBookmark);
+      if (draft !== (prevBookmark?.notes || '')) {
+        updateBookmark(expandedBookmark, { notes: draft })
+          .then(() => {
+            setSelectedBookmark((prev) =>
+              prev?.id === expandedBookmark ? { ...prev, notes: draft } : prev
+            );
+            refreshBookmarks();
+          })
+          .catch(console.error);
+      }
+      setExpandedBookmark(null);
+    }
+    setTitleDraft(bookmark.title);
+    setEditingTitleId(bookmark.id);
+    requestAnimationFrame(() => {
+      titleInputRef.current?.focus();
+      titleInputRef.current?.select();
+    });
+  }
+
+  function commitTitleEdit(bookmarkId) {
+    const bookmark = bookmarks.find(b => b.id === bookmarkId);
+    const trimmed = titleDraft.trim();
+    if (trimmed !== '' && trimmed !== bookmark?.title) {
+      updateBookmark(bookmarkId, { title: trimmed })
+        .then(() => {
+          setSelectedBookmark((prev) =>
+            prev?.id === bookmarkId ? { ...prev, title: trimmed } : prev
+          );
+          refreshBookmarks();
+        })
+        .catch(console.error);
+    }
+    setEditingTitleId(null);
+    setTitleDraft('');
+  }
+
+  function cancelTitleEdit() {
+    setEditingTitleId(null);
+    setTitleDraft('');
+  }
+
+  function handleTitleKeyDown(bookmarkId, e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      commitTitleEdit(bookmarkId);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      cancelTitleEdit();
+    }
+  }
+
+  // ── Drag & Drop ───────────────────────────────────────────────────
+
+  const handleDragStart = useCallback((bookmark, e) => {
+    e.dataTransfer.setData('text/plain', bookmark.id.toString());
+    e.dataTransfer.effectAllowed = 'move';
+    setDragOverBookmark(null);
+    setDraggingBookmarkId(bookmark.id);
+  }, []);
+
+  const handleDragEnd = useCallback(() => {
+    setDraggingBookmarkId(null);
+    setDragOverFolderId(null);
+    setDragOverBookmark(null);
+  }, []);
+
+  const handleDragOverFolder = useCallback((folderId, e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    setDragOverBookmark(null);
+    setDragOverFolderId(folderId);
+  }, []);
+
+  const handleDragLeaveFolder = useCallback((folderId, e) => {
+    if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+    setDragOverFolderId(prev => (prev === folderId ? null : prev));
+  }, []);
+
+  const handleDropOnFolder = useCallback((folderId, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverFolderId(null);
+    setDragOverBookmark(null);
+    setDraggingBookmarkId(null);
+
+    const bookmarkId =
+      parseInt(e.dataTransfer.getData('text/plain'), 10) || draggingBookmarkId;
+    if (!bookmarkId) return;
+
+    const targetFolderId = folderId === '__root__' ? null : folderId;
+    const folderName = targetFolderId
+      ? folders.find(f => f.id === targetFolderId)?.name ?? null
+      : null;
+
+    updateBookmark(bookmarkId, { folder_id: targetFolderId })
+      .then(() => {
+        setSelectedBookmark((prev) =>
+          prev?.id === bookmarkId
+            ? { ...prev, folder_id: targetFolderId, folder_name: folderName }
+            : prev
+        );
+        return reloadLibrary();
+      })
+      .catch(console.error);
+  }, [draggingBookmarkId, folders, reloadLibrary]);
+
+  const handleDragOverBookmark = useCallback((bookmarkId, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (draggingBookmarkId === bookmarkId) {
+      setDragOverBookmark(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    setDragOverFolderId(null);
+    setDragOverBookmark(prev =>
+      prev && prev.id === bookmarkId && prev.position === position
+        ? prev
+        : { id: bookmarkId, position }
+    );
+  }, [draggingBookmarkId]);
+
+  const handleDragLeaveBookmark = useCallback((bookmarkId, e) => {
+    if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+    setDragOverBookmark(prev => (prev && prev.id === bookmarkId ? null : prev));
+  }, []);
+
+  const moveBookmark = useCallback((sourceId, targetBookmarkId, targetFolderId, position) => {
+    const targetIds = bookmarks
+      .filter(b => b.id !== sourceId)
+      .filter(b => (
+        targetFolderId == null ? b.folder_id == null : b.folder_id === targetFolderId
+      ))
+      .map(b => b.id);
+
+    const targetIndex = targetIds.indexOf(targetBookmarkId);
+    if (targetIndex === -1) return;
+
+    targetIds.splice(position === 'before' ? targetIndex : targetIndex + 1, 0, sourceId);
+
+    reorderBookmarks(targetFolderId, targetIds)
+      .then(() => {
+        setSelectedBookmark((prev) =>
+          prev?.id === sourceId ? { ...prev, folder_id: targetFolderId } : prev
+        );
+        return reloadLibrary();
+      })
+      .catch(console.error);
+  }, [bookmarks, reloadLibrary]);
+
+  const handleDropOnBookmark = useCallback((targetBookmark, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const sourceId =
+      draggingBookmarkId || parseInt(e.dataTransfer.getData('text/plain'), 10);
+
+    setDragOverFolderId(null);
+    setDragOverBookmark(null);
+    setDraggingBookmarkId(null);
+
+    if (!sourceId || sourceId === targetBookmark.id) return;
+    moveBookmark(sourceId, targetBookmark.id, targetBookmark.folder_id ?? null, position);
+  }, [draggingBookmarkId, moveBookmark]);
+
+  // ── Render a bookmark card ────────────────────────────────────────
+
+  function renderBookmarkCard(bookmark) {
+    const isEditingNotes = expandedBookmark === bookmark.id;
+    const isDragging = draggingBookmarkId === bookmark.id;
+    const dropPosition =
+      dragOverBookmark && dragOverBookmark.id === bookmark.id
+        ? dragOverBookmark.position
+        : null;
+
+    return (
+      <div
+        key={bookmark.id}
+        className={`library-bookmark-card-wrapper ${dropPosition ? `drop-${dropPosition}` : ''}`}
+        onDragOver={(e) => handleDragOverBookmark(bookmark.id, e)}
+        onDragLeave={(e) => handleDragLeaveBookmark(bookmark.id, e)}
+        onDrop={(e) => handleDropOnBookmark(bookmark, e)}
+      >
+        <div
+          onClick={() => handleBookmarkClick(bookmark)}
+          className={`library-bookmark-card ${selectedBookmark?.id === bookmark.id ? 'selected' : ''} ${isDragging ? 'dragging' : ''}`}
+          draggable
+          onDragStart={(e) => handleDragStart(bookmark, e)}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="library-bookmark-card-content">
+            <div
+              className="library-bookmark-grip"
+              onClick={(e) => e.stopPropagation()}
+              title="Drag to reorder"
+            >
+              <GripVertical size={16} />
+            </div>
+
+            <div className="library-bookmark-body">
+              <div className="library-bookmark-main">
+                <div className="library-bookmark-info">
+                  {editingTitleId === bookmark.id ? (
+                    <input
+                      ref={titleInputRef}
+                      className="library-bookmark-title-input"
+                      value={titleDraft}
+                      onChange={(e) => setTitleDraft(e.target.value)}
+                      onBlur={() => commitTitleEdit(bookmark.id)}
+                      onKeyDown={(e) => handleTitleKeyDown(bookmark.id, e)}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                  ) : (
+                    <div
+                      className="library-bookmark-title editable"
+                      title={`${bookmark.title} — Click to rename`}
+                      onClick={(e) => startTitleEdit(bookmark, e)}
+                    >
+                      {bookmark.title}
+                    </div>
+                  )}
+
+                  <div className="library-bookmark-url">
+                    {bookmark.url}
+                  </div>
+
+                  <div className="library-bookmark-meta">
+                    {bookmark.folder_name && (
+                      <span className="library-bookmark-meta-item">
+                        <Folder size={12} /> {bookmark.folder_name}
+                      </span>
+                    )}
+                    {bookmark.visit_count > 0 && (
+                      <span className="library-bookmark-meta-item">
+                        <Eye size={12} /> {bookmark.visit_count}
+                      </span>
+                    )}
+                    {bookmark.last_visited && (
+                      <span className="library-bookmark-meta-item">
+                        Last: {new Date(bookmark.last_visited).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="library-bookmark-actions" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    onClick={(e) => handleToggleFavorite(bookmark, e)}
+                    className={`library-bookmark-favorite-btn ${bookmark.is_favorite ? 'favorited' : ''}`}
+                    title={bookmark.is_favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  >
+                    <Star size={18} fill={bookmark.is_favorite ? 'currentColor' : 'none'} />
+                  </button>
+
+                  <button
+                    onClick={(e) => toggleBookmarkPublicState(bookmark, e)}
+                    className={`bookmark-globe-toggle-btn ${bookmark.is_public ? 'public' : 'private'}`}
+                    title={bookmark.is_public ? 'Make private' : 'Make public'}
+                  >
+                    {bookmark.is_public ? <Globe size={18} /> : <GlobeLock size={18} />}
+                  </button>
+
+                  <button
+                    onClick={(e) => copyBookmarkLink(bookmark, e)}
+                    className={`library-bookmark-share-btn ${bookmark.is_public ? 'shared' : ''}`}
+                    title="Copy share link"
+                  >
+                    <Share2 size={18} />
+                  </button>
+
+                  <button
+                    onClick={(e) => handleDeleteBookmark(bookmark.id, e)}
+                    className="library-bookmark-delete-btn"
+                    title="Delete bookmark"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className={`library-bookmark-notes-area ${isEditingNotes ? 'editing' : ''}`}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {isEditingNotes ? (
+                  <>
+                    <div className="library-bookmark-notes-header">
+                      <span className="library-bookmark-notes-label">
+                        <NotebookPen size={14} /> Notes
+                      </span>
+                    </div>
+                    <textarea
+                      className="library-bookmark-notes-textarea"
+                      defaultValue={bookmark.notes || ''}
+                      onChange={(e) => {
+                        notesDraftRef.current[bookmark.id] = e.target.value;
+                      }}
+                      onBlur={() => handleNotesBlur(bookmark)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="Add notes about this bookmark..."
+                      autoFocus
+                    />
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="library-bookmark-notes-trigger"
+                    onClick={(e) => handleStartNotesEdit(bookmark, e)}
+                    title="Notes"
+                  >
+                    <span className="library-bookmark-notes-label">
+                      <NotebookPen size={14} /> Notes
+                    </span>
+                    <span className={`library-bookmark-notes-preview ${bookmark.notes ? '' : 'empty'}`}>
+                      {bookmark.notes || 'Add notes about this bookmark...'}
+                    </span>
+                  </button>
+                )}
+              </div>
+
+              <div className="library-bookmark-footer" onClick={(e) => e.stopPropagation()}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleNavigateToBookmark(bookmark);
+                  }}
+                  className="library-bookmark-open-btn"
+                >
+                  Open <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {shareFeedback?.type === 'bookmark' && shareFeedback.id === bookmark.id && (
+            <div className={`library-share-feedback-toast ${shareFeedback.notShared ? 'not-shared' : ''}`}>
+              {shareFeedback.notShared ? (
+                <span>Not shared</span>
+              ) : (
+                <>
+                  <Copy size={12} />
+                  <span>Link copied!</span>
+                  <button
+                    className="library-share-feedback-unshare"
+                    onClick={(e) => unshareBookmark(bookmark, e)}
+                  >
+                    Make private
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   if (isLoading) {
     return (
       <div className="library-loading">
@@ -177,25 +613,31 @@ export default function LibraryPage() {
 
         {/* View Mode Filter */}
         <div className="library-view-modes">
-          {['all', 'favorites', 'recent'].map(mode => (
-            <button
-              key={mode}
-              onClick={() => {
-                setViewMode(mode);
-                setSelectedFolder(null);
-              }}
-              className={`library-view-mode-btn ${viewMode === mode ? 'active' : ''}`}
-            >
-              <span className="library-view-mode-icon">
-                {mode === 'all' && <BookOpen size={18} />}
-                {mode === 'favorites' && <Star size={18} />}
-                {mode === 'recent' && <Clock size={18} />}
-              </span>
-              {mode === 'all' && 'All Bookmarks'}
-              {mode === 'favorites' && 'Favorites'}
-              {mode === 'recent' && 'Recent'}
-            </button>
-          ))}
+          {['all', 'favorites', 'recent'].map(mode => {
+            const isRootDropTarget = mode === 'all';
+            return (
+              <button
+                key={mode}
+                onClick={() => {
+                  setViewMode(mode);
+                  setSelectedFolder(null);
+                }}
+                className={`library-view-mode-btn ${viewMode === mode ? 'active' : ''} ${isRootDropTarget && draggingBookmarkId ? 'drop-candidate' : ''} ${isRootDropTarget && dragOverFolderId === '__root__' ? 'drag-over-root' : ''}`}
+                onDragOver={isRootDropTarget ? (e) => handleDragOverFolder('__root__', e) : undefined}
+                onDragLeave={isRootDropTarget ? (e) => handleDragLeaveFolder('__root__', e) : undefined}
+                onDrop={isRootDropTarget ? (e) => handleDropOnFolder('__root__', e) : undefined}
+              >
+                <span className="library-view-mode-icon">
+                  {mode === 'all' && <BookOpen size={18} />}
+                  {mode === 'favorites' && <Star size={18} />}
+                  {mode === 'recent' && <Clock size={18} />}
+                </span>
+                {mode === 'all' && 'All Bookmarks'}
+                {mode === 'favorites' && 'Favorites'}
+                {mode === 'recent' && 'Recent'}
+              </button>
+            );
+          })}
         </div>
 
         <div className="library-divider" />
@@ -205,8 +647,11 @@ export default function LibraryPage() {
           {folders.map(folder => (
             <div
               key={folder.id}
-              className={`library-folder-item ${selectedFolder?.id === folder.id ? 'active' : ''}`}
+              className={`library-folder-item ${selectedFolder?.id === folder.id ? 'active' : ''} ${dragOverFolderId === folder.id ? 'drag-over' : ''} ${draggingBookmarkId ? 'drop-candidate' : ''}`}
               onClick={() => handleFolderClick(folder)}
+              onDragOver={(e) => handleDragOverFolder(folder.id, e)}
+              onDragLeave={(e) => handleDragLeaveFolder(folder.id, e)}
+              onDrop={(e) => handleDropOnFolder(folder.id, e)}
             >
               <div className="library-folder-main">
                 <span className="library-folder-icon">
@@ -224,6 +669,13 @@ export default function LibraryPage() {
                   onClick={(e) => copyFolderLink(folder, e)}
                   className={`library-folder-action-btn ${folder.is_public ? 'shared' : ''}`}
                   title={folder.is_public ? 'Copy share link' : 'Not shared'}
+                >
+                  <Share2 size={14} />
+                </button>
+                <button
+                  onClick={(e) => toggleFolderPublicState(folder, e)}
+                  className={`library-folder-action-btn ${folder.is_public ? 'public' : ''}`}
+                  title={folder.is_public ? 'Make private' : 'Make public'}
                 >
                   {folder.is_public ? <Globe size={14} /> : <GlobeLock size={14} />}
                 </button>
@@ -294,96 +746,7 @@ export default function LibraryPage() {
           </div>
         ) : (
           <div className="library-bookmarks-grid">
-            {bookmarks.map(bookmark => (
-              <div
-                key={bookmark.id}
-                onClick={() => handleBookmarkClick(bookmark)}
-                className={`library-bookmark-card ${selectedBookmark?.id === bookmark.id ? 'selected' : ''}`}
-              >
-                <div className="library-bookmark-card-content">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleToggleFavorite(bookmark);
-                    }}
-                    className={`library-bookmark-favorite-btn ${bookmark.is_favorite ? 'favorited' : ''}`}
-                  >
-                    <Star size={20} fill={bookmark.is_favorite ? 'currentColor' : 'none'} />
-                  </button>
-
-                  <button
-                    onClick={(e) => copyBookmarkLink(bookmark, e)}
-                    className={`library-bookmark-share-btn ${bookmark.is_public ? 'shared' : ''}`}
-                    title={bookmark.is_public ? 'Copy share link' : 'Not shared'}
-                  >
-                    {bookmark.is_public ? <Globe size={18} /> : <GlobeLock size={18} />}
-                  </button>
-
-                  {/* Share feedback toast */}
-                  {shareFeedback?.type === 'bookmark' && shareFeedback.id === bookmark.id && (
-                    <div className={`library-share-feedback-toast ${shareFeedback.notShared ? 'not-shared' : ''}`}>
-                      {shareFeedback.notShared ? (
-                        <span>Not shared</span>
-                      ) : (
-                        <>
-                          <span>Link copied!</span>
-                          <button
-                            className="library-share-feedback-unshare"
-                            onClick={(e) => unshareBookmark(bookmark, e)}
-                          >
-                            Make private
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-
-                  <div className="library-bookmark-info">
-                    <div className="library-bookmark-title" title={bookmark.title}>
-                      {bookmark.title}
-                    </div>
-
-                    <div className="library-bookmark-url">
-                      {bookmark.url}
-                    </div>
-
-                    {bookmark.notes && (
-                      <div className="library-bookmark-notes">
-                        {bookmark.notes}
-                      </div>
-                    )}
-
-                    <div className="library-bookmark-meta">
-                      {bookmark.folder_name && (
-                        <span className="library-bookmark-meta-item">
-                          <Folder size={12} /> {bookmark.folder_name}
-                        </span>
-                      )}
-                      {bookmark.visit_count > 0 && (
-                        <span className="library-bookmark-meta-item">
-                          <Eye size={12} /> {bookmark.visit_count}
-                        </span>
-                      )}
-                      {bookmark.last_visited && (
-                        <span className="library-bookmark-meta-item">
-                          Last: {new Date(bookmark.last_visited).toLocaleDateString()}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleNavigateToBookmark(bookmark);
-                    }}
-                    className="library-bookmark-open-btn"
-                  >
-                    Open <ArrowRight size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
+            {bookmarks.map(bookmark => renderBookmarkCard(bookmark))}
           </div>
         )}
       </div>

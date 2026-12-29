@@ -85,6 +85,13 @@ function AuthenticatedApp({ controlsLayout }) {
     return () => mql.removeEventListener('change', onChange);
   }, []);
 
+  // Collapse the controls column when entering the full library page
+  useEffect(() => {
+    if (location.pathname === '/library') {
+      setIsCollapsed(true);
+    }
+  }, [location.pathname]);
+
   const handleToggleCollapse = () => {
     setIsCollapsed(prev => !prev);
     // Close any open menus when collapsing
