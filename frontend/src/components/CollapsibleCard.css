@@ -123,23 +123,46 @@
   transform: translateX(-50%);
 }
 
-/* Responsive */
+/* Responsive: on narrow screens let the title wrap so it stays readable,
+   and flow the right group in the row instead of pinning it absolute. */
 @media (max-width: 768px) {
   .collapsible-card__summary {
     padding: var(--spacing-sm) var(--spacing-md);
+    justify-content: space-between;
+    gap: var(--spacing-sm);
   }
 
   .collapsible-card__title-group {
-    padding: 0 calc(var(--spacing-sm) + var(--spacing-lg) + var(--spacing-sm));
-    gap: 0;
+    flex: 1;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    padding: 0;
+    gap: var(--spacing-xs);
   }
 
   .collapsible-card__title {
     font-size: var(--font-md);
     padding: var(--spacing-xxs) var(--spacing-sm);
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    text-align: center;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    text-wrap: balance;
+  }
+
+  .collapsible-card__subtitle {
+    white-space: normal;
+    text-align: center;
   }
 
   .collapsible-card__right {
-    right: var(--spacing-sm);
+    position: static;
+    right: auto;
+    top: auto;
+    transform: none;
+    gap: var(--spacing-sm);
   }
 }
