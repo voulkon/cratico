@@ -155,7 +155,7 @@ class DecisionOneLiner(models.Model):
         )
 
     @classmethod
-    def ensure_pending(cls, decision, user, pipeline_def):
+    def ensure_pending(cls, decision, user, pipeline_def, model=None):
         """Return an existing PENDING row of the one-liner lineage, or create
         the next attempt as PENDING.
 
@@ -177,7 +177,9 @@ class DecisionOneLiner(models.Model):
 
         extraction = getattr(decision, "text_extraction", None)
         extraction_id = extraction.id if extraction else None
-        config = AICallStep.resolve_one_liner_config(user, config_data)
+        config = AICallStep.resolve_one_liner_config(
+            user, config_data, model=model
+        )
         existing_pending = (
             cls.objects.filter(
                 decision=decision,

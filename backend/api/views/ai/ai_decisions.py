@@ -30,7 +30,7 @@ def _preflight_ai_request(request, model):
     return preflight_ai_request(request.user, model)
 
 
-def _create_pending_one_liner(decision, user):
+def _create_pending_one_liner(decision, user, model=None):
     """Pre-create the PENDING attempt row for an explicit one-liner request.
 
     The worker claims this row (PENDING → RUNNING) in ``AICallStep`` so the
@@ -45,7 +45,7 @@ def _create_pending_one_liner(decision, user):
         return None
 
     pipeline_def = _get_or_create_default_pipeline()
-    return DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+    return DecisionOneLiner.ensure_pending(decision, user, pipeline_def, model=model)
 
 
 @api_view(["POST"])
@@ -200,6 +200,7 @@ def request_one_liner(request, decision_ref: str):
         return Response({"error": "Decision not found"}, status=status.HTTP_404_NOT_FOUND)
 
     force = bool(request.data.get("force", False))
+    model = request.data.get("model") or None
 
     if not force:
         default = DecisionOneLiner.default_for_decision(decision.id)
@@ -215,13 +216,13 @@ def request_one_liner(request, decision_ref: str):
                 "completed_at": default.completed_at,
             })
 
-    blocked = _preflight_ai_request(request, None)
+    blocked = _preflight_ai_request(request, model)
     if blocked is not None:
         return blocked
 
     pending = None
     try:
-        pending = _create_pending_one_liner(decision, request.user)
+        pending = _create_pending_one_liner(decision, request.user, model=model)
     except Exception:
         logger.exception(
             f"Could not pre-create PENDING one-liner for decision {decision.id}"
@@ -234,6 +235,7 @@ def request_one_liner(request, decision_ref: str):
         user_id=request.user.id,
         force=force,
         pending_one_liner_id=pending.id if pending else None,
+        model=model,
     )
 
     return Response(

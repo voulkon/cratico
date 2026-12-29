@@ -485,6 +485,7 @@ def generate_decision_one_liner(
     user_id: int,
     force: bool = False,
     pending_one_liner_id: int | None = None,
+    model: str | None = None,
 ):
     """
     Generate (or regenerate) the per-decision one-liner via the shared cache.
@@ -550,7 +551,9 @@ def generate_decision_one_liner(
     if pending_one_liner_id is None:
         from core.models.decision_one_liner import DecisionOneLiner
 
-        pending = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        pending = DecisionOneLiner.ensure_pending(
+            decision, user, pipeline_def, model=model
+        )
         pending_one_liner_id = pending.id if pending else None
 
     context = PipelineContext(
@@ -559,6 +562,8 @@ def generate_decision_one_liner(
     )
     context.metadata["one_liner_force"] = bool(force)
     context.metadata["pending_one_liner_id"] = pending_one_liner_id
+    if model:
+        context.metadata["model_override"] = model
     # Single decision: the map step already produced the one-liner, so skip the
     # batch pipeline's merge call (it would synthesize a redundant summary).
     context.metadata["skip_aggregate"] = True

@@ -163,6 +163,7 @@ class TestRequestOneLinerEndpoint:
             user_id=user.id,
             force=False,
             pending_one_liner_id=None,
+            model=None,
         )
 
     def test_dispatches_precreates_pending_attempt(
@@ -194,6 +195,7 @@ class TestRequestOneLinerEndpoint:
             user_id=user.id,
             force=False,
             pending_one_liner_id=row.id,
+            model=None,
         )
 
     def test_force_always_dispatches(self, authenticated_client, user, decision, decision_type):
@@ -242,6 +244,39 @@ class TestRequestOneLinerEndpoint:
             user_id=user.id,
             force=True,
             pending_one_liner_id=pending.id,
+            model=None,
+        )
+
+    def test_force_with_model_passes_override(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        user.ai_system_key_accepted = True
+        user.email_verified = True
+        user.save(update_fields=["ai_system_key_accepted", "email_verified"])
+        DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decision_one_liner.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client,
+                decision,
+                {"force": True, "model": "qwen/qwen3.7-flash"},
+            )
+
+        assert resp.status_code == 202
+        pending = DecisionOneLiner.objects.get(
+            decision=decision, status=OneLinerStatus.PENDING
+        )
+        assert pending.config.model == "qwen/qwen3.7-flash"
+        mock_delay.assert_called_once_with(
+            decision_id=decision.id,
+            user_id=user.id,
+            force=True,
+            pending_one_liner_id=pending.id,
+            model="qwen/qwen3.7-flash",
         )
 
     def test_unknown_decision_404(self, authenticated_client):

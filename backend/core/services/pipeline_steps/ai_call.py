@@ -236,7 +236,7 @@ class AICallStep:
     # One-liner cache helpers (map mode + ``cache_one_liners`` flag only)
     # ------------------------------------------------------------------
     @classmethod
-    def resolve_one_liner_config(cls, user, step_config):
+    def resolve_one_liner_config(cls, user, step_config, model=None):
         """Resolve the ``OneLinerConfig`` row for a one-liner AI_CALL step
         without running a pipeline.
 
@@ -249,6 +249,8 @@ class AICallStep:
         config = step_config or {}
         helper = cls()
         context = PipelineContext(decisions=[], user=user)
+        if model:
+            context.metadata["model_override"] = model
         provider_name = config.get("provider", "OPENROUTER")
         model_name = helper._resolve_model(context, config.get("model", ""))
         prompt_template = config.get("prompt_template", "Summarize: {{ text }}")
