@@ -47,6 +47,15 @@ export const formatCompactAmount = (amount) => {
  * @param {function} t - Translation function (for "dynamic" label)
  * @returns {string} Formatted price per million tokens
  */
+export const formatCostUsd = (value) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return '';
+  if (n === 0) return '$0.00';
+  if (n < 0.0001) return `$${n.toFixed(6)}`;
+  if (n < 0.01) return `$${n.toFixed(4)}`;
+  return `$${n.toFixed(2)}`;
+};
+
 export const formatPrice = (priceStr, t) => {
   const n = parseFloat(priceStr);
   if (n < 0) return t('aiSettings.dynamicPricing');

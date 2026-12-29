@@ -292,6 +292,35 @@ def request_amount_verification(request, decision_ref: str):
 
 
 @api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def estimate_one_liner(request, decision_ref: str):
+    """Approximate USD cost of generating the next one-liner attempt."""
+    try:
+        decision = resolve_decision(
+            decision_ref,
+            Decision.objects.select_related("text_extraction"),
+        )
+    except Decision.DoesNotExist:
+        return Response({"error": "Decision not found"}, status=status.HTTP_404_NOT_FOUND)
+
+    model = request.query_params.get("model") or None
+    if model:
+        from core.services.ai_guard import AICallGuardError, validate_ai_model
+
+        try:
+            model = validate_ai_model(model)
+        except AICallGuardError as exc:
+            return Response(
+                {"error": exc.code, "detail": str(exc)},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+    from core.services.one_liner_estimate import estimate_one_liner_cost
+
+    return Response(estimate_one_liner_cost(decision, request.user, model=model))
+
+
+@api_view(["GET"])
 @permission_classes([PublicReadOnly])
 def get_decision_status(request, decision_ref: str):
     """Lightweight polling endpoint for one-liner generation state.

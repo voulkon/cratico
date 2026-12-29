@@ -213,3 +213,11 @@ export const getDecisionAIStatus = async (decisionRef) => {
   const response = await apiClient.get(`${AI_BASE}/decisions/${decisionRef}/status/`);
   return response.data;
 };
+
+export const getOneLinerEstimate = async (decisionRef, model = null) => {
+  const response = await apiClient.get(
+    `${AI_BASE}/decisions/${decisionRef}/one-liner/estimate/`,
+    model ? { params: { model } } : undefined
+  );
+  return response.data;
+};

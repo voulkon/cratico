@@ -288,6 +288,222 @@ class TestRequestOneLinerEndpoint:
         assert resp.status_code in (401, 403)
 
 
+class TestOneLinerEstimateEndpoint:
+    def _price(self, model):
+        from datetime import date
+
+        from core.models.ai_pricing import AIModelPricing
+
+        return AIModelPricing.objects.create(
+            provider="OPENROUTER",
+            model_name=model,
+            input_price=Decimal("1.00"),
+            output_price=Decimal("2.00"),
+            pricing_unit="PER_MILLION",
+            effective_date=date(2026, 1, 1),
+        )
+
+    def test_estimates_from_extraction_text(
+        self, authenticated_client, decision
+    ):
+        from django.conf import settings
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 200)
+        pricing = self._price(settings.AI_DEFAULT_MODEL)
+
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+        )
+        assert resp.status_code == 200
+        data = resp.data
+        assert data["decision_id"] == decision.id
+        assert data["model"] == settings.AI_DEFAULT_MODEL
+        assert data["input_basis"] == "extraction"
+        assert data["input_tokens"] > 0
+        assert data["system_tokens"] > 0
+        assert data["output_tokens"] == 64
+        assert data["pricing_available"] is True
+        input_rate = pricing.get_input_price_per_token()
+        output_rate = pricing.get_output_price_per_token()
+        input_cost = (Decimal(data["input_tokens"]) * input_rate).quantize(
+            Decimal("0.000001")
+        )
+        system_cost = (Decimal(data["system_tokens"]) * input_rate).quantize(
+            Decimal("0.000001")
+        )
+        output_cost = (Decimal(data["output_tokens"]) * output_rate).quantize(
+            Decimal("0.000001")
+        )
+        assert Decimal(data["input_cost_usd"]) == input_cost
+        assert Decimal(data["system_cost_usd"]) == system_cost
+        assert Decimal(data["output_cost_usd"]) == output_cost
+        assert Decimal(data["estimated_cost_usd"]) == (
+            input_cost + system_cost + output_cost
+        )
+
+    def test_uses_preferred_model(self, authenticated_client, user, decision):
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+        from core.models.user_ai_model_preference import UserAIModelPreference
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 200)
+        UserAIModelPreference.objects.update_or_create(
+            user=user, defaults={"preferred_model": "qwen/qwen3.7-flash"}
+        )
+        self._price("qwen/qwen3.7-flash")
+
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+        )
+        assert resp.status_code == 200
+        assert resp.data["model"] == "qwen/qwen3.7-flash"
+        assert resp.data["pricing_available"] is True
+
+    def test_model_query_param_overrides_preference(
+        self, authenticated_client, user, decision
+    ):
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+        from core.models.user_ai_model_preference import UserAIModelPreference
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 200)
+        UserAIModelPreference.objects.update_or_create(
+            user=user, defaults={"preferred_model": "deepseek/deepseek-v4-flash"}
+        )
+        self._price("qwen/qwen3.7-flash")
+
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/?model=qwen/qwen3.7-flash"
+        )
+        assert resp.status_code == 200
+        assert resp.data["model"] == "qwen/qwen3.7-flash"
+        assert resp.data["pricing_available"] is True
+
+    def test_rejects_unlisted_model(self, authenticated_client, decision):
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/?model=openai/gpt-4o"
+        )
+        assert resp.status_code == 400
+        assert resp.data["error"] == "model_not_allowed"
+
+    def test_subject_basis_without_extraction(
+        self, authenticated_client, decision
+    ):
+        from django.core.cache import cache
+        from django.conf import settings
+
+        cache.clear()
+        self._price(settings.AI_DEFAULT_MODEL)
+
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+        )
+        assert resp.status_code == 200
+        assert resp.data["input_basis"] == "subject"
+        assert resp.data["input_tokens"] > 0
+
+    def test_falls_back_to_openrouter_catalogue_pricing(
+        self, authenticated_client, decision
+    ):
+        from django.conf import settings
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 200)
+        cache.set(
+            "openrouter_models_v1",
+            [
+                {
+                    "id": settings.AI_DEFAULT_MODEL,
+                    "name": "Default",
+                    "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+                }
+            ],
+            60,
+        )
+
+        resp = authenticated_client.get(
+            f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+        )
+        assert resp.status_code == 200
+        assert resp.data["pricing_available"] is True
+        expected_input = (
+            Decimal(resp.data["input_tokens"]) * Decimal("0.000001")
+        ).quantize(Decimal("0.000001"))
+        expected_system = (
+            Decimal(resp.data["system_tokens"]) * Decimal("0.000001")
+        ).quantize(Decimal("0.000001"))
+        expected_output = (
+            Decimal(resp.data["output_tokens"]) * Decimal("0.000002")
+        ).quantize(Decimal("0.000001"))
+        assert Decimal(resp.data["input_cost_usd"]) == expected_input
+        assert Decimal(resp.data["system_cost_usd"]) == expected_system
+        assert Decimal(resp.data["output_cost_usd"]) == expected_output
+        assert Decimal(resp.data["estimated_cost_usd"]) == (
+            expected_input + expected_system + expected_output
+        )
+
+    def test_empty_cached_catalogue_is_refetched(
+        self, authenticated_client, decision
+    ):
+        from django.conf import settings
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 100)
+        cache.set("openrouter_models_v1", [], 120)
+        models = [
+            {
+                "id": settings.AI_DEFAULT_MODEL,
+                "name": "Default",
+                "pricing": {"prompt": "0.000001", "completion": "0.000002"},
+            }
+        ]
+        try:
+            with patch(
+                "core.ai_services.providers.openrouter.OpenRouterProvider.list_models",
+                return_value=models,
+            ):
+                resp = authenticated_client.get(
+                    f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+                )
+            assert resp.status_code == 200
+            assert resp.data["pricing_available"] is True
+        finally:
+            cache.delete("openrouter_models_v1")
+
+    def test_reports_missing_pricing(
+        self, authenticated_client, decision
+    ):
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 50)
+
+        with patch(
+            "core.ai_services.providers.openrouter.OpenRouterProvider.list_models",
+            return_value=[],
+        ):
+            resp = authenticated_client.get(
+                f"/api/ai/decisions/{decision.id}/one-liner/estimate/"
+            )
+        assert resp.status_code == 200
+        assert resp.data["pricing_available"] is False
+        assert resp.data["estimated_cost_usd"] is None
+
+    def test_requires_authentication(self, api_client, decision):
+        resp = api_client.get(f"/api/ai/decisions/{decision.id}/one-liner/estimate/")
+        assert resp.status_code in (401, 403)
+
+
 class TestDecisionStatusEndpoint:
     def test_reports_attempts_in_flight_and_default(
         self, authenticated_client, user, decision, decision_type
