@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useDateRange } from '../contexts/DateRangeContext';
+import { useTranslation } from '../contexts/TranslationContext';
+import DashboardGridContext from './DashboardGridContext';
 import CollapsibleCard from './CollapsibleCard';
 import './DashboardGrid.css';
 
@@ -34,6 +36,42 @@ const DashboardGrid = ({
   className = '',
   header,
 }) => {
+  const { t } = useTranslation();
+  const settersRef = useRef(new Map());
+  const [openStates, setOpenStates] = useState({});
+
+  const register = useCallback((id, setter) => {
+    settersRef.current.set(id, setter);
+    return () => {
+      settersRef.current.delete(id);
+      setOpenStates((prev) => {
+        if (!(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+    };
+  }, []);
+
+  const reportOpen = useCallback((id, open) => {
+    setOpenStates((prev) => (prev[id] === open ? prev : { ...prev, [id]: open }));
+  }, []);
+
+  const control = useMemo(
+    () => ({ register, reportOpen }),
+    [register, reportOpen]
+  );
+
+  const anyOpen = Object.values(openStates).some(Boolean);
+
+  const setAllSectionsOpen = (open) => {
+    settersRef.current.forEach((setter) => setter(open));
+  };
+
+  const toggleAllLabel = anyOpen
+    ? t('homepage.collapseAll') || 'Collapse all'
+    : t('homepage.expandAll') || 'Expand all';
+
   return (
     <div
       className={
@@ -48,22 +86,33 @@ const DashboardGrid = ({
         </div>
       )}
 
-      <div className="dashboard-grid-content">
-        {React.Children.map(children, (child) => {
-          if (!child) return null;
-          const isFeatured = child.type === DashboardGridFeatured;
-          return (
-            <div
-              className={
-                'dashboard-grid-section' +
-                (isFeatured ? ' dashboard-grid-section--featured' : '')
-              }
+      <DashboardGridContext.Provider value={control}>
+        <div className="dashboard-grid-content">
+          <div className="dashboard-grid-actions">
+            <button
+              type="button"
+              className="dashboard-grid-toggle-all"
+              onClick={() => setAllSectionsOpen(!anyOpen)}
             >
-              {child}
-            </div>
-          );
-        })}
-      </div>
+              {toggleAllLabel}
+            </button>
+          </div>
+          {React.Children.map(children, (child) => {
+            if (!child) return null;
+            const isFeatured = child.type === DashboardGridFeatured;
+            return (
+              <div
+                className={
+                  'dashboard-grid-section' +
+                  (isFeatured ? ' dashboard-grid-section--featured' : '')
+                }
+              >
+                {child}
+              </div>
+            );
+          })}
+        </div>
+      </DashboardGridContext.Provider>
     </div>
   );
 };

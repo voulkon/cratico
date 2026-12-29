@@ -10,6 +10,8 @@
     "searchPlaceholder": "Αναζητήστε αποφάσεις, οργανισμούς, οντότητες...",
     "browse": "Περιήγηση οργανισμών",
     "mostActiveOrganizations": "Πιο Ενεργοί Οργανισμοί",
+    "expandAll": "Ανάπτυξη όλων",
+    "collapseAll": "Σύμπτυξη όλων",
     "highestPayments": "Υψηλότερες Πληρωμές",
     "highestDirectAssignments": "Υψηλότερες Απευθείας Αναθέσεις",
     "repeatBandedDaReceivers": "Συχνότεροι Αποδέκτες Μέγιστων Ποσών Ανάθεσης",

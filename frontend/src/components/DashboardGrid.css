@@ -24,6 +24,48 @@
   transition: padding 0.25s ease, opacity 0.25s ease;
 }
 
+/* Section controls row inside the grid content */
+.dashboard-grid-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+}
+
+.dashboard-grid-toggle-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  background: var(--card-bg);
+  border: 1px solid var(--palette-primary);
+  border-radius: var(--radius-md);
+  color: var(--accent-text, var(--palette-primary));
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px var(--shadow);
+  transition: var(--transition-fast);
+}
+
+.dashboard-grid-toggle-all:hover {
+  background: var(--palette-primary);
+  color: var(--bg-color);
+  transform: translateY(-2px);
+}
+
+.dashboard-grid-toggle-all:active {
+  transform: translateY(0);
+}
+
+.dashboard-grid-toggle-all:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
 .dashboard-grid--collapsed .dashboard-grid-header {
   opacity: 0;
   pointer-events: none;
