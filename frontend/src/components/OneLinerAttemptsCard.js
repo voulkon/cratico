@@ -2,15 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from '../contexts/TranslationContext';
 import { formatDate } from '../utils/dateUtils';
-import { formatCostUsd } from '../utils/format';
-import {
-  getAIModels,
-  getModelPreference,
-  getOneLinerEstimate,
-} from '../api/aiApi';
 import { AlertIcon, ChevronDown, LoaderIcon, QuoteIcon } from './Icons';
-import AppDialog from './AppDialog';
-import ModelDropdown from './ModelDropdown';
+import OneLinerRequestDialog from './OneLinerRequestDialog';
 import './DecisionAICards.css';
 
 /**
@@ -43,16 +36,9 @@ const OneLinerAttemptsCard = ({
 }) => {
   const { t } = useTranslation();
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
-  const [estimate, setEstimate] = useState(null);
-  const [estimateLoading, setEstimateLoading] = useState(false);
-  const [models, setModels] = useState([]);
-  const [defaultModel, setDefaultModel] = useState(null);
-  const [selectedModel, setSelectedModel] = useState(null);
   const [selectedOneLinerId, setSelectedOneLinerId] = useState(null);
   const [variantsHover, setVariantsHover] = useState(false);
   const [variantsPinned, setVariantsPinned] = useState(false);
-  const estimateRequestRef = useRef(0);
-  const initialModelAppliedRef = useRef(false);
   const variantsRef = useRef(null);
   const variantsOpen = variantsHover || variantsPinned;
 
@@ -99,54 +85,6 @@ const OneLinerAttemptsCard = ({
     ? t('decisionDetail.regenerateOneLiner', 'Regenerate one-liner')
     : t('decisionDetail.createOneLiner', 'Create summary');
 
-  const fetchEstimate = (model) => {
-    if (decisionRef == null) {
-      setEstimate(null);
-      setEstimateLoading(false);
-      return;
-    }
-    const requestId = ++estimateRequestRef.current;
-    setEstimate(null);
-    setEstimateLoading(true);
-    getOneLinerEstimate(decisionRef, model || null)
-      .then((data) => {
-        if (requestId === estimateRequestRef.current) setEstimate(data || null);
-      })
-      .catch(() => {
-        if (requestId === estimateRequestRef.current) setEstimate(null);
-      })
-      .finally(() => {
-        if (requestId === estimateRequestRef.current) setEstimateLoading(false);
-      });
-  };
-
-  const openRegenerateDialog = () => {
-    estimateRequestRef.current += 1;
-    initialModelAppliedRef.current = false;
-    setConfirmRegenerate(true);
-    setEstimate(null);
-    setEstimateLoading(false);
-    setModels([]);
-    setDefaultModel(null);
-    setSelectedModel(null);
-
-    getAIModels()
-      .then((data) => {
-        setModels(data?.models || []);
-        setDefaultModel(data?.default_model || null);
-      })
-      .catch(() => {});
-
-    getModelPreference()
-      .then((pref) => pref?.preferred_model || '')
-      .catch(() => '')
-      .then((initial) => {
-        if (initialModelAppliedRef.current) return;
-        initialModelAppliedRef.current = true;
-        setSelectedModel(initial);
-      });
-  };
-
   const handleAction = () => {
     if (requiresAuth) {
       window.dispatchEvent(new CustomEvent('authRequired', {
@@ -158,23 +96,15 @@ const OneLinerAttemptsCard = ({
       return;
     }
     if (current) {
-      openRegenerateDialog();
+      setConfirmRegenerate(true);
       return;
     }
     onRegenerate?.();
   };
 
-  const handleModelChange = (modelId) => {
-    initialModelAppliedRef.current = true;
-    estimateRequestRef.current += 1;
-    setSelectedModel(modelId || '');
-    setEstimate(null);
-    setEstimateLoading(false);
-  };
-
-  const handleConfirmRegenerate = () => {
+  const handleConfirmDialog = ({ model }) => {
     setConfirmRegenerate(false);
-    onRegenerate?.(selectedModel || null);
+    onRegenerate?.(model || null);
   };
 
   const renderHistoryItem = (a) => {
@@ -349,106 +279,13 @@ const OneLinerAttemptsCard = ({
         )}
       </section>
 
-      <AppDialog
+      <OneLinerRequestDialog
         open={confirmRegenerate}
-        title={t('decisionDetail.regenerateConfirmTitle', 'One-liner already exists')}
-        className="ai-regenerate-dialog"
+        decisionRefs={decisionRef == null ? [] : [decisionRef]}
+        existingCount={current ? 1 : 0}
         onClose={() => setConfirmRegenerate(false)}
-        actions={
-          <>
-            <button
-              type="button"
-              className="app-dialog-btn app-dialog-btn-outline"
-              onClick={() => setConfirmRegenerate(false)}
-            >
-              {t('common.cancel', 'Cancel')}
-            </button>
-            <button
-              type="button"
-              className="app-dialog-btn app-dialog-btn-primary"
-              onClick={handleConfirmRegenerate}
-            >
-              {t('decisionDetail.regenerateConfirmAction', 'Regenerate anyway')}
-            </button>
-          </>
-        }
-      >
-        <p className="app-dialog-message">
-          {t(
-            'decisionDetail.regenerateConfirmMessage',
-            'This decision already has a shared one-liner summary. Pick a different model for a different result, or regenerate with the current model.'
-          )}
-        </p>
-        <div className="ai-one-liner-model-picker">
-          <label className="ai-one-liner-model-label">
-            {t('decisionDetail.regenerateModelLabel', 'Model')}
-          </label>
-          <ModelDropdown
-            models={models}
-            value={selectedModel || ''}
-            onChange={handleModelChange}
-            disabled={selectedModel === null}
-            defaultModel={defaultModel}
-            placeholder={t('aiSettings.usePipelineDefault')}
-            t={t}
-          />
-        </div>
-        <div className="ai-one-liner-estimate-row">
-          <button
-            type="button"
-            className="ai-one-liner-estimate-btn"
-            onClick={() => fetchEstimate(selectedModel)}
-            disabled={estimateLoading || decisionRef == null || selectedModel == null}
-          >
-            {estimateLoading
-              ? t('decisionDetail.regenerateCostCalculating', 'Calculating estimated cost…')
-              : t('decisionDetail.estimateCost', 'Estimate cost')}
-          </button>
-        </div>
-        {estimate?.pricing_available && estimate.estimated_cost_usd != null && (
-          <div className="ai-one-liner-cost">
-            <button type="button" className="ai-one-liner-cost-trigger">
-              {t('decisionDetail.regenerateCostEstimate', {
-                cost: formatCostUsd(estimate.estimated_cost_usd),
-                model: estimate.model,
-              })}
-              <span className="ai-one-liner-cost-popover" role="tooltip">
-                <span className="ai-one-liner-cost-row">
-                  <span>{t('decisionDetail.costBreakdownInput', 'Input tokens')}</span>
-                  <span>
-                    {Number(estimate.input_tokens).toLocaleString()} ·{' '}
-                    {formatCostUsd(estimate.input_cost_usd)}
-                  </span>
-                </span>
-                <span className="ai-one-liner-cost-row">
-                  <span>{t('decisionDetail.costBreakdownSystem', 'System tokens')}</span>
-                  <span>
-                    {Number(estimate.system_tokens).toLocaleString()} ·{' '}
-                    {formatCostUsd(estimate.system_cost_usd)}
-                  </span>
-                </span>
-                <span className="ai-one-liner-cost-row">
-                  <span>{t('decisionDetail.costBreakdownOutput', 'Output tokens (est.)')}</span>
-                  <span>
-                    {Number(estimate.output_tokens).toLocaleString()} ·{' '}
-                    {formatCostUsd(estimate.output_cost_usd)}
-                  </span>
-                </span>
-              </span>
-            </button>
-          </div>
-        )}
-        {!estimateLoading && estimate && !estimate.pricing_available && (
-          <p className="ai-one-liner-cost">
-            {t('decisionDetail.regenerateCostUnavailable', 'Cost estimate unavailable for this model.')}
-          </p>
-        )}
-        {!estimateLoading && estimate?.input_basis === 'subject' && (
-          <p className="ai-one-liner-cost">
-            {t('decisionDetail.regenerateCostSubjectBasis', 'Document text is not extracted yet; the estimate uses the subject only.')}
-          </p>
-        )}
-      </AppDialog>
+        onConfirm={handleConfirmDialog}
+      />
     </>
   );
 };

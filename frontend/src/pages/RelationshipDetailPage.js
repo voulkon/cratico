@@ -186,6 +186,7 @@ const RelationshipDetailPage = () => {
     loading,
     loadingMore,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: '/decisions/unified/',
     params: {
@@ -474,6 +475,7 @@ const RelationshipDetailPage = () => {
             emptyFilterMessage={t('relationship.noDecisionsWithFilters')}
             infiniteScroll={true}
             getDecisionKey={(d) => d.id}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

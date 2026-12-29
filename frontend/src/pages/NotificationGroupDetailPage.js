@@ -38,6 +38,7 @@ const NotificationGroupDetailPage = () => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   const [sortBy, setSortBy] = useState('recent');
   const [isViewedFilter, setIsViewedFilter] = useState(null);
@@ -84,7 +85,7 @@ const NotificationGroupDetailPage = () => {
     if (groupId) {
       fetchGroupData();
     }
-  }, [groupId, isViewedFilter, sortBy]);
+  }, [groupId, isViewedFilter, sortBy, refreshTick]);
 
   const pollSummary = useCallback(async () => {
     if (!groupId) return;
@@ -293,6 +294,7 @@ const NotificationGroupDetailPage = () => {
           emptyMessage={t('notifications.noDecisionsInBatch')}
           infiniteScroll={true}
           getDecisionKey={(d) => `group-${groupId}-${d._batchDecisionId || d.id}`}
+          onRefresh={() => setRefreshTick((tick) => tick + 1)}
         />
       </DecisionsToolbar>
     </div>

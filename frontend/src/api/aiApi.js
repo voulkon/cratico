@@ -221,3 +221,35 @@ export const getOneLinerEstimate = async (decisionRef, model = null) => {
   );
   return response.data;
 };
+
+export const getOneLinerEstimates = async (decisionIds, model = null) => {
+  const payload = { decision_ids: decisionIds };
+  if (model) payload.model = model;
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/estimate/`,
+    payload
+  );
+  return response.data;
+};
+
+export const requestOneLinersBulk = async (
+  decisionIds,
+  { model = null, force = false } = {}
+) => {
+  const payload = { decision_ids: decisionIds };
+  if (model) payload.model = model;
+  if (force) payload.force = true;
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/bulk/`,
+    payload
+  );
+  return response.data;
+};
+
+export const getOneLinersBulkStatus = async (decisionIds) => {
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/status/`,
+    { decision_ids: decisionIds }
+  );
+  return response.data;
+};

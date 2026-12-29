@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from '../contexts/TranslationContext';
 import SortControl from './SortControl';
 import SearchInput from './SearchInput';
 import FilterPanel from './FilterPanel';
 import CollapsibleCard from './CollapsibleCard';
+import DecisionsToolbarActionsContext from './DecisionsToolbarActionsContext';
 import ToggleSwitch from './ToggleSwitch';
 import './DecisionsToolbar.css';
 
@@ -74,6 +75,7 @@ const DecisionsToolbar = ({
   defaultOpen = true,
 }) => {
   const { t } = useTranslation();
+  const [actionsSlot, setActionsSlot] = useState(null);
 
   const total = totalCount ?? pagination?.total_count ?? pagination?.total_items ?? 0;
 
@@ -112,14 +114,15 @@ const DecisionsToolbar = ({
   );
 
   return (
-    <CollapsibleCard
-      title={title}
-      subtitle={subtitle}
-      open={controlledOpen}
-      onToggle={onToggle}
-      defaultOpen={defaultOpen}
-      className="decisions-toolbar"
-    >
+    <DecisionsToolbarActionsContext.Provider value={actionsSlot}>
+      <CollapsibleCard
+        title={title}
+        subtitle={subtitle}
+        open={controlledOpen}
+        onToggle={onToggle}
+        defaultOpen={defaultOpen}
+        className="decisions-toolbar"
+      >
       <div className="decisions-toolbar-content">
       <div className="decisions-toolbar-header">
         <div className="decisions-toolbar-controls">
@@ -262,10 +265,14 @@ const DecisionsToolbar = ({
         </div>
       )}
 
+      {/* Bulk actions slot — rendered last, after the results summary */}
+      <div className="decisions-toolbar-actions" ref={setActionsSlot} />
+
       {/* Children (typically <DecisionList>) — inside the collapsible body */}
       {children}
       </div>
-    </CollapsibleCard>
+      </CollapsibleCard>
+    </DecisionsToolbarActionsContext.Provider>
   );
 };
 

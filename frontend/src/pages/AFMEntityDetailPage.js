@@ -87,6 +87,7 @@ const AFMEntityDetailPage = () => {
     loading,
     loadingMore,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: '/decisions/unified/',
     params: {
@@ -603,6 +604,7 @@ const AFMEntityDetailPage = () => {
             emptyFilterMessage={t('afmEntityDetail.noDecisionsWithFilters')}
             infiniteScroll={true}
             getDecisionKey={(d) => d.id}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

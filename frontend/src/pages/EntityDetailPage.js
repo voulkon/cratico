@@ -323,6 +323,7 @@ const EntityDetailPage = () => {
     loadingMore,
     warming: decisionsWarming,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: decisionsEndpoint,
     params: decisionsParams,
@@ -737,6 +738,7 @@ const EntityDetailPage = () => {
             warming={decisionsWarming}
             preparingMessage={t('common.preparingData')}
             getDecisionKey={(d) => d.ada}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

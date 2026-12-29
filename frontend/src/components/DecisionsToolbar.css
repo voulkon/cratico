@@ -37,6 +37,17 @@
   flex-wrap: wrap;
 }
 
+.decisions-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  margin-bottom: var(--spacing-md);
+}
+
+.decisions-toolbar-actions:empty {
+  display: none;
+}
+
 .decisions-toolbar .sort-container {
   display: flex;
   align-items: center;
@@ -319,6 +330,7 @@
     order: 3;
     width: 100%;
   }
+
 
   .decisions-toolbar-controls .sort-container .sort-select {
     flex: 1;

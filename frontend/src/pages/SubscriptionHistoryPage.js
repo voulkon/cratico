@@ -30,6 +30,7 @@ const SubscriptionHistoryPage = () => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   // Filters
   const [sortBy, setSortBy] = useState('recent');
@@ -67,7 +68,7 @@ const SubscriptionHistoryPage = () => {
     if (subscriptionId) {
       fetchData();
     }
-  }, [subscriptionId, isViewedFilter, sortBy]);
+  }, [subscriptionId, isViewedFilter, sortBy, refreshTick]);
 
   // Load more handler
   const handleLoadMore = async () => {
@@ -216,6 +217,7 @@ const SubscriptionHistoryPage = () => {
           emptyMessage="No decisions found for this subscription yet. Check back after the next scheduled run."
           infiniteScroll={true}
           getDecisionKey={(d) => `sub-${subscriptionId}-${d._batchDecisionId || d.id}`}
+          onRefresh={() => setRefreshTick((tick) => tick + 1)}
         />
       </DecisionsToolbar>
     </div>
