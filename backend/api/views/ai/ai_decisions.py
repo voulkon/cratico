@@ -306,7 +306,8 @@ def get_decision_status(request, decision_ref: str):
     from core.models.decision_one_liner import OneLinerStatus
 
     rows = list(
-        DecisionOneLiner.objects.filter(decision_id=decision.id)
+        DecisionOneLiner.visible_to(request.user)
+        .filter(decision_id=decision.id)
         .order_by("-created_at", "-id")
         .values("id", "attempt", "status")
     )

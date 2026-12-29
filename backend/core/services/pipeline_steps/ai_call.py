@@ -351,11 +351,34 @@ class AICallStep:
                 OneLinerStatus.RUNNING,
             ):
                 row.status = OneLinerStatus.RUNNING
+                if row.requested_by_id is None and context.user is not None:
+                    row.requested_by = context.user
+                row.save(
+                    update_fields=["status", "requested_by", "updated_at"]
+                )
+                return row
+
+        pending_id = context.metadata.get("pending_one_liner_id")
+        if pending_id:
+            row = DecisionOneLiner.objects.filter(
+                pk=pending_id,
+                decision=decision,
+                config=ol_config,
+                extraction_id=extraction_id,
+            ).first()
+            if row is not None and row.status in (
+                OneLinerStatus.PENDING,
+                OneLinerStatus.RUNNING,
+            ):
+                row.status = OneLinerStatus.RUNNING
                 row.save(update_fields=["status", "updated_at"])
                 return row
 
         row = DecisionOneLiner.claim_pending(
-            decision=decision, config=ol_config, extraction_id=extraction_id
+            decision=decision,
+            config=ol_config,
+            extraction_id=extraction_id,
+            user=context.user,
         )
         if row is not None:
             return row
@@ -365,6 +388,7 @@ class AICallStep:
             config=ol_config,
             extraction_id=extraction_id,
             status=OneLinerStatus.RUNNING,
+            user=context.user,
         )
 
     def _one_liner_store(self, row, result, run):

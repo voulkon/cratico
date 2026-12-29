@@ -17,6 +17,7 @@ Semantics:
   lineages (a newer FAILED attempt never hides an older COMPLETED one).
 """
 
+from django.conf import settings
 from django.db import models, transaction
 from django.utils.translation import gettext_lazy as _
 
@@ -89,6 +90,17 @@ class DecisionOneLiner(models.Model):
         blank=True,
         related_name="one_liner_attempts",
     )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="one_liner_attempts",
+        help_text=_(
+            "User who requested this attempt; non-completed attempts are visible "
+            "only to this user"
+        ),
+    )
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -120,7 +132,9 @@ class DecisionOneLiner(models.Model):
     # Lineage helpers
     # ------------------------------------------------------------------
     @classmethod
-    def new_attempt(cls, decision, config, extraction_id=None, status=None):
+    def new_attempt(
+        cls, decision, config, extraction_id=None, status=None, user=None
+    ):
         """Create the next attempt row for a (decision, extraction, config)
         lineage: ``attempt = max + 1``."""
         last = (
@@ -137,6 +151,7 @@ class DecisionOneLiner(models.Model):
             extraction_id=extraction_id,
             attempt=last + 1,
             status=status or OneLinerStatus.PENDING,
+            requested_by=user,
         )
 
     @classmethod
@@ -169,6 +184,7 @@ class DecisionOneLiner(models.Model):
                 extraction_id=extraction_id,
                 config=config,
                 status=OneLinerStatus.PENDING,
+                requested_by=user,
             )
             .order_by("attempt")
             .first()
@@ -180,10 +196,11 @@ class DecisionOneLiner(models.Model):
             config=config,
             extraction_id=extraction_id,
             status=OneLinerStatus.PENDING,
+            user=user,
         )
 
     @classmethod
-    def claim_pending(cls, decision, config, extraction_id=None):
+    def claim_pending(cls, decision, config, extraction_id=None, user=None):
         """Atomically claim (PENDING → RUNNING) the oldest leftover PENDING
         row of this lineage.  Returns the claimed row or ``None``.
 
@@ -198,6 +215,7 @@ class DecisionOneLiner(models.Model):
                     extraction_id=extraction_id,
                     config=config,
                     status=OneLinerStatus.PENDING,
+                    requested_by=user,
                 )
                 .order_by("attempt")
                 .first()
@@ -224,6 +242,19 @@ class DecisionOneLiner(models.Model):
             .order_by("-attempt")
             .first()
         )
+
+    @classmethod
+    def visible_to(cls, user, queryset=None):
+        """Attempts a viewer may see: every COMPLETED row (shared cache), plus
+        non-completed rows only when they were requested by *user*."""
+        from django.db.models import Q
+
+        qs = queryset if queryset is not None else cls.objects.all()
+        if getattr(user, "is_authenticated", False):
+            return qs.filter(
+                Q(status=OneLinerStatus.COMPLETED) | Q(requested_by_id=user.pk)
+            )
+        return qs.filter(status=OneLinerStatus.COMPLETED)
 
     @classmethod
     def display_queryset(cls):

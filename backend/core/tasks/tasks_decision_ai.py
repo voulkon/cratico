@@ -558,6 +558,7 @@ def generate_decision_one_liner(
         user=user,
     )
     context.metadata["one_liner_force"] = bool(force)
+    context.metadata["pending_one_liner_id"] = pending_one_liner_id
     # Single decision: the map step already produced the one-liner, so skip the
     # batch pipeline's merge call (it would synthesize a redundant summary).
     context.metadata["skip_aggregate"] = True

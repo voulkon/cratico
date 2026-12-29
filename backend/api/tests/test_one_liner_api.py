@@ -31,7 +31,7 @@ CONFIG_KWARGS = dict(
 
 
 def _add_attempt(decision, extraction, text=None, status=OneLinerStatus.COMPLETED,
-                 attempt=1, config=None, error=None, completed=False):
+                 attempt=1, config=None, error=None, completed=False, user=None):
     config = config or OneLinerConfig.get_or_create_for(**CONFIG_KWARGS)
     row = DecisionOneLiner.objects.create(
         decision=decision,
@@ -43,18 +43,19 @@ def _add_attempt(decision, extraction, text=None, status=OneLinerStatus.COMPLETE
         error_message=error,
         cost_usd=Decimal("0.0002") if text else None,
         completed_at=timezone.now() if completed else None,
+        requested_by=user,
     )
     return row
 
 
 class TestDecisionDetailOneLiners:
-    def test_attempts_newest_first_and_default(self, authenticated_client, decision, decision_type):
+    def test_attempts_newest_first_and_default(self, authenticated_client, user, decision, decision_type):
         from conftest import DocumentExtractionFactory
 
         extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
         first = _add_attempt(decision, extraction, text="Πρώτη.", completed=True)
         _add_attempt(decision, extraction, text=None, status=OneLinerStatus.FAILED,
-                     attempt=2, error="quota", config=first.config)
+                     attempt=2, error="quota", config=first.config, user=user)
 
         resp = authenticated_client.get(f"/api/decisions/{decision.id}/")
         assert resp.status_code == 200
@@ -72,6 +73,49 @@ class TestDecisionDetailOneLiners:
         default = resp.data["default_one_liner"]
         assert default["id"] == first.id
         assert default["one_liner"] == "Πρώτη."
+
+    def test_other_users_failed_attempt_is_hidden(
+        self, authenticated_client, decision, decision_type
+    ):
+        from conftest import DocumentExtractionFactory, UserFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        first = _add_attempt(decision, extraction, text="Πρώτη.", completed=True)
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.FAILED,
+            attempt=2,
+            error="AI is disabled for this user",
+            config=first.config,
+            user=UserFactory(),
+        )
+
+        resp = authenticated_client.get(f"/api/decisions/{decision.id}/")
+        assert resp.status_code == 200
+        assert [row["attempt"] for row in resp.data["one_liners"]] == [1]
+        assert resp.data["default_one_liner"]["id"] == first.id
+
+    def test_anonymous_sees_only_completed_attempts(self, api_client, decision, decision_type):
+        from conftest import DocumentExtractionFactory, UserFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        first = _add_attempt(decision, extraction, text="Πρώτη.", completed=True)
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.FAILED,
+            attempt=2,
+            error="AI is disabled for this user",
+            config=first.config,
+            user=UserFactory(),
+        )
+
+        resp = api_client.get(f"/api/decisions/{decision.id}/")
+        assert resp.status_code == 200
+        assert [row["attempt"] for row in resp.data["one_liners"]] == [1]
 
     def test_no_attempts_render_empty(self, authenticated_client, decision):
         resp = authenticated_client.get(f"/api/decisions/{decision.id}/")
@@ -143,6 +187,7 @@ class TestRequestOneLinerEndpoint:
         assert row.status == OneLinerStatus.PENDING
         assert row.extraction_id == extraction.id
         assert row.attempt == 1
+        assert row.requested_by_id == user.id
         assert resp.data["one_liner_id"] == row.id
         mock_delay.assert_called_once_with(
             decision_id=decision.id,
@@ -210,7 +255,7 @@ class TestRequestOneLinerEndpoint:
 
 class TestDecisionStatusEndpoint:
     def test_reports_attempts_in_flight_and_default(
-        self, api_client, decision, decision_type
+        self, authenticated_client, user, decision, decision_type
     ):
         from conftest import DocumentExtractionFactory
 
@@ -223,9 +268,10 @@ class TestDecisionStatusEndpoint:
             status=OneLinerStatus.PENDING,
             attempt=2,
             config=done.config,
+            user=user,
         )
 
-        resp = api_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        resp = authenticated_client.get(f"/api/ai/decisions/{decision.id}/status/")
         assert resp.status_code == 200
         assert resp.data["one_liner_in_flight"] is True
         assert resp.data["default_one_liner_id"] == done.id
@@ -234,7 +280,7 @@ class TestDecisionStatusEndpoint:
         assert all("one_liner" not in row for row in resp.data["one_liners"])
 
     def test_reports_running_and_failed_attempts(
-        self, api_client, decision, decision_type
+        self, authenticated_client, user, decision, decision_type
     ):
         from conftest import DocumentExtractionFactory
 
@@ -250,6 +296,7 @@ class TestDecisionStatusEndpoint:
             attempt=2,
             config=done.config,
             error="quota",
+            user=user,
         )
         _add_attempt(
             decision,
@@ -258,9 +305,10 @@ class TestDecisionStatusEndpoint:
             status=OneLinerStatus.RUNNING,
             attempt=3,
             config=done.config,
+            user=user,
         )
 
-        resp = api_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        resp = authenticated_client.get(f"/api/ai/decisions/{decision.id}/status/")
         assert resp.status_code == 200
         assert resp.data["one_liner_in_flight"] is True
         assert resp.data["default_one_liner_id"] == done.id
@@ -268,6 +316,54 @@ class TestDecisionStatusEndpoint:
         assert [row["status"] for row in resp.data["one_liners"]] == [
             "RUNNING",
             "FAILED",
+            "COMPLETED",
+        ]
+
+    def test_hides_other_users_non_completed_attempts(
+        self, authenticated_client, user, decision, decision_type
+    ):
+        from conftest import DocumentExtractionFactory, UserFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        done = _add_attempt(
+            decision, extraction, text="Έτοιμο.", completed=True, attempt=1
+        )
+        other = UserFactory()
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.FAILED,
+            attempt=2,
+            config=done.config,
+            error="AI is disabled for this user",
+            user=other,
+        )
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.RUNNING,
+            attempt=3,
+            config=done.config,
+            user=other,
+        )
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.PENDING,
+            attempt=4,
+            config=done.config,
+            user=user,
+        )
+
+        resp = authenticated_client.get(f"/api/ai/decisions/{decision.id}/status/")
+        assert resp.status_code == 200
+        assert resp.data["one_liner_in_flight"] is True
+        assert [row["attempt"] for row in resp.data["one_liners"]] == [4, 1]
+        assert [row["status"] for row in resp.data["one_liners"]] == [
+            "PENDING",
             "COMPLETED",
         ]
 
