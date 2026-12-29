@@ -547,6 +547,12 @@
   margin: 0;                     /* grid gap handles spacing */
 }
 
+/* Collapsed cards keep their summary-only height instead of stretching to
+   match an open sibling in the same grid row, which read as "open but empty". */
+.dashboard-grid-section:has(.collapsible-card__content[hidden]) {
+  align-self: start;
+}
+
 .dashboard-grid-section > .collapsible-card > .collapsible-card__summary {
   flex-shrink: 0;
 }
