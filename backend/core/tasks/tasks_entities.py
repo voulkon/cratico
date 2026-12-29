@@ -256,6 +256,20 @@ def process_afm_fetch_queue(self, max_items: int = None, batch_size: int = 50):
         batch_size=batch_size,
     ):
         try:
+            from core.services.feature_flag_service import feature_flags
+
+            if not feature_flags.is_enabled("HAVE_AFM_FETCH_JOB"):
+                logger.info(
+                    "HAVE_AFM_FETCH_JOB is disabled; skipping AFM fetch queue processing"
+                )
+                return {"status": "skipped", "reason": "feature_flag_disabled"}
+
+            if not GemiService.is_configured():
+                logger.warning(
+                    "GEMI_API_KEY is not configured; skipping AFM fetch queue processing"
+                )
+                return {"status": "skipped", "reason": "gemi_api_key_missing"}
+
             queue_service = AFMFetchQueueService()
 
             # Get initial pending count
@@ -317,6 +331,23 @@ def process_afm_fetch_queue(self, max_items: int = None, batch_size: int = 50):
                     f"{batch_stats.get('successful', 0)} successful, "
                     f"{batch_stats.get('failed', 0)} failed"
                 )
+
+                if batch_stats.get("status") in (
+                    "authentication_failed",
+                    "not_configured",
+                ):
+                    logger.error(
+                        f"Stopping AFM fetch queue processing: {batch_stats.get('status')}"
+                    )
+                    return {
+                        "status": batch_stats["status"],
+                        "batches_processed": batches_processed,
+                        "total_processed": total_processed,
+                        "total_successful": total_successful,
+                        "total_failed": total_failed,
+                        "total_not_found": total_not_found,
+                        "remaining_in_queue": queue_service.get_pending_count(),
+                    }
 
             final_stats = {
                 "status": "completed",

@@ -15,7 +15,7 @@ from django.core.cache import cache
 from django.db import transaction
 from django.utils import timezone
 from gemi.base_client import BaseAPIClient
-from gemi.exceptions import GemiAPIError
+from gemi.exceptions import GemiAPIError, GemiAuthenticationError
 from gemi.pagination import PaginatedResponse
 from gemi.schemas.company import CompanyResponse
 from gemi.services import CompaniesService
@@ -31,6 +31,13 @@ class GemiService:
     # GEMI API rate limit (requests per minute)
     # This is the single source of truth for all services that interact with GEMI
     MAX_REQUESTS_PER_MINUTE = getattr(settings, "GEMI_MAX_REQUESTS_PER_MINUTE", 6)
+
+    @classmethod
+    def is_configured(cls) -> bool:
+        """Return True when a GEMI API key is configured."""
+        return bool(
+            getattr(settings, "GEMI_API_KEY", None) or os.getenv("GEMI_API_KEY")
+        )
 
     @classmethod
     def get_companies_service(cls) -> CompaniesService:
@@ -234,6 +241,12 @@ class GemiService:
                 f"Successfully processed {len(saved_companies)} companies for AFM {afm}"
             )
             return saved_companies
+
+        except GemiAuthenticationError:
+            logger.error(
+                f"GEMI authentication failed for AFM {afm}. Check GEMI_API_KEY."
+            )
+            raise
 
         except GemiAPIError as e:
             logger.debug(f"GEMI API error searching for AFM {afm}: {e}")
