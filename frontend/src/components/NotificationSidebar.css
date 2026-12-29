@@ -119,6 +119,8 @@
 
 .notification-tab {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--spacing-sm) var(--spacing-md);
   background-color: transparent;
   color: var(--text-color);
@@ -146,6 +148,17 @@
   font-weight: var(--font-bold);
 }
 
+.notification-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.notification-tab svg {
+  flex-shrink: 0;
+}
+
 .tab-badge {
   position: absolute;
   top: -6px;
@@ -158,6 +171,7 @@
   border-radius: 10px;
   min-width: 18px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .tab-count {
@@ -169,6 +183,19 @@
   border-radius: 10px;
   min-width: 18px;
   text-align: center;
+  flex-shrink: 0;
+}
+
+.notification-tabs.stacked {
+  flex-direction: column;
+}
+
+.notification-tabs.stacked .notification-tab {
+  width: 100%;
+}
+
+.notification-tabs.stacked .tab-badge {
+  position: static;
 }
 
 .notification-tab.active .tab-count {
@@ -511,5 +538,17 @@
 
   .notification-filter-row {
     grid-template-columns: 1fr;
+  }
+
+  .notification-tabs {
+    flex-direction: column;
+  }
+
+  .notification-tab {
+    width: 100%;
+  }
+
+  .notification-tabs .tab-badge {
+    position: static;
   }
 }

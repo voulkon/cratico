@@ -324,13 +324,13 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                 </div>
 
                 {/* Tabs */}
-                <div className="notification-tabs">
+                <div className={`notification-tabs ${sidebarWidth < 360 ? 'stacked' : ''}`}>
                     <button
                         className={`notification-tab ${activeTab === 'notifications' ? 'active' : ''}`}
                         onClick={() => setActiveTab('notifications')}
                     >
                         <Bell size={14} />
-                        <span>{t('notifications.notifications')}</span>
+                        <span className="notification-tab-label">{t('notifications.notifications')}</span>
                         {notifications.filter(n => !n.is_read).length > 0 && (
                             <span className="tab-badge">{notifications.filter(n => !n.is_read).length}</span>
                         )}
@@ -340,7 +340,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                         onClick={() => setActiveTab('subscriptions')}
                     >
                         <ClipboardList size={14} />
-                        <span>{t('notifications.subscriptions')}</span>
+                        <span className="notification-tab-label">{t('notifications.subscriptions')}</span>
                         <span className="tab-count">{subscriptions.length}</span>
                     </button>
                 </div>

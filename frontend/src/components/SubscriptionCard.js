@@ -507,7 +507,9 @@ export default function SubscriptionCard({
                         className="subscription-btn subscription-btn-primary subscription-btn-split-arrow"
                         onClick={handleDropdownToggle}
                         disabled={isActionLoading}
-                        title={t('notifications.checkNowTitle')}
+                        title={t('notifications.checkNowOptions')}
+                        aria-label={t('notifications.checkNowOptions')}
+                        aria-expanded={showLookbackDropdown}
                     >
                         <ChevronDown size={12} />
                     </button>

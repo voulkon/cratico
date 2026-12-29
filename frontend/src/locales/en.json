@@ -477,6 +477,7 @@
     "failedToCheckSubscription": "Failed to check subscription",
     "notification": "notification",
     "checkNowTitle": "Check for new decisions now",
+    "checkNowOptions": "Choose lookback window",
     "checkNow": "Check Now",
     "checkNowYesterday": "Yesterday",
     "checkNowLast7Days": "Last 7 days",
