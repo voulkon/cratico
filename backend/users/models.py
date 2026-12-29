@@ -231,6 +231,7 @@ class Bookmark(models.Model):
         blank=True,
         related_name="bookmarks",
     )
+    sort_order = models.PositiveIntegerField(default=0)
 
     # Metadata for better UX
     view_type = models.CharField(
@@ -271,7 +272,7 @@ class Bookmark(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        ordering = ["-updated_at"]
+        ordering = ["sort_order", "-updated_at"]
         indexes = [
             models.Index(fields=["user", "is_favorite"]),
             models.Index(fields=["user", "folder"]),

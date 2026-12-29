@@ -31,6 +31,16 @@ def _get_owned_folder(user, folder_id):
         raise Http404
 
 
+def _next_bookmark_sort_order(user, folder):
+    last_order = (
+        Bookmark.objects.filter(user=user, folder=folder)
+        .order_by("-sort_order")
+        .values_list("sort_order", flat=True)
+        .first()
+    )
+    return 0 if last_order is None else last_order + 1
+
+
 def _check_parent_not_cycle(folder, parent):
     if parent is None:
         return
@@ -159,7 +169,9 @@ class UserDataViewSet(viewsets.ViewSet):
             if favorites_only:
                 bookmarks = bookmarks.filter(is_favorite=True)
 
-            bookmarks = bookmarks.select_related("folder")[:100]
+            bookmarks = bookmarks.select_related("folder").order_by(
+                "sort_order", "-updated_at"
+            )[:100]
 
             return Response(
                 [
@@ -205,6 +217,7 @@ class UserDataViewSet(viewsets.ViewSet):
                 url=data["url"],
                 notes=data.get("notes", ""),
                 folder=folder,
+                sort_order=_next_bookmark_sort_order(request.user, folder),
                 view_type=data.get("view_type", ""),
                 preview_data=data.get("preview_data"),
                 is_favorite=is_favorite,
@@ -254,7 +267,12 @@ class UserDataViewSet(viewsets.ViewSet):
             if "notes" in data:
                 bookmark.notes = data["notes"]
             if "folder_id" in data:
-                bookmark.folder = _get_owned_folder(request.user, data["folder_id"])
+                new_folder = _get_owned_folder(request.user, data["folder_id"])
+                if bookmark.folder_id != getattr(new_folder, "id", None):
+                    bookmark.sort_order = _next_bookmark_sort_order(
+                        request.user, new_folder
+                    )
+                bookmark.folder = new_folder
             if "view_type" in data:
                 bookmark.view_type = data["view_type"]
             if "preview_data" in data:
@@ -278,6 +296,43 @@ class UserDataViewSet(viewsets.ViewSet):
         elif request.method == "DELETE":
             bookmark.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @action(detail=False, methods=["post"], url_path="bookmarks/reorder")
+    def reorder_bookmarks(self, request):
+        """Persist the display order of bookmarks in a folder or at the root."""
+        bookmark_ids = request.data.get("bookmark_ids", [])
+        if not isinstance(bookmark_ids, list) or not all(
+            isinstance(bookmark_id, int) for bookmark_id in bookmark_ids
+        ):
+            raise ValidationError(
+                {"bookmark_ids": "Must be a list of bookmark ids."}
+            )
+        if len(set(bookmark_ids)) != len(bookmark_ids):
+            raise ValidationError(
+                {"bookmark_ids": "Bookmark ids must not contain duplicates."}
+            )
+
+        folder = _get_owned_folder(request.user, request.data.get("folder_id"))
+        bookmarks = {
+            bookmark.id: bookmark
+            for bookmark in Bookmark.objects.filter(
+                user=request.user, id__in=bookmark_ids
+            )
+        }
+        if len(bookmarks) != len(bookmark_ids):
+            raise ValidationError(
+                {"bookmark_ids": "One or more bookmarks were not found."}
+            )
+
+        updated = []
+        for index, bookmark_id in enumerate(bookmark_ids):
+            bookmark = bookmarks[bookmark_id]
+            bookmark.folder = folder
+            bookmark.sort_order = index
+            updated.append(bookmark)
+
+        Bookmark.objects.bulk_update(updated, ["folder", "sort_order"])
+        return Response({"reordered": len(updated)})
 
     @action(detail=False, methods=["post"], url_path="bookmarks/bulk-move")
     def bulk_move_bookmarks(self, request):
