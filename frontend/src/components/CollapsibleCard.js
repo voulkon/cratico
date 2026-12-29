@@ -2,7 +2,6 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDashboardGridSection } from './DashboardGridContext';
 import Card from './Card';
-import Chevron from './Chevron';
 import './CollapsibleCard.css';
 
 /**
@@ -131,10 +130,11 @@ const CollapsibleCard = ({
         )}
       </span>
 
-      <span className="collapsible-card__right">
-        {badge}
-        <Chevron open={isOpen} className="collapsible-card__chevron" />
-      </span>
+      {badge && (
+        <span className="collapsible-card__right">
+          {badge}
+        </span>
+      )}
     </>
   );
 

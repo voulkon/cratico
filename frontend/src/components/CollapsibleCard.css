@@ -56,7 +56,6 @@
   line-height: var(--line-height-tight);
   color: var(--text-color);
   padding: var(--spacing-xxs) var(--spacing-md);
-  background-color: var(--palette-bg-subtle);
   border: var(--neo-divider-width) solid var(--palette-primary);
   border-radius: var(--radius-md);
   white-space: nowrap;
@@ -84,12 +83,6 @@
   align-items: center;
   gap: var(--spacing-md);
   flex-shrink: 0;
-}
-
-/* Chevron — the shared <Chevron> handles rotation; we only need to
-   neutralize translateY so our parent's transform is the sole centering. */
-.collapsible-card__chevron {
-  /* Intentionally empty — Chevron.css owns the base styles */
 }
 
 /* Content area: divider appears only when open; padding comes from card__body */
