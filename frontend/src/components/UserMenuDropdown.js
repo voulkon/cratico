@@ -103,7 +103,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                   onClick={() => { onClose(); signOut(); }}
                   title={t('common.signOut')}
                 >
-                  <LogOut size={14} />
+                  <LogOut size={12} />
                 </button>
               </SignOutButton>
             ) : (
@@ -112,7 +112,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 onClick={() => { onClose(); signOut(); }}
                 title={t('common.signOut')}
               >
-                <LogOut size={14} />
+                <LogOut size={12} />
               </button>
             )}
           </div>
@@ -132,7 +132,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
           ref={themeTrackRef}
           onClick={handleThemeTrackClick}
         >
-          <Sun size={14} className="theme-slider-icon-left" />
+          <Sun size={13} className="theme-slider-icon-left" />
           <div className="theme-slider-rail">
             {spectrumThemes.map((t, i) => (
               <div
@@ -149,7 +149,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
               onTouchStart={handleThemeThumbDrag}
             />
           </div>
-          <Moon size={14} className="theme-slider-icon-right" />
+          <Moon size={13} className="theme-slider-icon-right" />
         </div>
         <button
           type="button"
@@ -157,7 +157,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
           onClick={() => changeTheme(theme === 'system' ? resolvedTheme : 'system')}
           title={t('common.systemTheme')}
         >
-          <Monitor size={14} />
+          <Monitor size={12} />
           <span>{t('common.systemTheme')}</span>
         </button>
       </div>
@@ -177,7 +177,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 backgroundColor: isDark ? paletteOption.darkColor : paletteOption.color
               }}
             >
-              {paletteOption.id === palette && <span className="palette-check"><Check size={10} /></span>}
+              {paletteOption.id === palette && <span className="palette-check"><Check size={9} /></span>}
             </button>
           ))}
         </div>
@@ -243,7 +243,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
               onShowLogin && onShowLogin();
             }}
           >
-            <LogIn size={16} /> {t('common.signIn')}
+            <LogIn size={14} /> {t('common.signIn')}
           </button>
         </div>
       )}
@@ -261,7 +261,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 navigate('/settings/notifications');
               }}
             >
-              <Bell size={16} /> {t('notificationSettings.title')}
+              <Bell size={14} /> {t('notificationSettings.title')}
             </button>
             <button
               className="menu-action"
@@ -271,7 +271,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 navigate('/ai/settings');
               }}
             >
-              <SlidersHorizontal size={16} /> {t('common.ai')}
+              <SlidersHorizontal size={14} /> {t('common.ai')}
             </button>
           </div>
         </>
