@@ -227,7 +227,7 @@
     var(--card-shadow),
     0 3px 0 var(--border-color);
   cursor: pointer;
-  transition: box-shadow 0.25s ease, transform 0.25s ease;
+  transition: box-shadow 0.25s ease;
   text-align: center;
   font-family: inherit;
   font-size: inherit;
@@ -239,7 +239,6 @@
   box-shadow:
     var(--card-shadow-hover),
     0 4px 0 var(--border-color);
-  transform: translateY(-3px);
 }
 
 .dashboard-item-card:focus-visible {
