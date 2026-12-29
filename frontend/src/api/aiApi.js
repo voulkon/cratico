@@ -57,7 +57,7 @@ export const deleteAISettingsRow = async (id) => {
 //   same time (e.g. a list of decision cards) share ONE network request.
 // - `sessionStorage` survives full page reloads (per tab).
 // - Versioned key: bumping it invalidates older cached payloads.
-const _MODELS_CACHE_KEY = 'ai_models_cache_v2';
+const _MODELS_CACHE_KEY = 'ai_models_cache_v3';
 const _MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5m — shorter than backend's 1h catalogue cache
 let _modelsPromise = null; // in-flight request, shared by concurrent callers
 

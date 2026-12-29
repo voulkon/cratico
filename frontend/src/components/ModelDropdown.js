@@ -9,7 +9,7 @@ import './ModelDropdown.css';
  * KeyForm for per-key default model selection.  Provides sortable columns
  * (name, context length, prompt price, completion price) and a sticky header.
  */
-const ModelDropdown = ({ models, value, onChange, disabled, placeholder, t }) => {
+const ModelDropdown = ({ models, value, onChange, disabled, placeholder, defaultModel, t }) => {
   const [open, setOpen] = useState(false);
   const [sortBy, setSortBy] = useState(null);
   const [sortDir, setSortDir] = useState('asc');
@@ -66,6 +66,35 @@ const ModelDropdown = ({ models, value, onChange, disabled, placeholder, t }) =>
   });
 
   const selected = models.find((m) => m.id === value);
+  const defaultEntry = defaultModel ? models.find((m) => m.id === defaultModel) : null;
+  const defaultName = defaultEntry
+    ? defaultEntry.name || defaultEntry.id
+    : defaultModel || null;
+  const fallbackLabel = placeholder || t('aiSettings.usePipelineDefault');
+  const defaultLabel = defaultName
+    ? `${t('aiSettings.systemDefault')}: ${defaultName}`
+    : fallbackLabel;
+
+  const formatModelMeta = (m) => {
+    const parts = [];
+    if (m.context_length != null) {
+      parts.push(`${t('aiSettings.ctx')} ${(m.context_length / 1000).toFixed(0)}k`);
+    }
+    const pricing = m.pricing || {};
+    if (pricing.prompt != null) {
+      parts.push(`$${formatPrice(pricing.prompt, t)}/M ${t('aiSettings.in')}`);
+    }
+    if (pricing.completion != null) {
+      parts.push(`$${formatPrice(pricing.completion, t)}/M ${t('aiSettings.out')}`);
+    }
+    return parts.join('  ·  ');
+  };
+
+  const formatModelLine = (m) => {
+    const name = m.name || m.id;
+    const meta = formatModelMeta(m);
+    return meta ? `${name}  ·  ${meta}` : name;
+  };
 
   return (
     <div className="ai-model-dropdown" ref={ref}>
@@ -77,8 +106,10 @@ const ModelDropdown = ({ models, value, onChange, disabled, placeholder, t }) =>
       >
         <span className="ai-model-dropdown-trigger-text">
           {selected
-            ? `${selected.name || selected.id}  ·  ${t('aiSettings.ctx')} ${(selected.context_length / 1000).toFixed(0)}k  ·  $${formatPrice(selected.pricing.prompt, t)}/M ${t('aiSettings.in')}  ·  $${formatPrice(selected.pricing.completion, t)}/M ${t('aiSettings.out')}`
-            : placeholder || t('aiSettings.usePipelineDefault')}
+            ? formatModelLine(selected)
+            : defaultEntry
+              ? [defaultLabel, formatModelMeta(defaultEntry)].filter(Boolean).join('  ·  ')
+              : defaultLabel}
         </span>
         <span className="ai-model-dropdown-arrow">▾</span>
       </button>
@@ -114,10 +145,24 @@ const ModelDropdown = ({ models, value, onChange, disabled, placeholder, t }) =>
             className={`ai-model-dropdown-option ${!value ? 'ai-model-dropdown-option--selected' : ''}`}
             onClick={() => { onChange(''); setOpen(false); }}
           >
-            <span className="ai-model-col ai-model-col--name">{placeholder || t('aiSettings.usePipelineDefault')}</span>
-            <span className="ai-model-col ai-model-col--context">n/a</span>
-            <span className="ai-model-col ai-model-col--price">n/a</span>
-            <span className="ai-model-col ai-model-col--price">n/a</span>
+            <span className="ai-model-col ai-model-col--name" title={defaultLabel}>
+              {defaultLabel}
+            </span>
+            <span className="ai-model-col ai-model-col--context">
+              {defaultEntry && defaultEntry.context_length != null
+                ? `${(defaultEntry.context_length / 1000).toFixed(0)}k`
+                : 'n/a'}
+            </span>
+            <span className="ai-model-col ai-model-col--price">
+              {defaultEntry && defaultEntry.pricing && defaultEntry.pricing.prompt != null
+                ? `$${formatPrice(defaultEntry.pricing.prompt, t)}`
+                : 'n/a'}
+            </span>
+            <span className="ai-model-col ai-model-col--price">
+              {defaultEntry && defaultEntry.pricing && defaultEntry.pricing.completion != null
+                ? `$${formatPrice(defaultEntry.pricing.completion, t)}`
+                : 'n/a'}
+            </span>
           </div>
           {sorted.map((m) => (
             <div

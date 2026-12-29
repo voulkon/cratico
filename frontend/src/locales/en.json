@@ -676,7 +676,7 @@
   },
   "aiSettings": {
     "title": "AI Settings",
-    "subtitle": "Configure your AI provider and API key for summarization features.",
+    "subtitle": "Choose how AI is powered: use the included system key, or bring your own API key.",
     "apiKey": "API Key",
     "enterApiKey": "Enter your OpenRouter API key",
     "testKey": "Test Key",
@@ -694,6 +694,7 @@
     "maxTokensInvalid": "Enter a positive whole number of tokens.",
     "maxTokensPlaceholder": "System default",
     "usePipelineDefault": "Use pipeline default",
+    "systemDefault": "System default",
     "usingModel": "Using: {model}",
     "ctx": "ctx",
     "in": "in",
@@ -739,7 +740,12 @@
     "systemKeyRemaining": "Remaining this month",
     "systemKeyResetsMonthly": "Resets on the 1st of each month.",
     "systemKeyExhausted": "You have used this month's system-key AI allowance. It resets next month, or add your own API key to continue now.",
-    "systemKeyNotConfigured": "The platform's system AI key is not configured. AI features are unavailable until an operator configures one or you add your own key."
+    "systemKeyNotConfigured": "The platform's system AI key is not configured. AI features are unavailable until an operator configures one or you add your own key.",
+    "pathDefault": "Default path",
+    "pathOptional": "Optional alternative",
+    "pathActive": "Currently active",
+    "systemKeyInUse": "You are using the system key. No setup is needed.",
+    "systemKeyOverridden": "Not used while an active API key of your own exists."
   },
   "rateLimit": {
     "title": "Rate Limit Exceeded",
