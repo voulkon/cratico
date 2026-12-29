@@ -82,6 +82,14 @@ def verify_browse_indexes_task(self):
         "idx_browse_company_first_letter",
         "idx_browse_companyperson_first_letter",
         "idx_browse_afmentity_display_letter",
+        "idx_browse_org_label_trgm",
+        "idx_browse_unit_label_trgm",
+        "idx_browse_signer_last_name_trgm",
+        "idx_browse_signer_first_name_trgm",
+        "idx_browse_company_co_name_el_trgm",
+        "idx_browse_company_co_names_en_trgm",
+        "idx_browse_companyperson_name_trgm",
+        "idx_browse_afmentity_display_trgm",
     ]
 
     statuses: dict[str, str] = {}

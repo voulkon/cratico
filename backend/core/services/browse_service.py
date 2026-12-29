@@ -33,7 +33,7 @@ from core.services.feature_flag_service import feature_flags
 from core.services.search_service import SearchService
 from django.core.cache import cache
 from django.db import connection
-from django.db.models import Q, QuerySet
+from django.db.models import QuerySet
 
 
 # Mapping from BROWSABLE_ENTITIES key → Django model class.
@@ -202,33 +202,29 @@ class BrowseService:
                 fts_q = SearchService._build_prefix_search_query(q_term)
                 qs = qs.filter(search_vector=fts_q)
             else:
-                # ILIKE fallback.
-                # Company is special here because co_names_en is a JSONB field
-                # and icontains on JSONField does a text-level substring match
-                # on the serialised JSON — unreliable for array element matching.
-                # SearchService._search_companies_simple has the same problem.
-                # Use EXISTS + jsonb_array_elements_text instead.
+                pattern = f"%{q_term}%"
                 if entity_key == ENTITY_COMPANY:
                     qs = qs.extra(
                         where=[
-                            "co_name_el ILIKE %s OR EXISTS ("
-                            "  SELECT 1 FROM jsonb_array_elements_text(co_names_en) elem"
-                            "  WHERE elem ILIKE %s)"
+                            "(co_name_el ILIKE %s OR co_names_en::text ILIKE %s)"
                         ],
-                        params=[f"%{q_term}%", f"%{q_term}%"],
+                        params=[pattern, pattern],
                     )
                 elif entity_key == ENTITY_AFM_ENTITY:
                     qs = qs.extra(
                         where=[
                             "COALESCE(NULLIF(name, ''), 'AFM ' || afm) ILIKE %s"
                         ],
-                        params=[f"%{q_term}%"],
+                        params=[pattern],
                     )
                 else:
-                    q_filter = Q()
-                    for field in config.display_fields:
-                        q_filter |= Q(**{f"{field}__icontains": q_term})
-                    qs = qs.filter(q_filter)
+                    clauses = [
+                        f"{field} ILIKE %s" for field in config.display_fields
+                    ]
+                    qs = qs.extra(
+                        where=["(" + " OR ".join(clauses) + ")"],
+                        params=[pattern] * len(clauses),
+                    )
 
         # --- Letter filter ---
         # Uses functional index on UPPER(immutable_unaccent(LEFT(field, 1))).
@@ -324,10 +320,11 @@ class BrowseService:
 
             if key == ENTITY_AFM_ENTITY:
                 display_expr = (
-                    f"COALESCE(NULLIF({display_expr}, ''), 'AFM ' || {id_field})"
+                    f"COALESCE(NULLIF(name, ''), 'AFM ' || {id_field})"
                 )
                 sort_expr = (
-                    f"COALESCE(NULLIF({sort_expr}, ''), 'afm ' || LOWER({id_field}))"
+                    f"COALESCE(LOWER(NULLIF(name, '')), "
+                    f"'afm ' || LOWER({id_field}))"
                 )
 
             where_clauses: List[str] = []
@@ -342,20 +339,17 @@ class BrowseService:
                     where_clauses.append("search_vector @@ to_tsquery('greek', %s)")
                     params.append(raw_tsquery)
                 else:
-                    if key == ENTITY_AFM_ENTITY:
+                    if key == ENTITY_COMPANY:
+                        prefix_clauses = [
+                            "co_name_el ILIKE %s",
+                            "co_names_en::text ILIKE %s",
+                        ]
+                    elif key == ENTITY_AFM_ENTITY:
                         prefix_clauses = [f"{display_expr} ILIKE %s"]
-                        param_count = 1
                     else:
                         prefix_clauses = [f"{f} ILIKE %s" for f in display_fields]
-                        param_count = len(display_fields)
-                    if key == ENTITY_COMPANY:
-                        prefix_clauses.append(
-                            "EXISTS (SELECT 1 FROM jsonb_array_elements_text(co_names_en) elem"
-                            " WHERE elem ILIKE %s)"
-                        )
-                        param_count += 1
                     where_clauses.append("(" + " OR ".join(prefix_clauses) + ")")
-                    params.extend([f"%{q_term}%"] * param_count)
+                    params.extend([f"%{q_term}%"] * len(prefix_clauses))
 
             # Letter filter
             if letter and len(letter) == 1:
