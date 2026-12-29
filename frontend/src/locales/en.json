@@ -354,6 +354,7 @@
     "close": "Close",
     "notesPlaceholder": "Add notes about this bookmark (e.g., 'it's about the payment of fuel')...",
     "bookmarks": "Bookmarks",
+    "folders": "Folders",
     "dragToReorder": "Drag to move into a folder",
     "dropBookmarksHere": "Drop bookmarks here",
     "clickToRename": "Click to rename",

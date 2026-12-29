@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { updateBookmark, deleteBookmark } from '../api/bookmarks';
+import { updateBookmark, deleteBookmark, reorderBookmarks } from '../api/bookmarks';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useAuth } from '../contexts/AuthContext';
 import useLibrarySidebarResize from '../hooks/useLibrarySidebarResize';
@@ -27,6 +27,7 @@ import {
   GlobeLockIcon,
   CopyIcon,
   Share2Icon,
+  ClipboardListIcon,
 } from './Icons.js';
 
 /**
@@ -69,6 +70,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedBookmark, setExpandedBookmark] = useState(null);
   const [dragOverFolderId, setDragOverFolderId] = useState(null); // which folder is being hovered during drag
+  const [dragOverBookmark, setDragOverBookmark] = useState(null); // { id, position, containerFolderId } while dragging over a bookmark
   const [draggingBookmarkId, setDraggingBookmarkId] = useState(null);
   const [editingTitleId, setEditingTitleId] = useState(null); // which bookmark's title is being edited inline
   const [titleDraft, setTitleDraft] = useState(''); // draft value for inline title edit
@@ -81,14 +83,6 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     }
     // eslint-disable-next-line no-restricted-syntax
   }, [isOpen, isSignedIn, isLoaded, loadData]);
-
-  // Auto-expand all folders on first load
-  useEffect(() => {
-    if (folders.length > 0 && expandedFolders.size === 0) {
-      setExpandedFolders(new Set(folders.map(f => f.id)));
-    }
-    // eslint-disable-next-line
-  }, [folders]);
 
   // ── Filtering & grouping ──────────────────────────────────────────
 
@@ -130,21 +124,25 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
   const handleDragStart = useCallback((bookmark, e) => {
     e.dataTransfer.setData('text/plain', bookmark.id.toString());
     e.dataTransfer.effectAllowed = 'move';
+    setDragOverBookmark(null);
     setDraggingBookmarkId(bookmark.id);
   }, []);
 
   const handleDragEnd = useCallback(() => {
     setDraggingBookmarkId(null);
     setDragOverFolderId(null);
+    setDragOverBookmark(null);
   }, []);
 
   const handleDragOverFolder = useCallback((folderId, e) => {
     e.preventDefault();
     e.dataTransfer.dropEffect = 'move';
+    setDragOverBookmark(null);
     setDragOverFolderId(folderId);
   }, []);
 
-  const handleDragLeaveFolder = useCallback((folderId) => {
+  const handleDragLeaveFolder = useCallback((folderId, e) => {
+    if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
     setDragOverFolderId(prev => prev === folderId ? null : prev);
   }, []);
 
@@ -152,6 +150,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     e.preventDefault();
     e.stopPropagation();
     setDragOverFolderId(null);
+    setDragOverBookmark(null);
     setDraggingBookmarkId(null);
 
     const bookmarkId = parseInt(e.dataTransfer.getData('text/plain'), 10);
@@ -169,6 +168,70 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
       })
       .catch(console.error);
   }, [loadData]);
+
+  const handleDragOverBookmark = useCallback((bookmarkId, containerFolderId, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    if (draggingBookmarkId === bookmarkId) {
+      setDragOverBookmark(null);
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    setDragOverFolderId(null);
+    setDragOverBookmark(prev => (
+      prev &&
+      prev.id === bookmarkId &&
+      prev.position === position &&
+      prev.containerFolderId === containerFolderId
+        ? prev
+        : { id: bookmarkId, position, containerFolderId }
+    ));
+  }, [draggingBookmarkId]);
+
+  const handleDragLeaveBookmark = useCallback((bookmarkId, e) => {
+    if (e.relatedTarget && e.currentTarget.contains(e.relatedTarget)) return;
+    setDragOverBookmark(prev => (prev && prev.id === bookmarkId ? null : prev));
+  }, []);
+
+  const moveBookmark = useCallback((sourceId, targetBookmarkId, targetFolderId, position) => {
+    const targetIds = bookmarks
+      .filter(b => b.id !== sourceId)
+      .filter(b => (
+        targetFolderId == null ? b.folder_id == null : b.folder_id === targetFolderId
+      ))
+      .map(b => b.id);
+
+    const targetIndex = targetIds.indexOf(targetBookmarkId);
+    if (targetIndex === -1) return;
+
+    targetIds.splice(position === 'before' ? targetIndex : targetIndex + 1, 0, sourceId);
+
+    reorderBookmarks(targetFolderId, targetIds)
+      .then(() => {
+        if (targetFolderId) {
+          setExpandedFolders(prev => new Set([...prev, targetFolderId]));
+        }
+        loadData();
+      })
+      .catch(console.error);
+  }, [bookmarks, loadData]);
+
+  const handleDropOnBookmark = useCallback((targetBookmark, targetFolderId, e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position = e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+    const sourceId = draggingBookmarkId || parseInt(e.dataTransfer.getData('text/plain'), 10);
+
+    setDragOverFolderId(null);
+    setDragOverBookmark(null);
+    setDraggingBookmarkId(null);
+
+    if (!sourceId || sourceId === targetBookmark.id) return;
+    moveBookmark(sourceId, targetBookmark.id, targetFolderId, position);
+  }, [draggingBookmarkId, moveBookmark]);
 
   // ── Folder toggle ─────────────────────────────────────────────────
 
@@ -188,32 +251,28 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     onClose();
   }
 
-  function handleToggleNotes(bookmark, e) {
+  function handleStartNotesEdit(bookmark, e) {
     e.stopPropagation();
     if (expandedBookmark && expandedBookmark !== bookmark.id && notesDraftRef.current[expandedBookmark] !== undefined) {
-      const draft = notesDraftRef.current[expandedBookmark];
-      delete notesDraftRef.current[expandedBookmark];
-      updateBookmark(expandedBookmark, { notes: draft }).then(() => loadData()).catch(console.error);
-    }
-    const newExpanded = expandedBookmark === bookmark.id ? null : bookmark.id;
-    if (newExpanded) {
-      notesDraftRef.current[newExpanded] = bookmark.notes || '';
-    } else if (notesDraftRef.current[bookmark.id] !== undefined) {
-      const draft = notesDraftRef.current[bookmark.id];
-      delete notesDraftRef.current[bookmark.id];
-      if (draft !== (bookmark.notes || '')) {
-        updateBookmark(bookmark.id, { notes: draft }).then(() => loadData()).catch(console.error);
+      const prevId = expandedBookmark;
+      const draft = notesDraftRef.current[prevId];
+      delete notesDraftRef.current[prevId];
+      const prevBookmark = bookmarks.find(b => b.id === prevId);
+      if (draft !== (prevBookmark?.notes || '')) {
+        updateBookmark(prevId, { notes: draft }).then(() => loadData()).catch(console.error);
       }
     }
-    setExpandedBookmark(newExpanded);
+    notesDraftRef.current[bookmark.id] = bookmark.notes || '';
+    setExpandedBookmark(bookmark.id);
   }
 
   function handleNotesBlur(bookmark) {
     const draft = notesDraftRef.current[bookmark.id];
+    delete notesDraftRef.current[bookmark.id];
     if (draft !== undefined && draft !== (bookmark.notes || '')) {
-      delete notesDraftRef.current[bookmark.id];
       updateBookmark(bookmark.id, { notes: draft }).then(() => loadData()).catch(console.error);
     }
+    setExpandedBookmark(prev => (prev === bookmark.id ? null : prev));
   }
 
   async function handleToggleFavorite(bookmark, e) {
@@ -295,115 +354,122 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
 
   // ── Render a single bookmark row ──────────────────────────────────
 
-  function renderBookmarkRow(bookmark, isInFolder = false) {
-    const isExpanded = expandedBookmark === bookmark.id;
+  function renderBookmarkRow(bookmark, containerFolderId = null) {
+    const isEditingNotes = expandedBookmark === bookmark.id;
     const isDragging = draggingBookmarkId === bookmark.id;
+    const isInFolder = containerFolderId != null;
+    const dropPosition =
+      dragOverBookmark && dragOverBookmark.id === bookmark.id
+        ? dragOverBookmark.position
+        : null;
 
     return (
-      <div key={bookmark.id} className="library-bookmark-item-wrapper">
+      <div
+        key={bookmark.id}
+        className={`library-bookmark-item-wrapper ${dropPosition ? `drop-${dropPosition}` : ''}`}
+        onDragOver={(e) => handleDragOverBookmark(bookmark.id, containerFolderId, e)}
+        onDragLeave={(e) => handleDragLeaveBookmark(bookmark.id, e)}
+        onDrop={(e) => handleDropOnBookmark(bookmark, containerFolderId, e)}
+      >
         <div
-          className={`library-bookmark-item ${isExpanded ? 'expanded' : ''} ${isDragging ? 'dragging' : ''} ${isInFolder ? 'indented' : ''}`}
+          className={`library-bookmark-item ${isEditingNotes ? 'expanded' : ''} ${isDragging ? 'dragging' : ''} ${isInFolder ? 'indented' : ''}`}
           onClick={() => handleBookmarkClick(bookmark)}
           draggable
           onDragStart={(e) => handleDragStart(bookmark, e)}
           onDragEnd={handleDragEnd}
         >
-          {/* Drag handle */}
-          <span className="bookmark-drag-handle" title={t('library.dragToReorder')}>
-            <GripVertical size={14} />
-          </span>
-
-          {/* Favorite toggle */}
-          <button
-            className="bookmark-favorite-btn"
-            onClick={(e) => handleToggleFavorite(bookmark, e)}
-            title={bookmark.is_favorite ? t('library.unfavorite') : t('library.favorite')}
+          {/* Full-height grip area on the left */}
+          <div
+            className="bookmark-grip-column"
+            onClick={(e) => e.stopPropagation()}
+            title={t('library.dragToReorder')}
           >
-            <LibraryFavoriteInSidebar
-              size={16}
-              fill={bookmark.is_favorite ? 'currentColor' : 'none'}
-            />
-          </button>
+            <span className="bookmark-drag-handle">
+              <GripVertical size={14} />
+            </span>
+          </div>
 
-          {/* Content */}
-          <div className="bookmark-content">
-            {editingTitleId === bookmark.id ? (
-              <input
-                ref={titleInputRef}
-                className="bookmark-title-input"
-                value={titleDraft}
-                onChange={(e) => setTitleDraft(e.target.value)}
-                onBlur={() => commitTitleEdit(bookmark.id)}
-                onKeyDown={(e) => handleTitleKeyDown(bookmark.id, e)}
-                onClick={(e) => e.stopPropagation()}
-              />
-            ) : (
-              <div
-                className="bookmark-title editable"
-                onClick={(e) => startTitleEdit(bookmark, e)}
-                title={`${bookmark.title} — ${t('library.clickToRename')}`}
-              >
-                {bookmark.title}
+          <div className="bookmark-body">
+            <div className="bookmark-content">
+              {editingTitleId === bookmark.id ? (
+                <input
+                  ref={titleInputRef}
+                  className="bookmark-title-input"
+                  value={titleDraft}
+                  onChange={(e) => setTitleDraft(e.target.value)}
+                  onBlur={() => commitTitleEdit(bookmark.id)}
+                  onKeyDown={(e) => handleTitleKeyDown(bookmark.id, e)}
+                  onClick={(e) => e.stopPropagation()}
+                />
+              ) : (
+                <div
+                  className="bookmark-title editable"
+                  onClick={(e) => startTitleEdit(bookmark, e)}
+                  title={`${bookmark.title} — ${t('library.clickToRename')}`}
+                >
+                  {bookmark.title}
+                </div>
+              )}
+              <div className="bookmark-url">{bookmark.url}</div>
+              <div className="bookmark-meta">
+                {bookmark.folder_name && (
+                  <span className="bookmark-folder"><FolderOpenIcon size={12} /> {bookmark.folder_name}</span>
+                )}
+                {bookmark.visit_count > 0 && (
+                  <span className="bookmark-visits"><EyeIcon size={12} /> {bookmark.visit_count}</span>
+                )}
               </div>
-            )}
-            <div className="bookmark-url">{bookmark.url}</div>
-            <div className="bookmark-meta">
-              {bookmark.folder_name && (
-                <span className="bookmark-folder"><FolderOpenIcon size={12} /> {bookmark.folder_name}</span>
-              )}
-              {bookmark.visit_count > 0 && (
-                <span className="bookmark-visits"><EyeIcon size={12} /> {bookmark.visit_count}</span>
-              )}
+            </div>
+
+          {/* Action row: all actions uniform and spread evenly */}
+          <div className="bookmark-actions-row" onClick={(e) => e.stopPropagation()}>
+            <div className="bookmark-actions-group">
+              <button
+                className={`bookmark-favorite-btn ${bookmark.is_favorite ? 'active' : ''}`}
+                onClick={(e) => handleToggleFavorite(bookmark, e)}
+                title={bookmark.is_favorite ? t('library.unfavorite') : t('library.favorite')}
+              >
+                <LibraryFavoriteInSidebar
+                  size={16}
+                  fill={bookmark.is_favorite ? 'currentColor' : 'none'}
+                />
+              </button>
+
+              <button
+                className={`bookmark-globe-toggle-btn ${bookmark.is_public ? 'public' : 'private'}`}
+                onClick={(e) => toggleBookmarkPublicState(bookmark, e)}
+                title={bookmark.is_public ? t('library.makePrivate') : t('library.makePublic')}
+              >
+                {bookmark.is_public ? <GlobeIcon size={16} /> : <GlobeLockIcon size={16} />}
+              </button>
+
+              <button
+                className="bookmark-share-btn"
+                onClick={(e) => copyBookmarkLink(bookmark, e)}
+                title={t('library.copyLink')}
+              >
+                <Share2Icon size={16} />
+              </button>
+
+              <button
+                className="bookmark-delete-btn"
+                onClick={(e) => handleDeleteBookmark(bookmark.id, e)}
+                title={t('library.delete')}
+              >
+                <XIcon size={16} />
+              </button>
             </div>
           </div>
 
-          {/* Public/Private toggle – always visible globe */}
-          <button
-            className={`bookmark-globe-toggle-btn ${bookmark.is_public ? 'public' : 'private'}`}
-            onClick={(e) => toggleBookmarkPublicState(bookmark, e)}
-            title={bookmark.is_public ? t('library.makePrivate') : t('library.makePublic')}
-          >
-            {bookmark.is_public ? <GlobeIcon size={16} /> : <GlobeLockIcon size={16} />}
-          </button>
-
-          {/* Share – always visible; copies URL when public, informs when private */}
-          <button
-            className="bookmark-share-btn"
-            onClick={(e) => copyBookmarkLink(bookmark, e)}
-            title={t('library.copyLink')}
-          >
-            <Share2Icon size={14} />
-          </button>
-
-          {/* Notes toggle */}
-          <button
-            className="bookmark-notes-toggle-btn"
-            onClick={(e) => handleToggleNotes(bookmark, e)}
-            title={t('library.notes')}
-          >
-            <NotebookPenIcon size={16} />
-          </button>
-
-          {/* Delete */}
-          <button
-            className="bookmark-delete-btn"
-            onClick={(e) => handleDeleteBookmark(bookmark.id, e)}
-            title={t('library.delete')}
-          >
-            <XIcon size={16} />
-          </button>
-        </div>
-
-        {/* Expanded notes editor */}
-        {isExpanded && (
-          <div className="bookmark-expanded-details">
-            <div className="bookmark-notes-section">
-              <div className="notes-header">
-                <span className="notes-label">
-                  <NotebookPenIcon size={14} /> {t('library.notes')}
-                </span>
-              </div>
-              <div className="notes-editor">
+          {/* Notes: separate horizontal area under the main body and actions */}
+          <div className={`bookmark-notes-area ${isEditingNotes ? 'editing' : ''}`} onClick={(e) => e.stopPropagation()}>
+            {isEditingNotes ? (
+              <>
+                <div className="notes-header">
+                  <span className="notes-label">
+                    <NotebookPenIcon size={14} /> {t('library.notes')}
+                  </span>
+                </div>
                 <textarea
                   className="notes-textarea"
                   defaultValue={bookmark.notes || ''}
@@ -411,13 +477,34 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
                     notesDraftRef.current[bookmark.id] = e.target.value;
                   }}
                   onBlur={() => handleNotesBlur(bookmark)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.currentTarget.blur();
+                    }
+                  }}
                   placeholder={t('library.notesPlaceholder')}
                   autoFocus
                 />
-              </div>
-            </div>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="bookmark-notes-trigger"
+                onClick={(e) => handleStartNotesEdit(bookmark, e)}
+                title={t('library.notes')}
+              >
+                <span className="notes-label">
+                  <NotebookPenIcon size={14} /> {t('library.notes')}
+                </span>
+                <span className={`bookmark-notes-preview ${bookmark.notes ? '' : 'empty'}`}>
+                  {bookmark.notes || t('library.notesPlaceholder')}
+                </span>
+              </button>
+            )}
           </div>
-        )}
+          </div>
+        </div>
 
         {/* Share feedback */}
         {shareFeedback?.type === 'bookmark' && shareFeedback.id === bookmark.id && (
@@ -447,16 +534,20 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
   function renderFolderNode(folder, bookmarksInFolder) {
     const isExpanded = expandedFolders.has(folder.id);
     const isDragOver = dragOverFolderId === folder.id;
+    const isDropCandidate = draggingBookmarkId !== null;
 
     return (
-      <div key={folder.id} className="library-folder-tree-node">
-        {/* Folder header – expandable + drop target */}
+      <div
+        key={folder.id}
+        className={`library-folder-tree-node ${isDragOver ? 'drag-over' : ''} ${isDropCandidate ? 'drop-candidate' : ''}`}
+        onDragOver={(e) => handleDragOverFolder(folder.id, e)}
+        onDragLeave={(e) => handleDragLeaveFolder(folder.id, e)}
+        onDrop={(e) => handleDropOnFolder(folder.id, e)}
+      >
+        {/* Folder header – expandable */}
         <div
-          className={`library-folder-tree-header ${isDragOver ? 'drag-over' : ''}`}
+          className="library-folder-tree-header"
           onClick={() => toggleFolder(folder.id)}
-          onDragOver={(e) => handleDragOverFolder(folder.id, e)}
-          onDragLeave={() => handleDragLeaveFolder(folder.id)}
-          onDrop={(e) => handleDropOnFolder(folder.id, e)}
         >
           {/* Expand/collapse chevron */}
           <span className="folder-chevron">
@@ -512,34 +603,35 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
           </div>
         </div>
 
+        {/* Share feedback: visible even when the folder is collapsed */}
+        {shareFeedback?.type === 'folder' && shareFeedback.id === folder.id && (
+          <div className={`share-feedback-toast folder-feedback ${shareFeedback.notShared ? 'not-shared' : ''}`}>
+            {shareFeedback.notShared ? (
+              <span>{t('library.notShared')}</span>
+            ) : (
+              <>
+                <CopyIcon size={12} />
+                <span>{t('library.linkCopied')}</span>
+                <button
+                  className="share-feedback-unshare"
+                  onClick={(e) => unshareFolder(folder, e)}
+                >
+                  {t('library.unshare')}
+                </button>
+              </>
+            )}
+          </div>
+        )}
+
         {/* Folder's bookmarks – shown when expanded */}
         {isExpanded && (
           <div className="library-folder-children">
-            {/* Share feedback */}
-            {shareFeedback?.type === 'folder' && shareFeedback.id === folder.id && (
-              <div className={`share-feedback-toast folder-feedback ${shareFeedback.notShared ? 'not-shared' : ''}`}>
-                {shareFeedback.notShared ? (
-                  <span>{t('library.notShared')}</span>
-                ) : (
-                  <>
-                    <CopyIcon size={12} />
-                    <span>{t('library.linkCopied')}</span>
-                    <button
-                      className="share-feedback-unshare"
-                      onClick={(e) => unshareFolder(folder, e)}
-                    >
-                      {t('library.unshare')}
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
             {bookmarksInFolder.length === 0 ? (
               <div className="library-folder-empty">
                 {t('library.dropBookmarksHere')}
               </div>
             ) : (
-              bookmarksInFolder.map(b => renderBookmarkRow(b, true))
+              bookmarksInFolder.map(b => renderBookmarkRow(b, folder.id))
             )}
           </div>
         )}
@@ -568,7 +660,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         {/* Header */}
         <div className="library-header">
           <h2 className="library-title">
-            <span className="library-title-icon"><LibraryIconInSidebar /></span>
+            <span className="library-title-icon"><ClipboardListIcon /></span>
             {t('library.myLibrary')}
           </h2>
           <button className="library-close" onClick={onClose} title={t('library.close')}>
@@ -604,11 +696,24 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
 
         {/* Tree: Root bookmarks (drop zone for removing from folders) */}
         <div className="library-tree-scroll">
+          {/* Folders section first, collapsed by default */}
+          <div className="library-section-header library-folders-header">
+            <span className="library-section-title">{t('library.folders')}</span>
+            <button className="library-btn-sm" onClick={() => openFolderModal()} title={t('library.newFolder')}>
+              <FolderPlusIcon size={18} />
+            </button>
+          </div>
+
+          {/* Folder tree nodes */}
+          {Array.from(folderMap.values()).map(({ folder, bookmarks: folderBookmarks }) =>
+            renderFolderNode(folder, folderBookmarks)
+          )}
+
           {/* Root bookmarks section */}
           <div
-            className={`library-root-section ${dragOverFolderId === '__root__' ? 'drag-over-root' : ''}`}
+            className={`library-root-section ${dragOverFolderId === '__root__' ? 'drag-over-root' : ''} ${draggingBookmarkId ? 'drop-candidate' : ''}`}
             onDragOver={(e) => handleDragOverFolder('__root__', e)}
-            onDragLeave={() => handleDragLeaveFolder('__root__')}
+            onDragLeave={(e) => handleDragLeaveFolder('__root__', e)}
             onDrop={(e) => handleDropOnFolder('__root__', e)}
           >
             <div className="library-section-header">
@@ -616,18 +721,10 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
                 {t('library.bookmarks')}
                 <span className="bookmark-count"> ({rootBookmarks.length})</span>
               </span>
-              <button className="library-btn-sm" onClick={() => openFolderModal()} title={t('library.newFolder')}>
-                <FolderPlusIcon size={18} />
-              </button>
             </div>
 
-            {rootBookmarks.map(b => renderBookmarkRow(b, false))}
+            {rootBookmarks.map(b => renderBookmarkRow(b, null))}
           </div>
-
-          {/* Folder tree nodes */}
-          {Array.from(folderMap.values()).map(({ folder, bookmarks: folderBookmarks }) =>
-            renderFolderNode(folder, folderBookmarks)
-          )}
 
           {/* Loading / Empty state */}
           {isLoading && (

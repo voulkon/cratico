@@ -81,6 +81,18 @@ const folderHeader = (container, name) =>
     el.querySelector('.folder-name')?.textContent === name
   );
 
+const expandFolder = (container, name) => {
+  fireEvent.click(folderHeader(container, name));
+};
+
+const renderSidebarWithResearchExpanded = async (props = {}) => {
+  const utils = renderSidebar(props);
+  await screen.findByText('Beta');
+  expandFolder(utils.container, 'Research');
+  await screen.findByText('Alpha');
+  return utils;
+};
+
 const makeDataTransfer = () => ({
   data: {},
   setData(type, value) {
@@ -106,6 +118,7 @@ beforeEach(() => {
   api.getFolders.mockResolvedValue(foldersFixture);
   api.getBookmarks.mockResolvedValue(bookmarksFixture);
   api.updateBookmark.mockResolvedValue({});
+  api.reorderBookmarks.mockResolvedValue({ reordered: 2 });
   api.deleteBookmark.mockResolvedValue({});
   api.toggleBookmarkPublic.mockResolvedValue({});
   api.toggleFolderPublic.mockResolvedValue({});
@@ -115,29 +128,41 @@ beforeEach(() => {
 });
 
 describe('LibrarySidebar loading and tree rendering', () => {
-  test('loads folders and bookmarks, auto-expands folders, reports the count', async () => {
+  test('loads folders first, starts collapsed, expands on click, and reports the count', async () => {
     const onBookmarkCountChange = jest.fn();
     const { container } = renderSidebar({ onBookmarkCountChange });
 
-    expect(await screen.findByText('Alpha')).toBeInTheDocument();
+    expect(await screen.findByText('Beta')).toBeInTheDocument();
     await waitFor(() => expect(onBookmarkCountChange).toHaveBeenCalledWith(2));
 
     const researchHeader = folderHeader(container, 'Research');
     expect(researchHeader).not.toBeNull();
     expect(researchHeader.querySelector('.folder-count').textContent).toBe('1');
     expect(researchHeader.querySelector('.folder-chevron').innerHTML).not.toBe('');
+    expect(screen.queryByText('Alpha')).toBeNull();
+    expect(container.querySelector('.library-folder-children')).toBeNull();
+
+    const foldersHeader = container.querySelector('.library-folders-header');
+    const rootSection = container.querySelector('.library-root-section');
+    expect(
+      foldersHeader.compareDocumentPosition(rootSection) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    fireEvent.click(researchHeader);
+    expect(await screen.findByText('Alpha')).toBeInTheDocument();
     expect(container.querySelector('.library-folder-children')).not.toBeNull();
   });
 
-  test('collapses and expands a folder on header click', async () => {
+  test('expands and collapses a folder on header click', async () => {
     const { container } = renderSidebar();
-    await screen.findByText('Alpha');
-
-    fireEvent.click(folderHeader(container, 'Research'));
+    await screen.findByText('Beta');
     expect(screen.queryByText('Alpha')).toBeNull();
 
     fireEvent.click(folderHeader(container, 'Research'));
     expect(screen.getByText('Alpha')).toBeInTheDocument();
+
+    fireEvent.click(folderHeader(container, 'Research'));
+    expect(screen.queryByText('Alpha')).toBeNull();
   });
 
   test('shows the empty state when there are no bookmarks or folders', async () => {
@@ -151,8 +176,7 @@ describe('LibrarySidebar loading and tree rendering', () => {
 
 describe('LibrarySidebar filtering', () => {
   test('search matches title and notes', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
     const search = container.querySelector('.library-search-input');
 
     fireEvent.change(search, { target: { value: 'beta' } });
@@ -165,8 +189,7 @@ describe('LibrarySidebar filtering', () => {
   });
 
   test('favorites tab shows only favorites', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     const favoritesTab = Array.from(container.querySelectorAll('.library-tab')).find((b) =>
       b.textContent.includes('Favorites')
@@ -178,8 +201,7 @@ describe('LibrarySidebar filtering', () => {
   });
 
   test('recent tab sorts by last visited', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     const recentTab = Array.from(container.querySelectorAll('.library-tab')).find((b) =>
       b.textContent.includes('Recent')
@@ -189,14 +211,13 @@ describe('LibrarySidebar filtering', () => {
     const titles = Array.from(container.querySelectorAll('.bookmark-title')).map(
       (el) => el.textContent
     );
-    expect(titles).toEqual(['Beta', 'Alpha']);
+    expect(titles).toEqual(['Alpha', 'Beta']);
   });
 });
 
 describe('LibrarySidebar bookmark actions', () => {
   test('toggles favorite', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-favorite-btn'));
 
@@ -207,8 +228,7 @@ describe('LibrarySidebar bookmark actions', () => {
   });
 
   test('renames a bookmark inline and commits on Enter', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-title'));
     const input = screen.getByDisplayValue('Alpha');
@@ -222,8 +242,7 @@ describe('LibrarySidebar bookmark actions', () => {
   });
 
   test('cancels inline rename on Escape', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-title'));
     const input = screen.getByDisplayValue('Alpha');
@@ -235,11 +254,10 @@ describe('LibrarySidebar bookmark actions', () => {
   });
 
   test('edits notes and saves on blur', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     const wrapper = bookmarkWrapper('Alpha');
-    fireEvent.click(wrapper.querySelector('.bookmark-notes-toggle-btn'));
+    fireEvent.click(wrapper.querySelector('.bookmark-notes-trigger'));
     const textarea = wrapper.querySelector('.notes-textarea');
     fireEvent.change(textarea, { target: { value: 'updated notes' } });
     fireEvent.blur(textarea);
@@ -249,9 +267,20 @@ describe('LibrarySidebar bookmark actions', () => {
     );
   });
 
+  test('exits notes editing when the textarea loses focus', async () => {
+    await renderSidebarWithResearchExpanded();
+
+    const wrapper = bookmarkWrapper('Alpha');
+    fireEvent.click(wrapper.querySelector('.bookmark-notes-trigger'));
+    const textarea = wrapper.querySelector('.notes-textarea');
+    fireEvent.blur(textarea);
+
+    expect(wrapper.querySelector('.notes-textarea')).toBeNull();
+    expect(wrapper.querySelector('.bookmark-notes-trigger')).not.toBeNull();
+  });
+
   test('deletes a bookmark after confirmation', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-delete-btn'));
 
@@ -289,10 +318,32 @@ describe('LibrarySidebar bookmark actions', () => {
     await waitFor(() => expect(api.getBookmarks).toHaveBeenCalledTimes(2));
   });
 
+  test('shows the insertion line and reorders bookmarks on drop', async () => {
+    api.getBookmarks.mockResolvedValue([
+      { ...bookmarksFixture[1], id: 20, title: 'First', folder_id: null, folder_name: null },
+      { ...bookmarksFixture[1], id: 21, title: 'Second', folder_id: null, folder_name: null },
+    ]);
+    renderSidebar();
+    await screen.findByText('First');
+    const dataTransfer = makeDataTransfer();
+
+    fireEvent.dragStart(bookmarkWrapper('First').querySelector('.library-bookmark-item'), {
+      dataTransfer,
+    });
+    const targetWrapper = bookmarkWrapper('Second');
+    fireEvent.dragOver(targetWrapper, { dataTransfer });
+    expect(targetWrapper.className).toContain('drop-after');
+
+    fireEvent.drop(targetWrapper, { dataTransfer });
+
+    await waitFor(() =>
+      expect(api.reorderBookmarks).toHaveBeenCalledWith(null, [21, 20])
+    );
+  });
+
   test('navigates to the full library from the footer', async () => {
     const onClose = jest.fn();
-    const { container } = renderSidebar({ onClose });
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded({ onClose });
 
     fireEvent.click(container.querySelector('.library-full-link'));
 
@@ -303,8 +354,7 @@ describe('LibrarySidebar bookmark actions', () => {
 
 describe('LibrarySidebar sharing', () => {
   test('toggles bookmark public state with the globe button', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-globe-toggle-btn'));
 
@@ -328,8 +378,7 @@ describe('LibrarySidebar sharing', () => {
   });
 
   test('informs when a private bookmark is not shared', async () => {
-    renderSidebar();
-    await screen.findByText('Alpha');
+    await renderSidebarWithResearchExpanded();
 
     fireEvent.click(bookmarkWrapper('Alpha').querySelector('.bookmark-share-btn'));
 
@@ -338,8 +387,7 @@ describe('LibrarySidebar sharing', () => {
   });
 
   test('toggles folder public state with the globe button', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     fireEvent.click(folderHeader(container, 'Research').querySelector('.folder-globe-toggle-btn'));
 
@@ -348,8 +396,7 @@ describe('LibrarySidebar sharing', () => {
   });
 
   test('copies a public folder link and can unshare it', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     fireEvent.click(folderHeader(container, 'Shared').querySelector('.folder-share-btn'));
 
@@ -365,8 +412,7 @@ describe('LibrarySidebar sharing', () => {
 
 describe('LibrarySidebar folder management', () => {
   test('creates a new folder', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     fireEvent.click(container.querySelector('.library-btn-sm'));
     expect(await screen.findByText('New Folder')).toBeInTheDocument();
@@ -385,8 +431,7 @@ describe('LibrarySidebar folder management', () => {
   });
 
   test('edits an existing folder', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     const header = folderHeader(container, 'Research');
     fireEvent.click(header.querySelectorAll('.folder-actions button')[0]);
@@ -407,8 +452,7 @@ describe('LibrarySidebar folder management', () => {
   });
 
   test('deletes a folder after confirmation', async () => {
-    const { container } = renderSidebar();
-    await screen.findByText('Alpha');
+    const { container } = await renderSidebarWithResearchExpanded();
 
     const header = folderHeader(container, 'Research');
     fireEvent.click(header.querySelectorAll('.folder-actions button')[1]);

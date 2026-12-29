@@ -328,7 +328,7 @@
 }
 
 /* Globe toggle button (public/private) */
-.bookmark-globe-toggle-btn {
+.library-bookmark-card .bookmark-globe-toggle-btn {
   background: none;
   border: none;
   cursor: pointer;
@@ -345,12 +345,12 @@
   opacity: 1;
 }
 
-.bookmark-globe-toggle-btn:hover {
+.library-bookmark-card .bookmark-globe-toggle-btn:hover {
   transform: scale(1.1);
   color: var(--accent-color, var(--palette-primary));
 }
 
-.bookmark-globe-toggle-btn.public {
+.library-bookmark-card .bookmark-globe-toggle-btn.public {
   opacity: 1;
   color: var(--accent-color, var(--palette-primary));
 }
