@@ -76,6 +76,13 @@ describe('dev preview pages', () => {
     renderPreview(<HomePagePreviewPage />);
 
     expect(
+      (await screen.findAllByText('Δήμος Παραδείγματος')).length
+    ).toBeGreaterThan(0);
+
+    fireEvent.click(
+      screen.getByRole('button', { name: /Notable Recent Decisions/i })
+    );
+    expect(
       (await screen.findAllByText('Προμήθεια εξοπλισμού για το δίκτυο τηλεθέρμανσης')).length
     ).toBeGreaterThan(0);
     expect(screen.getAllByText('Δήμος Παραδείγματος').length).toBeGreaterThan(0);
