@@ -149,6 +149,8 @@ class AICallStep:
                 )
                 rendered_prompts.append(rendered_prompt)
 
+                call_provider, call_max_tokens = _provider_for_call()
+
                 # Claim/adopt the attempt row BEFORE invoking so failures are
                 # recorded on it (and concurrent workers never share one).
                 # Dict/non-numeric item ids are not cacheable — they bypass
@@ -164,7 +166,6 @@ class AICallStep:
                 if cacheable:
                     ol_stats["misses"] += 1
 
-                call_provider, call_max_tokens = _provider_for_call()
                 result = call_provider.invoke(
                     text=rendered_prompt,
                     prompt=system_prompt,

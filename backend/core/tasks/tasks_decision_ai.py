@@ -89,7 +89,7 @@ def _resolve_user(user_id: int):
 
 
 def _fail_pending_one_liner(pending_id, error):
-    """Mark a pre-created PENDING one-liner row as FAILED (if still pending)."""
+    """Mark a pre-created one-liner row as FAILED (if still non-terminal)."""
     if not pending_id:
         return
     from django.utils import timezone
@@ -97,7 +97,8 @@ def _fail_pending_one_liner(pending_id, error):
     from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
 
     DecisionOneLiner.objects.filter(
-        pk=pending_id, status=OneLinerStatus.PENDING
+        pk=pending_id,
+        status__in=(OneLinerStatus.PENDING, OneLinerStatus.RUNNING),
     ).update(
         status=OneLinerStatus.FAILED,
         error_message=(error or "One-liner generation failed")[:500],
