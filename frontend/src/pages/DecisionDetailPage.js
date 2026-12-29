@@ -565,23 +565,6 @@ const DecisionDetailPage = () => {
                   </div>
                 </span>
               )}
-
-              <button
-                type="button"
-                className="hero-verify-btn"
-                onClick={handleVerifyAmount}
-                disabled={verifyingAmount}
-                title={verifyingAmount
-                  ? t('decisionDetail.verifying')
-                  : t('decisionDetail.verifyAmount')}
-                aria-label={verifyingAmount
-                  ? t('decisionDetail.verifying')
-                  : t('decisionDetail.verifyAmount')}
-              >
-                {verifyingAmount
-                  ? <LoaderIcon className="hero-spin" size={14} />
-                  : <SearchIcon size={14} />}
-              </button>
             </div>
 
             <div className="amount-hero-meta">
@@ -594,6 +577,23 @@ const DecisionDetailPage = () => {
                 </span>
               )}
             </div>
+
+            <button
+              type="button"
+              className="hero-verify-btn"
+              onClick={handleVerifyAmount}
+              disabled={verifyingAmount}
+              title={verifyingAmount
+                ? t('decisionDetail.verifying')
+                : t('decisionDetail.verifyAmount')}
+              aria-label={verifyingAmount
+                ? t('decisionDetail.verifying')
+                : t('decisionDetail.verifyAmount')}
+            >
+              {verifyingAmount
+                ? <LoaderIcon className="hero-spin" size={14} />
+                : <SearchIcon size={14} />}
+            </button>
 
             {verifyResult === 'ok' && !decision.has_corrected_amounts && (
               <span className="verify-result-text">
@@ -612,7 +612,6 @@ const DecisionDetailPage = () => {
           <div className="hero-counterparts">
             {counterpartEntities.length > 0 && (
               <>
-                <span className="hero-counterparts-arrow" aria-hidden="true">→</span>
                 <span className="hero-counterparts-list">
                   {visibleCounterparts.map((rel, idx) => (
                     <React.Fragment key={`${rel.entity?.afm || 'entity'}-${idx}`}>
@@ -627,7 +626,7 @@ const DecisionDetailPage = () => {
                         <span className="hero-counterpart-name">
                           {rel.entity?.name || `AFM: ${rel.entity?.afm || '—'}`}
                         </span>
-                        {rel.total_amount > 0 && (
+                        {counterpartEntities.length > 1 && rel.total_amount > 0 && (
                           <span className="hero-counterpart-amount">
                             {formatAmount(rel.total_amount)}
                           </span>
@@ -760,7 +759,7 @@ const DecisionDetailPage = () => {
             <AlertIcon size={14} />
           ) : null
         }
-        defaultOpen={docStatus === 'COMPLETED'}
+        defaultOpen={false}
         className="document-content-collapsible"
       >
         {docLoading && !docContent && docStatus !== 'COMPLETED' ? (
