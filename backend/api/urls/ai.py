@@ -9,11 +9,14 @@ PREFIX = "ai/"
 
 from api.views.ai.ai_decisions import (
     estimate_one_liner,
+    estimate_one_liners,
     get_analysis,
     get_decision_status,
+    get_one_liners_status,
     request_amount_verification,
     request_extraction,
     request_one_liner,
+    request_one_liners_bulk,
     request_summary,
 )
 from api.views.ai.ai_interactions import (
@@ -56,6 +59,9 @@ urlpatterns = [
     # ``decision_ref`` is either the integer PK or the ΑΔΑ.
     path("decisions/<str:decision_ref>/extract/", request_extraction, name="ai_decision_extract"),
     path("decisions/<str:decision_ref>/summarize/", request_summary, name="ai_decision_summarize"),
+    path("decisions/one-liner/bulk/", request_one_liners_bulk, name="ai_decision_one_liner_bulk"),
+    path("decisions/one-liner/estimate/", estimate_one_liners, name="ai_decision_one_liner_estimate_bulk"),
+    path("decisions/one-liner/status/", get_one_liners_status, name="ai_decision_one_liner_status_bulk"),
     path("decisions/<str:decision_ref>/one-liner/", request_one_liner, name="ai_decision_one_liner"),
     path(
         "decisions/<str:decision_ref>/one-liner/estimate/",

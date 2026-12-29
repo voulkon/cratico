@@ -628,3 +628,441 @@ class TestDecisionStatusEndpoint:
     def test_unknown_decision_404(self, api_client):
         resp = api_client.get("/api/ai/decisions/999999/status/")
         assert resp.status_code == 404
+
+
+def _add_pricing(model):
+    from datetime import date
+
+    from core.models.ai_pricing import AIModelPricing
+
+    return AIModelPricing.objects.create(
+        provider="OPENROUTER",
+        model_name=model,
+        input_price=Decimal("1.00"),
+        output_price=Decimal("2.00"),
+        pricing_unit="PER_MILLION",
+        effective_date=date(2026, 1, 1),
+    )
+
+
+def _accept_ai(user):
+    user.ai_system_key_accepted = True
+    user.email_verified = True
+    user.save(update_fields=["ai_system_key_accepted", "email_verified"])
+
+
+class TestBulkOneLinerEstimateEndpoint:
+    def _post(self, client, body):
+        return client.post("/api/ai/decisions/one-liner/estimate/", body, format="json")
+
+    def test_sums_two_decisions_and_counts_subject_basis(
+        self, authenticated_client, decision, decision_type
+    ):
+        from django.conf import settings
+        from django.core.cache import cache
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        cache.clear()
+        _add_pricing(settings.AI_DEFAULT_MODEL)
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 200)
+        other = DecisionFactory(ada="ADA_EST2", decision_type=decision_type)
+
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id, other.id, decision.id]},
+        )
+
+        assert resp.status_code == 200
+        data = resp.data
+        assert data["decision_count"] == 2
+        assert data["requested_count"] == 2  # duplicate id collapsed
+        assert data["missing_ids"] == []
+        assert data["model"] == settings.AI_DEFAULT_MODEL
+        assert data["pricing_available"] is True
+        assert data["subject_basis_count"] == 1
+        assert len(data["items"]) == 2
+        assert [item["decision_id"] for item in data["items"]] == [
+            decision.id,
+            other.id,
+        ]
+        assert data["input_tokens"] == sum(item["input_tokens"] for item in data["items"])
+        assert data["system_tokens"] == sum(item["system_tokens"] for item in data["items"])
+        assert data["output_tokens"] == sum(item["output_tokens"] for item in data["items"])
+        total = sum(
+            (Decimal(item["estimated_cost_usd"]) for item in data["items"]),
+            Decimal("0"),
+        )
+        assert Decimal(data["estimated_cost_usd"]) == total
+
+    def test_missing_ids_are_reported(self, authenticated_client, decision):
+        from django.conf import settings
+        from django.core.cache import cache
+
+        cache.clear()
+        _add_pricing(settings.AI_DEFAULT_MODEL)
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id, 999999]},
+        )
+        assert resp.status_code == 200
+        assert resp.data["decision_count"] == 1
+        assert resp.data["requested_count"] == 2
+        assert resp.data["missing_ids"] == [999999]
+
+    def test_model_override_is_used(
+        self, authenticated_client, user, decision
+    ):
+        from django.core.cache import cache
+
+        cache.clear()
+        _add_pricing("qwen/qwen3.7-flash")
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id], "model": "qwen/qwen3.7-flash"},
+        )
+        assert resp.status_code == 200
+        assert resp.data["model"] == "qwen/qwen3.7-flash"
+        assert resp.data["items"][0]["model"] == "qwen/qwen3.7-flash"
+
+    def test_rejects_unlisted_model(self, authenticated_client, decision):
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id], "model": "openai/gpt-4o"},
+        )
+        assert resp.status_code == 400
+        assert resp.data["error"] == "model_not_allowed"
+
+    def test_rejects_empty_ids(self, authenticated_client):
+        resp = self._post(authenticated_client, {"decision_ids": []})
+        assert resp.status_code == 400
+        assert resp.data["error"] == "decision_ids is required"
+
+    def test_rejects_invalid_id(self, authenticated_client):
+        resp = self._post(authenticated_client, {"decision_ids": ["abc"]})
+        assert resp.status_code == 400
+        assert resp.data["error"] == "invalid_decision_id"
+
+    def test_rejects_too_many_ids(self, authenticated_client):
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": list(range(1, 502))},
+        )
+        assert resp.status_code == 400
+        assert resp.data["error"] == "too_many_decisions"
+
+    def test_reports_missing_pricing(self, authenticated_client, decision):
+        from django.core.cache import cache
+        from conftest import DocumentExtractionFactory
+
+        cache.clear()
+        DocumentExtractionFactory(decision=decision, raw_text="word " * 50)
+        with patch(
+            "core.ai_services.providers.openrouter.OpenRouterProvider.list_models",
+            return_value=[],
+        ):
+            resp = self._post(
+                authenticated_client, {"decision_ids": [decision.id]}
+            )
+        assert resp.status_code == 200
+        assert resp.data["pricing_available"] is False
+        assert resp.data["estimated_cost_usd"] is None
+        assert resp.data["input_cost_usd"] is None
+
+    def test_requires_authentication(self, api_client, decision):
+        resp = api_client.post(
+            "/api/ai/decisions/one-liner/estimate/",
+            {"decision_ids": [decision.id]},
+            format="json",
+        )
+        assert resp.status_code in (401, 403)
+
+
+class TestBulkOneLinerRequestEndpoint:
+    def _post(self, client, body):
+        return client.post("/api/ai/decisions/one-liner/bulk/", body, format="json")
+
+    def test_dispatches_one_task_for_missing_decisions(
+        self, authenticated_client, user, decision, decision_type
+    ):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        _accept_ai(user)
+        DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+        other = DecisionFactory(ada="ADA_BULK2", decision_type=decision_type)
+        DocumentExtractionFactory(decision=other, raw_text="y" * 200)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client,
+                {
+                    "decision_ids": [decision.id, other.id],
+                    "model": "qwen/qwen3.7-flash",
+                },
+            )
+
+        assert resp.status_code == 202
+        assert resp.data["status"] == "dispatched"
+        pending_rows = list(
+            DecisionOneLiner.objects.filter(status=OneLinerStatus.PENDING).order_by(
+                "decision_id"
+            )
+        )
+        assert [row.decision_id for row in pending_rows] == [
+            decision.id,
+            other.id,
+        ]
+        assert all(row.config.model == "qwen/qwen3.7-flash" for row in pending_rows)
+        assert all(row.requested_by_id == user.id for row in pending_rows)
+        assert resp.data["dispatched"] == [
+            {"decision_id": decision.id, "one_liner_id": pending_rows[0].id},
+            {"decision_id": other.id, "one_liner_id": pending_rows[1].id},
+        ]
+        mock_delay.assert_called_once_with(
+            items=[
+                {
+                    "decision_id": decision.id,
+                    "pending_one_liner_id": pending_rows[0].id,
+                },
+                {
+                    "decision_id": other.id,
+                    "pending_one_liner_id": pending_rows[1].id,
+                },
+            ],
+            user_id=user.id,
+            force=False,
+            model="qwen/qwen3.7-flash",
+        )
+
+    def test_skips_completed_unless_forced(
+        self, authenticated_client, user, decision, decision_type
+    ):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        _accept_ai(user)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+        _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+        other = DecisionFactory(ada="ADA_BULK3", decision_type=decision_type)
+        DocumentExtractionFactory(decision=other, raw_text="y" * 200)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client,
+                {"decision_ids": [decision.id, other.id]},
+            )
+
+        assert resp.status_code == 202
+        assert resp.data["skipped"] == [
+            {"decision_id": decision.id, "reason": "completed"}
+        ]
+        assert [item["decision_id"] for item in resp.data["dispatched"]] == [
+            other.id
+        ]
+        mock_delay.assert_called_once()
+        assert not DecisionOneLiner.objects.filter(
+            decision=decision, status=OneLinerStatus.PENDING
+        ).exists()
+
+    def test_force_dispatches_completed_decision(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        _accept_ai(user)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+        _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client,
+                {"decision_ids": [decision.id], "force": True},
+            )
+
+        assert resp.status_code == 202
+        assert resp.data["skipped"] == []
+        pending = DecisionOneLiner.objects.get(
+            decision=decision, status=OneLinerStatus.PENDING
+        )
+        assert pending.attempt >= 1
+        mock_delay.assert_called_once()
+
+    def test_skips_in_flight_decisions(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+        config = OneLinerConfig.get_or_create_for(**CONFIG_KWARGS)
+        DecisionOneLiner.objects.create(
+            decision=decision,
+            extraction=extraction,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.RUNNING,
+            requested_by=user,
+        )
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client,
+                {"decision_ids": [decision.id], "force": True},
+            )
+
+        assert resp.status_code == 200
+        assert resp.data["status"] == "nothing_to_do"
+        assert resp.data["skipped"] == [
+            {"decision_id": decision.id, "reason": "in_flight"}
+        ]
+        mock_delay.assert_not_called()
+
+    def test_all_skipped_does_not_run_preflight(
+        self, authenticated_client, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+        _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+
+        resp = self._post(authenticated_client, {"decision_ids": [decision.id]})
+
+        assert resp.status_code == 200
+        assert resp.data["status"] == "nothing_to_do"
+
+    def test_preflight_blocks_without_accepted_terms(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        user.ai_system_key_accepted = False
+        user.save(update_fields=["ai_system_key_accepted"])
+        DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ) as mock_delay:
+            resp = self._post(
+                authenticated_client, {"decision_ids": [decision.id]}
+            )
+
+        assert resp.status_code in (400, 403)
+        mock_delay.assert_not_called()
+
+    def test_reports_missing_ids(
+        self, authenticated_client, user, decision
+    ):
+        from conftest import DocumentExtractionFactory
+
+        _accept_ai(user)
+        DocumentExtractionFactory(decision=decision, raw_text="x" * 200)
+
+        with patch(
+            "core.tasks.tasks_decision_ai.generate_decisions_one_liners.delay"
+        ):
+            resp = self._post(
+                authenticated_client,
+                {"decision_ids": [decision.id, 999999]},
+            )
+
+        assert resp.status_code == 202
+        assert resp.data["missing"] == [999999]
+        assert [item["decision_id"] for item in resp.data["dispatched"]] == [
+            decision.id
+        ]
+
+    def test_rejects_unlisted_model(self, authenticated_client, decision):
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id], "model": "openai/gpt-4o"},
+        )
+        assert resp.status_code == 400
+        assert resp.data["error"] == "model_not_allowed"
+
+    def test_rejects_empty_ids(self, authenticated_client):
+        resp = self._post(authenticated_client, {"decision_ids": []})
+        assert resp.status_code == 400
+
+    def test_requires_authentication(self, api_client, decision):
+        resp = api_client.post(
+            "/api/ai/decisions/one-liner/bulk/",
+            {"decision_ids": [decision.id]},
+            format="json",
+        )
+        assert resp.status_code in (401, 403)
+
+
+class TestBulkOneLinerStatusEndpoint:
+    def _post(self, client, body):
+        return client.post("/api/ai/decisions/one-liner/status/", body, format="json")
+
+    def test_reports_in_flight_and_missing(
+        self, authenticated_client, user, decision, decision_type
+    ):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        done = _add_attempt(decision, extraction, text="Έτοιμο.", completed=True)
+        other = DecisionFactory(ada="ADA_STATUS2", decision_type=decision_type)
+        _add_attempt(
+            other,
+            None,
+            text=None,
+            status=OneLinerStatus.PENDING,
+            attempt=1,
+            user=user,
+        )
+
+        resp = self._post(
+            authenticated_client,
+            {"decision_ids": [decision.id, other.id, 999999]},
+        )
+
+        assert resp.status_code == 200
+        assert resp.data["in_flight_ids"] == [other.id]
+        assert resp.data["missing_ids"] == [999999]
+        by_id = {row["decision_id"]: row for row in resp.data["decisions"]}
+        assert by_id[decision.id]["one_liner_in_flight"] is False
+        assert by_id[decision.id]["one_liners"][0]["id"] == done.id
+        assert by_id[other.id]["one_liner_in_flight"] is True
+        assert by_id[other.id]["one_liners"][0]["status"] == "PENDING"
+
+    def test_hides_other_users_pending_row(
+        self, authenticated_client, decision
+    ):
+        from conftest import DocumentExtractionFactory, UserFactory
+
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        _add_attempt(decision, extraction, text="Έτοιμο.", completed=True, attempt=1)
+        _add_attempt(
+            decision,
+            extraction,
+            text=None,
+            status=OneLinerStatus.PENDING,
+            attempt=2,
+            user=UserFactory(),
+        )
+
+        resp = self._post(authenticated_client, {"decision_ids": [decision.id]})
+
+        assert resp.status_code == 200
+        assert resp.data["in_flight_ids"] == []
+        row = resp.data["decisions"][0]
+        assert [a["status"] for a in row["one_liners"]] == ["COMPLETED"]
+
+    def test_rejects_empty_ids(self, authenticated_client):
+        resp = self._post(authenticated_client, {"decision_ids": []})
+        assert resp.status_code == 400
+
+    def test_requires_authentication(self, api_client, decision):
+        resp = api_client.post(
+            "/api/ai/decisions/one-liner/status/",
+            {"decision_ids": [decision.id]},
+            format="json",
+        )
+        assert resp.status_code in (401, 403)

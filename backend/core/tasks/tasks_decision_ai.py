@@ -502,6 +502,22 @@ def generate_decision_one_liner(
     Returns:
         dict with decision_id, status, one_liner, one_liner_id, pipeline_run_id
     """
+    return _run_generate_decision_one_liner(
+        decision_id=decision_id,
+        user_id=user_id,
+        force=force,
+        pending_one_liner_id=pending_one_liner_id,
+        model=model,
+    )
+
+
+def _run_generate_decision_one_liner(
+    decision_id: int,
+    user_id: int,
+    force: bool = False,
+    pending_one_liner_id: int | None = None,
+    model: str | None = None,
+):
     from core.models.decisions import Decision
     from core.models.pipeline import RunStatus
     from core.services.pipeline_engine import PipelineContext, PipelineEngine
@@ -596,6 +612,56 @@ def generate_decision_one_liner(
         "cost_usd": str(run.total_cost_usd),
         "pipeline_run_id": run.id,
     }
+
+
+@shared_task(
+    bind=True,
+    max_retries=0,
+    task_soft_time_limit=EXTRACTION_SOFT_TIME_LIMIT,
+    task_time_limit=EXTRACTION_TIME_LIMIT,
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+)
+def generate_decisions_one_liners(
+    self,
+    items: list[dict],
+    user_id: int,
+    force: bool = False,
+    model: str | None = None,
+):
+    """Generate one-liners for a set of decisions, one decision at a time.
+
+    Each item is ``{"decision_id": int, "pending_one_liner_id": int | None}``.
+    A failure on one decision is recorded on its pending row and does not stop
+    the remaining decisions.
+    """
+    results = []
+    for item in items or []:
+        decision_id = item.get("decision_id")
+        pending_id = item.get("pending_one_liner_id")
+        try:
+            results.append(
+                _run_generate_decision_one_liner(
+                    decision_id=decision_id,
+                    user_id=user_id,
+                    force=force,
+                    pending_one_liner_id=pending_id,
+                    model=model,
+                )
+            )
+        except Exception as exc:
+            logger.exception(
+                f"generate_decisions_one_liners failed for decision {decision_id}: {exc}"
+            )
+            _fail_pending_one_liner(pending_id, str(exc))
+            results.append(
+                {
+                    "decision_id": decision_id,
+                    "status": "failed",
+                    "error": str(exc)[:300],
+                }
+            )
+    return {"results": results, "total": len(results)}
 
 
 def _get_or_create_simple_summary_pipeline():
