@@ -52,7 +52,7 @@ export function useDecisionOneLiner({
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
   }, []);
 
-  const requestOneLiner = useCallback(async (force = false) => {
+  const requestOneLiner = useCallback(async (force = false, model = null) => {
     const targetRef = requestRef ?? decisionRef;
     if (!targetRef) return undefined;
     try {
@@ -63,9 +63,12 @@ export function useDecisionOneLiner({
       if (timeoutRef.current) clearTimeout(timeoutRef.current);
       timeoutRef.current = setTimeout(stopAwaiting, 120000);
 
+      const payload = {};
+      if (force) payload.force = true;
+      if (model) payload.model = model;
       const response = await apiClient.post(
         `/ai/decisions/${targetRef}/one-liner/`,
-        force ? { force: true } : {}
+        payload
       );
       if (response?.data?.status === 'already_completed') {
         stopAwaiting();

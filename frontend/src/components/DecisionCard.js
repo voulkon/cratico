@@ -127,7 +127,9 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
   const oneLinerAttempts = oneLinerData ? oneLinerData.attempts : listOneLinerAttempts;
   const defaultOneLinerId = oneLinerData
     ? oneLinerData.defaultId
-    : (decision.default_one_liner?.id ?? (decision.one_liner ? 'list-one-liner' : null));
+    : (decision.default_one_liner?.id
+      ?? decision.one_liners?.[0]?.id
+      ?? (decision.one_liner ? 'list-one-liner' : null));
 
   const { requesting: oneLinerRequesting, requestOneLiner } = useDecisionOneLiner({
     decisionRef: decision.id,
@@ -136,11 +138,11 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
     errorMessage: t('decisionDetail.oneLinerFailed', 'One-liner generation failed'),
   });
 
-  const handleRequestOneLiner = () => {
+  const handleRequestOneLiner = (model = null) => {
     const hasCurrent = oneLinerAttempts.some(
       (a) => a.status === 'COMPLETED' && a.one_liner
     );
-    requestOneLiner(hasCurrent);
+    requestOneLiner(hasCurrent, model);
   };
 
   // Request extraction (reuse parent callback or direct call)
@@ -233,6 +235,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
         onRegenerate={handleRequestOneLiner}
         requesting={oneLinerRequesting}
         requiresAuth={isLoaded && !isSignedIn}
+        decisionRef={decision.id}
       />
 
       {/* Organization — first fact under the title, no icon */}

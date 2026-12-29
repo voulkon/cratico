@@ -40,9 +40,14 @@
 
 .app-dialog-actions {
   display: flex;
-  gap: var(--spacing-md);
-  justify-content: center;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--spacing-sm);
   margin-top: var(--spacing-xl);
+}
+
+.app-dialog-actions .app-dialog-btn {
+  width: 100%;
 }
 
 .app-dialog-btn {

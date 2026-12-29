@@ -438,9 +438,10 @@ const DecisionDetailPage = () => {
           variant="summary"
           attempts={oneLinerAttempts}
           defaultOneLinerId={decision.default_one_liner?.id}
-          onRegenerate={() => requestOneLiner(true)}
+          onRegenerate={(model) => requestOneLiner(true, model)}
           requesting={oneLinerRequesting}
           requiresAuth={isLoaded && !isSignedIn}
+          decisionRef={decision.id}
         />
 
         {hasDocumentActions && (
@@ -903,9 +904,10 @@ const DecisionDetailPage = () => {
         variant="history"
         attempts={oneLinerAttempts}
         defaultOneLinerId={decision.default_one_liner?.id}
-        onRegenerate={() => requestOneLiner(true)}
+        onRegenerate={(model) => requestOneLiner(true, model)}
         requesting={oneLinerRequesting}
         requiresAuth={isLoaded && !isSignedIn}
+        decisionRef={decision.id}
       />
 
       {/* Organizational Context — stat cards (Organization / Signers / Units) */}
