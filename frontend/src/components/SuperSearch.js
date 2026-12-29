@@ -12,12 +12,14 @@ const SuperSearch = ({
   onResultClick,
   showFullResults = true,
   autoFocus = false,
-  className = ""
+  className = "",
+  onActiveChange,
 }) => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [showResults, setShowResults] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState('all'); // 'all' or specific category name
@@ -67,6 +69,11 @@ const SuperSearch = ({
       inputRef.current.focus();
     }
   }, [autoFocus]);
+
+  const isActive = isFocused || showResults;
+  useEffect(() => {
+    onActiveChange?.(isActive);
+  }, [isActive, onActiveChange]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -447,6 +454,7 @@ const SuperSearch = ({
 
   // Handle input focus
   const handleInputFocus = async () => {
+    setIsFocused(true);
     // If there are already results from a previous search, show them
     if (results && query.trim()) {
       setShowResults(true);
@@ -505,6 +513,7 @@ const SuperSearch = ({
 
   // Handle input blur (with delay to allow clicks)
   const handleInputBlur = (e) => {
+    setIsFocused(false);
     // Check if the click target is within the results container
     const relatedTarget = e.relatedTarget;
     if (relatedTarget && resultsRef.current?.contains(relatedTarget)) {

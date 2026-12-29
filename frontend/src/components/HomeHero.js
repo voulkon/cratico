@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import SuperSearch from './SuperSearch';
@@ -9,9 +9,14 @@ import './HomeHero.css';
 const HomeHero = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchExpanded, setSearchExpanded] = useState(false);
 
   return (
-    <section className="hero-section">
+    <section
+      className={
+        'hero-section' + (searchExpanded ? ' hero-section--search-expanded' : '')
+      }
+    >
       <div className="hero-content">
         <div className="hero-brand">
           <LogoGlyph size={40} />
@@ -31,6 +36,7 @@ const HomeHero = () => {
             autoFocus={false}
             showFullResults={true}
             className="hero-super-search"
+            onActiveChange={setSearchExpanded}
           />
           <button
             className="homepage-browse-btn"
