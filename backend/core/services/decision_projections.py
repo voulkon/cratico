@@ -354,18 +354,32 @@ def build_one_liners_by_decision(decision_ids, prompt_kinds=None):
 
     one_liners_by_decision: dict = {}
     for row in rows:
-        if row.decision_id in one_liners_by_decision:
-            continue  # first row per decision = latest completed
-        one_liners_by_decision[row.decision_id] = {
+        serialized = {
+            "id": row.id,
+            "attempt": row.attempt,
+            "status": row.status,
             "one_liner": row.one_liner,
             "model": row.config.model,
             "prompt_kind": row.config.prompt_kind,
             "extraction_provider": (
                 row.extraction.extraction_provider if row.extraction else None
             ),
-            "attempt": row.attempt,
+            "cost_usd": str(row.cost_usd) if row.cost_usd is not None else None,
             "completed_at": row.completed_at,
         }
+        entry = one_liners_by_decision.get(row.decision_id)
+        if entry is None:
+            one_liners_by_decision[row.decision_id] = {
+                "one_liner": row.one_liner,
+                "model": row.config.model,
+                "prompt_kind": row.config.prompt_kind,
+                "extraction_provider": serialized["extraction_provider"],
+                "attempt": row.attempt,
+                "completed_at": row.completed_at,
+                "attempts": [serialized],
+            }
+        else:
+            entry["attempts"].append(serialized)
     return one_liners_by_decision
 
 
@@ -697,9 +711,9 @@ def paginate_decisions(
                 "uid": decision.organization.uid,
                 "label": decision.organization.label,
             }
-        decision_data["one_liner"] = (
-            one_liners_by_decision.get(decision.id, {}) or {}
-        ).get("one_liner")
+        one_liner_entry = one_liners_by_decision.get(decision.id, {}) or {}
+        decision_data["one_liner"] = one_liner_entry.get("one_liner")
+        decision_data["one_liners"] = one_liner_entry.get("attempts", [])
         results.append(decision_data)
 
     result = {
