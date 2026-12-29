@@ -141,28 +141,42 @@
 /* Collapse/Expand Toggle Button — matches .logo-link styling for uniformity */
 .controls-collapse-toggle {
   appearance: none;
-  background-color: transparent;
   border: none;
-  border-radius: var(--radius-md);
-  padding: var(--spacing-xs) var(--spacing-sm);
   cursor: pointer;
+  color: var(--text-color);
+  background-color: transparent;
+}
+
+/* Shared geometry + look for the logo and the collapse toggle.
+   Both use one fixed square token and no padding, so they always align
+   on the wrapper edge and render at the exact same size. */
+.top-controls-wrapper > .logo-link,
+.top-controls-wrapper > .controls-collapse-toggle {
+  box-sizing: border-box;
+  width: var(--top-controls-square-size);
+  height: var(--top-controls-square-size);
+  min-width: 0;
+  padding: 0;
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-color);
-  transition: all var(--transition-fast);
+  border-radius: var(--radius-md);
+  background-color: transparent;
   box-shadow: 0 2px 8px var(--shadow);
-  height: var(--top-controls-height);
-  min-width: var(--top-controls-height);
-  flex-shrink: 0;
+  opacity: 0.65;
+  transition: opacity var(--transition-fast), background-color var(--transition-fast), transform var(--transition-fast);
 }
 
-.controls-collapse-toggle:hover {
+.top-controls-wrapper > .logo-link:hover,
+.top-controls-wrapper > .controls-collapse-toggle:hover {
   background-color: var(--hover-bg);
+  opacity: 1;
   transform: translateY(-2px);
 }
 
-.controls-collapse-toggle:active {
+.top-controls-wrapper > .logo-link:active,
+.top-controls-wrapper > .controls-collapse-toggle:active {
   transform: translateY(0);
 }
 
@@ -207,12 +221,6 @@
 /* Ensure controls don't interfere with page content */
 .top-controls > * {
   box-shadow: 0 2px 8px var(--shadow);
-}
-
-/* The logo inside .top-controls-wrapper gets the same treatment */
-.top-controls-wrapper > .logo-link {
-  box-shadow: 0 2px 8px var(--shadow);
-  flex-shrink: 0;
 }
 
 @media (max-width: 768px) {

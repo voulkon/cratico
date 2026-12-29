@@ -19,6 +19,9 @@
   --top-band-height: 64px;
   --top-controls-height: calc(var(--top-band-height) - var(--spacing-md) - var(--spacing-sm));
   --top-controls-offset: var(--top-band-height);
+  /* Shared square size for the top-left logo and collapse toggle.
+     Both use this exact value so they stay aligned and the same size. */
+  --top-controls-square-size: calc(var(--top-controls-height) - var(--spacing-xs));
 
   /* Controls column — width of the right-hand controls strip.
      Expanded: sized so the widest SplitButton (90px) + toggle (44px) + gap (8px)
