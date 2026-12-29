@@ -188,6 +188,11 @@ html {
   --overlay-backdrop: rgba(0, 0, 0, 0.5);
   --z-modal: 9999;
 
+  /* Dialogs and form controls */
+  --dialog-width: 420px;
+  --dialog-width-lg: 500px;
+  --control-height: 42px;
+
   /* Fallbacks for tokens otherwise defined only inside a theme block, so an
      absent/unknown data-theme never strips shadows or borders. */
   --surface-color: var(--card-bg);

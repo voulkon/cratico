@@ -15,7 +15,7 @@
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   box-shadow: var(--card-shadow);
-  max-width: 420px;
+  max-width: var(--dialog-width);
   width: 100%;
   padding: var(--spacing-xxl);
 }
