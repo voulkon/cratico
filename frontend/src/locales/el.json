@@ -174,7 +174,6 @@
     "selectTimePeriod": "Επιλέξτε Χρονική Περίοδο",
     "allDecisions": "Όλες οι Αποφάσεις",
     "entityDecisions": "Αποφάσεις Οντότητας",
-    "search": "Αναζήτηση",
     "searchInDecisions": "Αναζήτηση σε αποφάσεις...",
     "mostRecent": "Πιο Πρόσφατες",
     "highestAmountFirst": "Υψηλότερο Ποσό Πρώτα",
@@ -613,7 +612,9 @@
     "invalidDate": "Εισάγετε έγκυρες ημερομηνίες",
     "openCalendar": "Άνοιγμα ημερολογίου",
     "scrollLeft": "Κύλιση περιόδων αριστερά",
-    "scrollRight": "Κύλιση περιόδων δεξιά"
+    "scrollRight": "Κύλιση περιόδων δεξιά",
+    "startDate": "Ημερομηνία έναρξης",
+    "endDate": "Ημερομηνία λήξης"
   },
   "companyPersonsTable": {
     "sectionTitle": "Διοίκηση / Εκπρόσωποι",

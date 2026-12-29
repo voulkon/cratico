@@ -174,7 +174,6 @@
     "selectTimePeriod": "Select Time Period",
     "allDecisions": "All Decisions",
     "entityDecisions": "Entity Decisions",
-    "search": "Search",
     "searchInDecisions": "Search in decisions...",
     "mostRecent": "Most Recent",
     "highestAmountFirst": "Highest Amount First",
@@ -612,7 +611,9 @@
     "invalidDate": "Please enter valid dates",
     "openCalendar": "Open calendar",
     "scrollLeft": "Scroll periods left",
-    "scrollRight": "Scroll periods right"
+    "scrollRight": "Scroll periods right",
+    "startDate": "Start date",
+    "endDate": "End date"
   },
   "companyPersonsTable": {
     "sectionTitle": "Administration / Representatives",
