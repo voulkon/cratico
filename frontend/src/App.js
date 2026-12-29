@@ -90,7 +90,7 @@ function AuthenticatedApp({ controlsLayout }) {
     if (location.pathname === '/library') {
       setIsCollapsed(true);
     }
-  }, [location.pathname]);
+  }, [location.pathname, location.key]);
 
   const handleToggleCollapse = () => {
     setIsCollapsed(prev => !prev);

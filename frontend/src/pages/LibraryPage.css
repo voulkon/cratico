@@ -2,6 +2,10 @@
 
 .library-page {
   display: flex;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
   /* Full viewport height minus the spacer that App.js injects above this page */
   height: calc(100vh - var(--top-controls-offset));
   background-color: var(--bg-color);
@@ -11,6 +15,8 @@
 /* === FOLDERS SIDEBAR === */
 .library-folders-sidebar {
   width: 280px;
+  flex: 0 0 280px;
+  min-width: 0;
   border-right: 1px solid var(--border-color);
   padding: var(--spacing-xl);
   overflow-y: auto;
@@ -219,7 +225,8 @@
 
 /* === BOOKMARKS CENTER === */
 .library-bookmarks-main {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: var(--spacing-xl);
   overflow-y: auto;
 }
@@ -228,6 +235,8 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
   margin-bottom: var(--spacing-xl);
 }
 
@@ -273,11 +282,13 @@
 /* Bookmarks Grid */
 .library-bookmarks-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--spacing-md);
 }
 
 .library-bookmark-card-wrapper {
   position: relative;
+  min-width: 0;
 }
 
 .library-bookmark-card-wrapper.drop-before::before,
@@ -312,6 +323,7 @@
 
 .library-bookmark-card {
   position: relative;
+  min-width: 0;
   padding: var(--spacing-lg);
   background-color: var(--card-bg);
   border: 1px solid var(--border-color);
@@ -339,6 +351,7 @@
   display: flex;
   align-items: stretch;
   gap: var(--spacing-md);
+  min-width: 0;
 }
 
 .library-bookmark-grip {
@@ -367,14 +380,19 @@
 .library-bookmark-main {
   display: flex;
   align-items: flex-start;
+  flex-wrap: wrap;
   gap: var(--spacing-md);
+  min-width: 0;
 }
 
 .library-bookmark-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: var(--spacing-xs);
   flex-shrink: 0;
+  margin-left: auto;
 }
 
 .library-bookmark-footer {
@@ -535,7 +553,7 @@
 }
 
 .library-bookmark-info {
-  flex: 1;
+  flex: 1 1 180px;
   min-width: 0;
 }
 
@@ -735,6 +753,8 @@
 /* === BOOKMARK EDITOR (RIGHT PANEL) === */
 .library-editor-panel {
   width: 400px;
+  flex: 0 1 400px;
+  min-width: 0;
   border-left: 1px solid var(--border-color);
   padding: var(--spacing-xl);
   overflow-y: auto;
@@ -940,26 +960,55 @@
 
 /* === RESPONSIVE === */
 @media (max-width: 1024px) {
+  .library-folders-sidebar {
+    width: 220px;
+    flex-basis: 220px;
+  }
+
   .library-editor-panel {
-    width: 320px;
+    width: 300px;
+    flex-basis: 300px;
   }
 }
 
 @media (max-width: 768px) {
   .library-page {
     flex-direction: column;
+    height: auto;
+    min-height: calc(100vh - var(--top-controls-offset));
   }
 
   .library-folders-sidebar {
     width: 100%;
+    flex: 0 0 auto;
     border-right: none;
     border-bottom: 1px solid var(--border-color);
     max-height: 200px;
   }
 
+  .library-bookmarks-main {
+    flex: 1 1 auto;
+    padding: var(--spacing-lg);
+    overflow-y: visible;
+  }
+
   .library-editor-panel {
     width: 100%;
+    flex: 0 0 auto;
     border-left: none;
     border-top: 1px solid var(--border-color);
+    overflow-y: visible;
+  }
+
+  .library-bookmark-card {
+    padding: var(--spacing-md);
+  }
+
+  .library-bookmark-card-content {
+    gap: var(--spacing-sm);
+  }
+
+  .library-bookmark-actions {
+    width: 100%;
   }
 }
