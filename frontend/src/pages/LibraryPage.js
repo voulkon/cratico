@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Folder,
@@ -12,22 +12,15 @@ import {
   Eye,
   ArrowRight,
   Plus,
-  Share2,
   Globe,
   GlobeLock
 } from 'lucide-react';
-import {
-  getBookmarks,
-  getFolders,
-  createFolder,
-  updateFolder,
-  deleteFolder,
-  updateBookmark,
-  deleteBookmark,
-  toggleBookmarkPublic,
-  toggleFolderPublic
-} from '../api/bookmarks';
+import { updateBookmark, deleteBookmark } from '../api/bookmarks';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
+import useLibraryData from '../hooks/useLibraryData';
+import useFolderModal from '../hooks/useFolderModal';
+import useShareLinks from '../hooks/useShareLinks';
+import FolderModal from '../components/FolderModal';
 import './LibraryPage.css';
 
 /**
@@ -38,79 +31,67 @@ export default function LibraryPage() {
   useDocumentTitle('Library');
   const navigate = useNavigate();
 
+  // Data
+  const { folders, bookmarks, isLoading, loadData, loadBookmarks } = useLibraryData();
+  const {
+    showFolderModal,
+    editingFolder,
+    folderFormData,
+    openFolderModal,
+    closeFolderModal,
+    updateFormField,
+    saveFolder,
+    handleDeleteFolder: deleteFolderAndRefresh,
+  } = useFolderModal({ onFolderChange: loadData });
+
   // State
-  const [folders, setFolders] = useState([]);
-  const [bookmarks, setBookmarks] = useState([]);
   const [selectedFolder, setSelectedFolder] = useState(null);
   const [selectedBookmark, setSelectedBookmark] = useState(null);
   const [viewMode, setViewMode] = useState('all'); // 'all', 'favorites', 'recent'
-  const [isLoading, setIsLoading] = useState(true);
-  const [shareFeedback, setShareFeedback] = useState(null); // { id, type, slug }
 
-  // Clear share feedback after 3s
-  useEffect(() => {
-    if (shareFeedback) {
-      const timer = setTimeout(() => setShareFeedback(null), 3000);
-      return () => clearTimeout(timer);
+  const refreshBookmarks = useCallback(async () => {
+    const params = {};
+    if (selectedFolder) {
+      params.folder = selectedFolder.id;
     }
-  }, [shareFeedback]);
+    if (viewMode === 'favorites') {
+      params.favorites = 'true';
+    }
+    const sortRecent = viewMode === 'recent'
+      ? (data) => [...data].sort(
+          (a, b) => new Date(b.last_visited || b.updated_at) - new Date(a.last_visited || a.updated_at)
+        )
+      : undefined;
+    await loadBookmarks(params, sortRecent);
+  }, [selectedFolder, viewMode, loadBookmarks]);
 
-  // Modal states
-  const [showFolderModal, setShowFolderModal] = useState(false);
-  const [editingFolder, setEditingFolder] = useState(null);
-  const [folderFormData, setFolderFormData] = useState({
-    name: '',
-    description: '',
-    color: '',
-    icon: ''
+  const {
+    shareFeedback,
+    copyBookmarkLink,
+    copyFolderLink,
+    unshareBookmark,
+    unshareFolder,
+  } = useShareLinks({
+    onBookmarksChange: (bookmark) => {
+      refreshBookmarks();
+      if (selectedBookmark?.id === bookmark.id) {
+        setSelectedBookmark({ ...bookmark, is_public: false });
+      }
+    },
+    onFoldersChange: () => {
+      loadData();
+    },
   });
 
   useEffect(() => {
     loadData();
-  }, []);
+    // eslint-disable-next-line no-restricted-syntax
+  }, [loadData]);
 
   useEffect(() => {
-    loadBookmarks();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFolder, viewMode]);
-
-  async function loadData() {
-    setIsLoading(true);
-    try {
-      const [foldersData, bookmarksData] = await Promise.all([
-        getFolders(),
-        getBookmarks()
-      ]);
-      setFolders(foldersData);
-      setBookmarks(bookmarksData);
-    } catch (error) {
-      console.error('Failed to load data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }
-
-  async function loadBookmarks() {
-    try {
-      const params = {};
-      if (selectedFolder) {
-        params.folder = selectedFolder.id;
-      }
-      if (viewMode === 'favorites') {
-        params.favorites = 'true';
-      }
-      const data = await getBookmarks(params);
-
-      // Sort by recent if in recent mode
-      if (viewMode === 'recent') {
-        data.sort((a, b) => new Date(b.last_visited || b.updated_at) - new Date(a.last_visited || a.updated_at));
-      }
-
-      setBookmarks(data);
-    } catch (error) {
-      console.error('Failed to load bookmarks:', error);
-    }
-  }
+    refreshBookmarks();
+    // eslint-disable-next-line no-restricted-syntax
+  }, [refreshBookmarks]);
 
   function handleFolderClick(folder) {
     setSelectedFolder(folder?.id === selectedFolder?.id ? null : folder);
@@ -128,7 +109,7 @@ export default function LibraryPage() {
   async function handleToggleFavorite(bookmark) {
     try {
       await updateBookmark(bookmark.id, { is_favorite: !bookmark.is_favorite });
-      loadBookmarks();
+      refreshBookmarks();
       if (selectedBookmark?.id === bookmark.id) {
         setSelectedBookmark({ ...bookmark, is_favorite: !bookmark.is_favorite });
       }
@@ -141,7 +122,7 @@ export default function LibraryPage() {
     if (!window.confirm('Delete this bookmark?')) return;
     try {
       await deleteBookmark(bookmarkId);
-      loadBookmarks();
+      refreshBookmarks();
       if (selectedBookmark?.id === bookmarkId) {
         setSelectedBookmark(null);
       }
@@ -150,28 +131,10 @@ export default function LibraryPage() {
     }
   }
 
-  function openFolderModal(folder = null) {
-    setEditingFolder(folder);
-    setFolderFormData(folder || {
-      name: '',
-      description: '',
-      color: '',
-      icon: ''
-    });
-    setShowFolderModal(true);
-  }
-
   async function handleSaveFolder() {
     try {
-      if (editingFolder) {
-        await updateFolder(editingFolder.id, folderFormData);
-      } else {
-        await createFolder(folderFormData);
-      }
-      setShowFolderModal(false);
-      loadData();
+      await saveFolder();
     } catch (error) {
-      console.error('Failed to save folder:', error);
       alert('Failed to save folder: ' + error.message);
     }
   }
@@ -179,87 +142,12 @@ export default function LibraryPage() {
   async function handleDeleteFolder(folderId) {
     if (!window.confirm('Delete this folder? Bookmarks will be moved to root.')) return;
     try {
-      await deleteFolder(folderId);
+      await deleteFolderAndRefresh(folderId);
       if (selectedFolder?.id === folderId) {
         setSelectedFolder(null);
       }
-      loadData();
     } catch (error) {
       console.error('Failed to delete folder:', error);
-    }
-  }
-
-  // ── Share handlers ─────────────────────────────────────────────
-
-  async function copyShareUrl(url) {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      const input = document.createElement('input');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-    }
-  }
-
-  async function handleBookmarkGlobeClick(bookmark, e) {
-    e.stopPropagation();
-    try {
-      if (bookmark.is_public) {
-        // Public – copy the URL
-        const url = `${window.location.origin}/share/bookmark/${bookmark.public_slug}`;
-        await copyShareUrl(url);
-        setShareFeedback({ id: bookmark.id, type: 'bookmark', slug: bookmark.public_slug });
-      } else {
-        // Private – inform the user it's not shared
-        setShareFeedback({ id: bookmark.id, type: 'bookmark', slug: null, notShared: true });
-      }
-    } catch (error) {
-      console.error('Failed to handle bookmark globe click:', error);
-    }
-  }
-
-  async function handleUnshareBookmark(bookmark, e) {
-    e.stopPropagation();
-    try {
-      await toggleBookmarkPublic(bookmark.id, false);
-      setShareFeedback(null);
-      loadBookmarks();
-      if (selectedBookmark?.id === bookmark.id) {
-        setSelectedBookmark({ ...bookmark, is_public: false });
-      }
-    } catch (error) {
-      console.error('Failed to unshare bookmark:', error);
-    }
-  }
-
-  async function handleFolderGlobeClick(folder, e) {
-    e.stopPropagation();
-    try {
-      if (folder.is_public) {
-        // Public – copy the URL
-        const url = `${window.location.origin}/share/folder/${folder.public_slug}`;
-        await copyShareUrl(url);
-        setShareFeedback({ id: folder.id, type: 'folder', slug: folder.public_slug });
-      } else {
-        // Private – inform the user it's not shared
-        setShareFeedback({ id: folder.id, type: 'folder', slug: null, notShared: true });
-      }
-    } catch (error) {
-      console.error('Failed to handle folder globe click:', error);
-    }
-  }
-
-  async function handleUnshareFolder(folder, e) {
-    e.stopPropagation();
-    try {
-      await toggleFolderPublic(folder.id, false);
-      setShareFeedback(null);
-      loadData();
-    } catch (error) {
-      console.error('Failed to unshare folder:', error);
     }
   }
 
@@ -333,7 +221,7 @@ export default function LibraryPage() {
               </div>
               <div className="library-folder-actions">
                 <button
-                  onClick={(e) => handleFolderGlobeClick(folder, e)}
+                  onClick={(e) => copyFolderLink(folder, e)}
                   className={`library-folder-action-btn ${folder.is_public ? 'shared' : ''}`}
                   title={folder.is_public ? 'Copy share link' : 'Not shared'}
                 >
@@ -349,7 +237,7 @@ export default function LibraryPage() {
                         <span>Link copied!</span>
                         <button
                           className="library-share-feedback-unshare"
-                          onClick={(e) => handleUnshareFolder(folder, e)}
+                          onClick={(e) => unshareFolder(folder, e)}
                         >
                           Make private
                         </button>
@@ -424,7 +312,7 @@ export default function LibraryPage() {
                   </button>
 
                   <button
-                    onClick={(e) => handleBookmarkGlobeClick(bookmark, e)}
+                    onClick={(e) => copyBookmarkLink(bookmark, e)}
                     className={`library-bookmark-share-btn ${bookmark.is_public ? 'shared' : ''}`}
                     title={bookmark.is_public ? 'Copy share link' : 'Not shared'}
                   >
@@ -441,7 +329,7 @@ export default function LibraryPage() {
                           <span>Link copied!</span>
                           <button
                             className="library-share-feedback-unshare"
-                            onClick={(e) => handleUnshareBookmark(bookmark, e)}
+                            onClick={(e) => unshareBookmark(bookmark, e)}
                           >
                             Make private
                           </button>
@@ -507,7 +395,7 @@ export default function LibraryPage() {
           folders={folders}
           onSave={async (updates) => {
             await updateBookmark(selectedBookmark.id, updates);
-            loadBookmarks();
+            refreshBookmarks();
             setSelectedBookmark({ ...selectedBookmark, ...updates });
           }}
           onDelete={() => handleDeleteBookmark(selectedBookmark.id)}
@@ -515,60 +403,14 @@ export default function LibraryPage() {
         />
       )}
 
-      {/* Folder Modal */}
       {showFolderModal && (
-        <div className="library-modal-overlay" onClick={() => setShowFolderModal(false)}>
-          <div className="library-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="library-modal-title">
-              {editingFolder ? 'Edit Folder' : 'New Folder'}
-            </h3>
-
-            <div className="library-form-group">
-              <label className="library-form-label">
-                Name *
-              </label>
-              <input
-                type="text"
-                value={folderFormData.name}
-                onChange={(e) => setFolderFormData({ ...folderFormData, name: e.target.value })}
-                className="library-form-input"
-                placeholder="Work Research"
-              />
-            </div>
-
-            <div className="library-form-group">
-              <label className="library-form-label">
-                Description
-              </label>
-              <textarea
-                value={folderFormData.description}
-                onChange={(e) => setFolderFormData({ ...folderFormData, description: e.target.value })}
-                className="library-form-textarea"
-                placeholder="Optional description..."
-              />
-            </div>
-
-            <div className="library-form-actions">
-              <button
-                onClick={() => setShowFolderModal(false)}
-                className="library-form-btn secondary"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleSaveFolder}
-                disabled={!folderFormData.name.trim()}
-                className="library-form-btn"
-                style={{
-                  opacity: folderFormData.name.trim() ? 1 : 0.5,
-                  cursor: folderFormData.name.trim() ? 'pointer' : 'not-allowed'
-                }}
-              >
-                {editingFolder ? 'Save' : 'Create'}
-              </button>
-            </div>
-          </div>
-        </div>
+        <FolderModal
+          editingFolder={editingFolder}
+          formData={folderFormData}
+          onFieldChange={updateFormField}
+          onSave={handleSaveFolder}
+          onClose={closeFolderModal}
+        />
       )}
     </div>
   );

@@ -362,7 +362,12 @@
     "makePublic": "Make public",
     "makePrivate": "Make private",
     "linkCopied": "Link copied!",
-    "notShared": "Not public – make public to share"
+    "notShared": "Not public – make public to share",
+    "icon": "Icon",
+    "color": "Color",
+    "cancel": "Cancel",
+    "save": "Save",
+    "create": "Create"
   },
   "auth": {
     "signInRequired": "Please sign in to access this feature",

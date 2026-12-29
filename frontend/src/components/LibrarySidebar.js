@@ -1,18 +1,13 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import {
-  getBookmarks,
-  getFolders,
-  updateBookmark,
-  deleteBookmark,
-  toggleBookmarkPublic,
-  toggleFolderPublic,
-} from '../api/bookmarks';
+import { updateBookmark, deleteBookmark } from '../api/bookmarks';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useAuth } from '../contexts/AuthContext';
 import useLibrarySidebarResize from '../hooks/useLibrarySidebarResize';
 import useFolderModal from '../hooks/useFolderModal';
+import useLibraryData from '../hooks/useLibraryData';
+import useShareLinks from '../hooks/useShareLinks';
+import FolderModal from './FolderModal';
 import './LibrarySidebar.css';
 import {
   LibraryIconInSidebar,
@@ -44,6 +39,9 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
   const { isSignedIn, isLoaded } = useAuth();
 
   // Custom hooks
+  const { folders, bookmarks, isLoading, loadData } = useLibraryData({
+    onBookmarksLoaded: onBookmarkCountChange,
+  });
   const { sidebarRef, resizeHandleRef, isResizing, handleResizeStart } = useLibrarySidebarResize();
   const {
     showFolderModal,
@@ -55,32 +53,34 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     saveFolder,
     handleDeleteFolder: deleteFolderAndRefresh,
   } = useFolderModal({ onFolderChange: loadData });
+  const {
+    shareFeedback,
+    copyBookmarkLink,
+    copyFolderLink,
+    toggleBookmarkPublicState,
+    toggleFolderPublicState,
+    unshareBookmark,
+    unshareFolder,
+  } = useShareLinks({ onBookmarksChange: loadData, onFoldersChange: loadData });
 
   // State
-  const [folders, setFolders] = useState([]);
-  const [bookmarks, setBookmarks] = useState([]);
   const [expandedFolders, setExpandedFolders] = useState(new Set());
   const [viewMode, setViewMode] = useState('all'); // 'all', 'favorites', 'recent'
-  const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedBookmark, setExpandedBookmark] = useState(null);
   const [dragOverFolderId, setDragOverFolderId] = useState(null); // which folder is being hovered during drag
   const [draggingBookmarkId, setDraggingBookmarkId] = useState(null);
   const [editingTitleId, setEditingTitleId] = useState(null); // which bookmark's title is being edited inline
   const [titleDraft, setTitleDraft] = useState(''); // draft value for inline title edit
-  const [shareFeedback, setShareFeedback] = useState(null); // { id, type: 'bookmark'|'folder', slug }
-  const shareTimeoutRef = useRef(null);
   const notesDraftRef = useRef({});
   const titleInputRef = useRef(null); // ref to the inline title input
-  const loadDataRef = useRef(loadData);
-  loadDataRef.current = loadData; // keep ref in sync for callbacks
 
   useEffect(() => {
     if (isOpen && isLoaded && isSignedIn) {
       loadData();
     }
-    // eslint-disable-next-line
-  }, [isOpen, isSignedIn, isLoaded]);
+    // eslint-disable-next-line no-restricted-syntax
+  }, [isOpen, isSignedIn, isLoaded, loadData]);
 
   // Auto-expand all folders on first load
   useEffect(() => {
@@ -89,23 +89,6 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     }
     // eslint-disable-next-line
   }, [folders]);
-
-  async function loadData() {
-    setIsLoading(true);
-    try {
-      const [foldersData, bookmarksData] = await Promise.all([
-        getFolders(),
-        getBookmarks()
-      ]);
-      setFolders(foldersData);
-      setBookmarks(bookmarksData);
-      onBookmarkCountChange?.(bookmarksData.length);
-    } catch (error) {
-      console.error('Failed to load data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }
 
   // ── Filtering & grouping ──────────────────────────────────────────
 
@@ -182,10 +165,10 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         if (targetFolderId) {
           setExpandedFolders(prev => new Set([...prev, targetFolderId]));
         }
-        loadDataRef.current();
+        loadData();
       })
       .catch(console.error);
-  }, []);
+  }, [loadData]);
 
   // ── Folder toggle ─────────────────────────────────────────────────
 
@@ -310,110 +293,6 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
     }
   }
 
-  // ── Share / Make public ───────────────────────────────────────────
-
-  function buildShareUrl(type, slug) {
-    return `${window.location.origin}/share/${type}/${slug}`;
-  }
-
-  async function copyShareUrl(url) {
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      const input = document.createElement('input');
-      input.value = url;
-      document.body.appendChild(input);
-      input.select();
-      document.execCommand('copy');
-      document.body.removeChild(input);
-    }
-  }
-
-  async function handleToggleBookmarkPublic(bookmark, e) {
-    e.stopPropagation();
-    try {
-      await toggleBookmarkPublic(bookmark.id, !bookmark.is_public);
-      setShareFeedback(null);
-      loadData();
-    } catch (error) {
-      console.error('Failed to toggle bookmark public:', error);
-    }
-  }
-
-  async function handleCopyBookmarkUrl(bookmark, e) {
-    e.stopPropagation();
-    try {
-      if (bookmark.is_public) {
-        const url = buildShareUrl('bookmark', bookmark.public_slug);
-        await copyShareUrl(url);
-        setShareFeedback({ id: bookmark.id, type: 'bookmark', slug: bookmark.public_slug });
-      } else {
-        setShareFeedback({ id: bookmark.id, type: 'bookmark', notShared: true });
-      }
-    } catch (error) {
-      console.error('Failed to copy bookmark URL:', error);
-    }
-  }
-
-  async function handleUnshareBookmark(bookmark, e) {
-    e.stopPropagation();
-    try {
-      await toggleBookmarkPublic(bookmark.id, false);
-      setShareFeedback(null);
-      loadData();
-    } catch (error) {
-      console.error('Failed to unshare bookmark:', error);
-    }
-  }
-
-  async function handleToggleFolderPublic(folder, e) {
-    e.stopPropagation();
-    try {
-      await toggleFolderPublic(folder.id, !folder.is_public);
-      setShareFeedback(null);
-      loadData();
-    } catch (error) {
-      console.error('Failed to toggle folder public:', error);
-    }
-  }
-
-  async function handleCopyFolderUrl(folder, e) {
-    e.stopPropagation();
-    try {
-      if (folder.is_public) {
-        const url = buildShareUrl('folder', folder.public_slug);
-        await copyShareUrl(url);
-        setShareFeedback({ id: folder.id, type: 'folder', slug: folder.public_slug });
-      } else {
-        setShareFeedback({ id: folder.id, type: 'folder', notShared: true });
-      }
-    } catch (error) {
-      console.error('Failed to copy folder URL:', error);
-    }
-  }
-
-  async function handleUnshareFolder(folder, e) {
-    e.stopPropagation();
-    try {
-      await toggleFolderPublic(folder.id, false);
-      setShareFeedback(null);
-      loadData();
-    } catch (error) {
-      console.error('Failed to unshare folder:', error);
-    }
-  }
-
-  // Clear share feedback after 3s
-  useEffect(() => {
-    if (shareFeedback) {
-      if (shareTimeoutRef.current) clearTimeout(shareTimeoutRef.current);
-      shareTimeoutRef.current = setTimeout(() => setShareFeedback(null), 3000);
-    }
-    return () => {
-      if (shareTimeoutRef.current) clearTimeout(shareTimeoutRef.current);
-    };
-  }, [shareFeedback]);
-
   // ── Render a single bookmark row ──────────────────────────────────
 
   function renderBookmarkRow(bookmark, isInFolder = false) {
@@ -481,7 +360,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
           {/* Public/Private toggle – always visible globe */}
           <button
             className={`bookmark-globe-toggle-btn ${bookmark.is_public ? 'public' : 'private'}`}
-            onClick={(e) => handleToggleBookmarkPublic(bookmark, e)}
+            onClick={(e) => toggleBookmarkPublicState(bookmark, e)}
             title={bookmark.is_public ? t('library.makePrivate') : t('library.makePublic')}
           >
             {bookmark.is_public ? <GlobeIcon size={16} /> : <GlobeLockIcon size={16} />}
@@ -490,7 +369,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
           {/* Share – always visible; copies URL when public, informs when private */}
           <button
             className="bookmark-share-btn"
-            onClick={(e) => handleCopyBookmarkUrl(bookmark, e)}
+            onClick={(e) => copyBookmarkLink(bookmark, e)}
             title={t('library.copyLink')}
           >
             <Share2Icon size={14} />
@@ -551,7 +430,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
                 <span>{t('library.linkCopied')}</span>
                 <button
                   className="share-feedback-unshare"
-                  onClick={(e) => handleUnshareBookmark(bookmark, e)}
+                  onClick={(e) => unshareBookmark(bookmark, e)}
                 >
                   {t('library.unshare')}
                 </button>
@@ -596,7 +475,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
           {/* Public/Private toggle – always visible globe */}
           <button
             className={`folder-globe-toggle-btn ${folder.is_public ? 'public' : 'private'}`}
-            onClick={(e) => handleToggleFolderPublic(folder, e)}
+            onClick={(e) => toggleFolderPublicState(folder, e)}
             title={folder.is_public ? t('library.makePrivate') : t('library.makePublic')}
           >
             {folder.is_public ? <GlobeIcon size={14} /> : <GlobeLockIcon size={14} />}
@@ -605,7 +484,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
           {/* Share – always visible; copies URL when public, informs when private */}
           <button
             className="folder-share-btn"
-            onClick={(e) => handleCopyFolderUrl(folder, e)}
+            onClick={(e) => copyFolderLink(folder, e)}
             title={t('library.copyLink')}
           >
             <Share2Icon size={12} />
@@ -647,7 +526,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
                     <span>{t('library.linkCopied')}</span>
                     <button
                       className="share-feedback-unshare"
-                      onClick={(e) => handleUnshareFolder(folder, e)}
+                      onClick={(e) => unshareFolder(folder, e)}
                     >
                       {t('library.unshare')}
                     </button>
@@ -781,71 +660,14 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         </div>
       </div>
 
-      {/* Folder Modal - rendered via portal */}
-      {showFolderModal && createPortal(
-        <div className="library-modal-overlay" onClick={closeFolderModal}>
-          <div className="library-modal" onClick={(e) => e.stopPropagation()}>
-          <h3 className="modal-title">{editingFolder ? t('library.editFolder') : t('library.newFolder')}</h3>
-
-          <div className="modal-field">
-            <label className="modal-label">{t('library.nameRequired')}</label>
-              <input
-                type="text"
-                value={folderFormData.name}
-                onChange={(e) => updateFormField('name', e.target.value)}
-                className="modal-input"
-                placeholder="Work Research"
-              />
-            </div>
-
-            <div className="modal-field">
-            <label className="modal-label">{t('library.description')}</label>
-            <textarea
-              value={folderFormData.description}
-              onChange={(e) => updateFormField('description', e.target.value)}
-              className="modal-textarea"
-              placeholder={t('library.descriptionPlaceholder')}
-              />
-            </div>
-
-            <div className="modal-row">
-              <div className="modal-field">
-                <label className="modal-label">Icon</label>
-                <input
-                  type="text"
-                  value={folderFormData.icon}
-                  onChange={(e) => updateFormField('icon', e.target.value)}
-                  className="modal-input"
-                  placeholder="📁"
-                />
-              </div>
-
-              <div className="modal-field">
-                <label className="modal-label">Color</label>
-                <input
-                  type="color"
-                  value={folderFormData.color}
-                  onChange={(e) => updateFormField('color', e.target.value)}
-                  className="modal-color"
-                />
-              </div>
-            </div>
-
-            <div className="modal-actions">
-              <button className="modal-btn modal-btn-cancel" onClick={closeFolderModal}>
-                Cancel
-              </button>
-              <button
-                className="modal-btn modal-btn-primary"
-                onClick={saveFolder}
-                disabled={!folderFormData.name.trim()}
-              >
-                {editingFolder ? 'Save' : 'Create'}
-              </button>
-            </div>
-          </div>
-        </div>,
-        document.body
+      {showFolderModal && (
+        <FolderModal
+          editingFolder={editingFolder}
+          formData={folderFormData}
+          onFieldChange={updateFormField}
+          onSave={saveFolder}
+          onClose={closeFolderModal}
+        />
       )}
     </>
   );

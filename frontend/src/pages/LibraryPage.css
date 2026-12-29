@@ -678,47 +678,7 @@
   margin-bottom: var(--spacing-xs);
 }
 
-/* === MODAL === */
-.library-modal-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background-color: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-}
 
-.library-modal {
-  background-color: var(--card-bg);
-  border-radius: var(--radius-lg);
-  padding: var(--spacing-xxl);
-  width: 90%;
-  max-width: 500px;
-  max-height: 80vh;
-  overflow: auto;
-  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
-}
-
-.library-modal-title {
-  margin-top: 0;
-  margin-bottom: var(--spacing-xl);
-  font-size: var(--font-xl);
-  font-weight: var(--font-bold);
-  color: var(--text-color);
-}
-
-.library-modal-form-row {
-  display: flex;
-  gap: var(--spacing-lg);
-}
-
-.library-modal-form-row .library-form-group {
-  flex: 1;
-}
 
 /* Color Input */
 .library-color-input {
