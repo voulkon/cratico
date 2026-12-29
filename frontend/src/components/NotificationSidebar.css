@@ -82,8 +82,16 @@
 }
 
 .notification-title-icon {
-  font-size: var(--font-xl);
+  display: inline-flex;
+  align-items: center;
+  font-size: inherit;
+  line-height: 1;
   color: var(--accent-text, var(--palette-primary));
+}
+
+.notification-title-icon svg {
+  width: 1em;
+  height: 1em;
 }
 
 .notification-close {
