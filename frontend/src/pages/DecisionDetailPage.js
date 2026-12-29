@@ -431,14 +431,6 @@ const DecisionDetailPage = () => {
 
       {/* Header Section — centered */}
       <div className="decision-header">
-        <div className="breadcrumb">
-          <button onClick={() => navigate(-1)} className="breadcrumb-link">
-            {t('navigation.back')}
-          </button>
-          <span className="breadcrumb-separator">•</span>
-          <span>{t('decisionDetail.decisionDetails')}</span>
-        </div>
-
         <h1 className="decision-title">{decision.subject}</h1>
 
         {/* Current one-liner sits right under the title */}
