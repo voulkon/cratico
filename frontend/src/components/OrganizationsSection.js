@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDateRange } from '../contexts/DateRangeContext';
@@ -29,6 +29,7 @@ const OrganizationsSection = ({
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { dateRange } = useDateRange();
+  const [open, setOpen] = useState(!defaultCollapsed);
 
   const {
     results: organizations,
@@ -46,6 +47,7 @@ const OrganizationsSection = ({
     getTotalCount,
     getHasMore,
     errorLabel: 'Failed to load organizations:',
+    active: !collapsible || open,
   });
 
   return (
@@ -65,6 +67,8 @@ const OrganizationsSection = ({
       sentinelRef={sentinelRef}
       collapsible={collapsible}
       defaultCollapsed={defaultCollapsed}
+      open={open}
+      onToggle={setOpen}
       onSeeAll={onSeeAll}
       className={className}
     >

@@ -59,6 +59,9 @@ const TopRelationshipPairs = ({
   const offsetRef = useRef(0);
   const abortRef = useRef(null);
   const scrollContainerRef = useRef(null);
+  const loadedKeyRef = useRef(null);
+  const isOpen = collapsible ? !sectionCollapsed : true;
+  const rangeKey = `${startDate}|${endDate}|${limit}|${directAssignmentsOnly}`;
 
   // Fetch function that can be called for initial load and pagination
   const fetchTopPairs = useCallback(async (currentOffset, isLoadingMore = false) => {
@@ -164,29 +167,39 @@ const TopRelationshipPairs = ({
     }
   }, [startDate, endDate, limit, directAssignmentsOnly]);
 
-  // Reset state and fetch when filters or date range change
+  // Reset state when filters or date range change
   useEffect(() => {
     offsetRef.current = 0;
     abortRef.current?.abort();
+    loadedKeyRef.current = null;
     setResults([]);
     setTotalCount(0);
     setHasMore(true);
     setError(null);
     setWarming(false);
+    setLoadingMore(false);
 
     if (!startDate || !endDate) {
       setLoading(false);
-      setLoadingMore(false);
       return undefined;
     }
 
-    fetchTopPairs(0, false);
+    setLoading(true);
 
     return () => {
       abortRef.current?.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, limit, directAssignmentsOnly]);
+
+  // Fetch only when the card is open (or has been opened for this filter set)
+  useEffect(() => {
+    if (!isOpen || !startDate || !endDate) return;
+    if (loadedKeyRef.current === rangeKey) return;
+    loadedKeyRef.current = rangeKey;
+    fetchTopPairs(0, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps, no-restricted-syntax
+  }, [isOpen, rangeKey, startDate, endDate, fetchTopPairs]);
 
   // Load more function
   const loadMore = useCallback(() => {
@@ -202,7 +215,7 @@ const TopRelationshipPairs = ({
     loading,
     loadingMore,
     onLoadMore: loadMore,
-    enabled: enableInfiniteScroll,
+    enabled: enableInfiniteScroll && isOpen,
     rootRef: enableInfiniteScroll ? scrollContainerRef : null,
   });
 
@@ -338,7 +351,7 @@ const TopRelationshipPairs = ({
   return (
     <CollapsibleCard
       title={t('relationships.topPairs')}
-      open={collapsible ? !sectionCollapsed : true}
+      open={isOpen}
       onToggle={collapsible ? (nextOpen) => setSectionCollapsed(!nextOpen) : undefined}
       defaultOpen={!defaultCollapsed}
       className={rootClass}

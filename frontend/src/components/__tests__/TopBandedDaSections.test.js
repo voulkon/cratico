@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { TranslationProvider } from '../../contexts/TranslationContext';
@@ -98,6 +98,28 @@ describe('TopBandedDaReceiversSection', () => {
     );
     expect(screen.getByText('#1')).toBeInTheDocument();
     expect(screen.getByText('€99K')).toBeInTheDocument();
+  });
+
+  it('defers the request while collapsed and fetches once when opened', async () => {
+    apiClient.get.mockResolvedValue(receiversResponse);
+
+    const { container } = renderWithProviders(
+      <TopBandedDaReceiversSection collapsible defaultCollapsed />
+    );
+
+    expect(apiClient.get).not.toHaveBeenCalled();
+
+    const summary = container.querySelector('.collapsible-card__summary');
+    fireEvent.click(summary);
+
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByText('ACME LTD')).toBeInTheDocument());
+
+    fireEvent.click(summary);
+    fireEvent.click(summary);
+
+    expect(apiClient.get).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('ACME LTD')).toBeInTheDocument();
   });
 
   it('links to the entity page carrying the date window and direct_assignments_only', async () => {

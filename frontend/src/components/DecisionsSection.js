@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDateRange } from '../contexts/DateRangeContext';
@@ -29,6 +29,7 @@ const DecisionsSection = ({
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { dateRange } = useDateRange();
+  const [open, setOpen] = useState(!defaultCollapsed);
 
   const {
     results: decisions,
@@ -47,6 +48,7 @@ const DecisionsSection = ({
     getTotalCount,
     getHasMore,
     errorLabel: 'Failed to load top-by-amount decisions:',
+    active: !collapsible || open,
   });
 
   return (
@@ -66,6 +68,8 @@ const DecisionsSection = ({
       sentinelRef={sentinelRef}
       collapsible={collapsible}
       defaultCollapsed={defaultCollapsed}
+      open={open}
+      onToggle={setOpen}
       onSeeAll={onSeeAll}
       className={className}
     >

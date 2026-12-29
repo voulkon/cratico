@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDateRange } from '../contexts/DateRangeContext';
@@ -34,6 +34,7 @@ const TopBandedDaGiversSection = ({
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { dateRange } = useDateRange();
+  const [open, setOpen] = useState(!defaultCollapsed);
 
   const {
     results: rows,
@@ -52,6 +53,7 @@ const TopBandedDaGiversSection = ({
     getTotalCount,
     getHasMore,
     errorLabel: 'Failed to load banded direct-assignment givers:',
+    active: !collapsible || open,
   });
 
   return (
@@ -71,6 +73,8 @@ const TopBandedDaGiversSection = ({
       sentinelRef={sentinelRef}
       collapsible={collapsible}
       defaultCollapsed={defaultCollapsed}
+      open={open}
+      onToggle={setOpen}
       onSeeAll={onSeeAll}
       className={className}
     >

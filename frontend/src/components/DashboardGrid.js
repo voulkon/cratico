@@ -114,13 +114,18 @@ export const CollapsibleSection = ({
   seeAllLabel,
   collapsible = false,
   defaultCollapsed = false,
+  open: controlledOpen,
+  onToggle,
   className = '',
   children,
   headerChildren,
 }) => {
   // Hooks must be called unconditionally (rules-of-hooks), even when
   // collapsible is false — we just ignore the state in that branch.
-  const [open, setOpen] = useState(!defaultCollapsed);
+  const [internalOpen, setInternalOpen] = useState(!defaultCollapsed);
+  const isControlled = controlledOpen !== undefined;
+  const open = isControlled ? controlledOpen : internalOpen;
+  const setOpen = isControlled ? (onToggle || (() => {})) : setInternalOpen;
 
   if (!collapsible) {
     const sectionClass = `data-section${className ? ` ${className}` : ''}`;
