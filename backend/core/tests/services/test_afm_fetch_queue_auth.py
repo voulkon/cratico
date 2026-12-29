@@ -46,7 +46,12 @@ def test_authentication_failure_requeues_batch_and_stops():
         (AFMFetchQueueService.PENDING_KEY, {"111111111": 9.0}),
         (AFMFetchQueueService.PENDING_KEY, {"222222222": 8.0}),
     ]
-    redis_mock.sadd.assert_not_called()
+    sadd_keys = {call.args[0] for call in redis_mock.sadd.call_args_list}
+    assert AFMFetchQueueService.FETCHED_KEY not in sadd_keys
+    assert AFMFetchQueueService.FAILED_KEY not in sadd_keys
+    srem_calls = {call.args for call in redis_mock.srem.call_args_list}
+    assert (AFMFetchQueueService.ACTIVE_KEY, "111111111") in srem_calls
+    assert (AFMFetchQueueService.ACTIVE_KEY, "222222222") in srem_calls
 
 
 def test_missing_api_key_skips_batch_without_popping():
