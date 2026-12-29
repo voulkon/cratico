@@ -30,7 +30,7 @@ export default function useLibrarySidebarResize() {
     const newWidth = e.clientX;
     if (newWidth >= SIDEBAR_MIN_WIDTH && newWidth <= SIDEBAR_MAX_WIDTH) {
       setSidebarWidth(newWidth);
-      sidebarRef.current.style.width = `${newWidth}px`;
+      sidebarRef.current.style.setProperty('--library-sidebar-width', `${newWidth}px`);
     }
   }, [isResizing]);
 
@@ -61,7 +61,7 @@ export default function useLibrarySidebarResize() {
   // Apply saved width on mount
   useEffect(() => {
     if (sidebarRef.current) {
-      sidebarRef.current.style.width = `${sidebarWidth}px`;
+      sidebarRef.current.style.setProperty('--library-sidebar-width', `${sidebarWidth}px`);
     }
   }, [sidebarWidth]);
 

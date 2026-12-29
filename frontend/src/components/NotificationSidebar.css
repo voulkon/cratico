@@ -4,10 +4,10 @@
 .notification-sidebar {
   position: fixed;
   top: 0;
-  left: -400px; /* Start offscreen left */
-  width: 400px;
+  left: calc(-1 * var(--notification-sidebar-width)); /* Start offscreen left */
+  width: var(--notification-sidebar-width);
   min-width: 300px;
-  max-width: 800px;
+  max-width: min(800px, 100vw);
   height: 100vh;
   background-color: var(--bg-color);
   border-right: 1px solid var(--border-color);
@@ -487,8 +487,18 @@
 /* Responsive */
 @media (max-width: 768px) {
   .notification-sidebar {
-    width: 100%;
-    left: -100%;
+    width: 100vw;
+    min-width: 0;
+    max-width: 100vw;
+    left: -100vw;
+  }
+
+  .notification-sidebar.open {
+    left: 0;
+  }
+
+  .notification-sidebar-resize-handle {
+    display: none;
   }
 
   .notification-filter-row {

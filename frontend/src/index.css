@@ -105,6 +105,8 @@
   --border-radius-md: var(--radius-md);
   --border-radius-sm: var(--radius-sm);
   --split-btn-height: var(--top-controls-height);
+  --library-sidebar-width: 400px;
+  --notification-sidebar-width: 400px;
   /* Homepage hero geometry */
   --hero-control-height: 48px;
   --hero-logo-size: 32px;

@@ -56,7 +56,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
 
         if (newWidth >= minWidth && newWidth <= maxWidth) {
             setSidebarWidth(newWidth);
-            sidebarRef.current.style.width = `${newWidth}px`;
+            sidebarRef.current.style.setProperty('--notification-sidebar-width', `${newWidth}px`);
         }
     }, [isResizing]);
 
@@ -87,7 +87,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     // Apply width on mount and when it changes
     useEffect(() => {
         if (sidebarRef.current) {
-            sidebarRef.current.style.width = `${sidebarWidth}px`;
+            sidebarRef.current.style.setProperty('--notification-sidebar-width', `${sidebarWidth}px`);
         }
     }, [sidebarWidth]);
 
