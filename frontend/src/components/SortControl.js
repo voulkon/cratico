@@ -20,11 +20,11 @@ const SortControl = ({ sortBy, onSortChange, options = 'simple' }) => {
 
   return (
     <div className="sort-container">
-      <label className="sort-label">{t('exploration.sortBy')}:</label>
       <select
         value={sortBy}
         onChange={(e) => onSortChange(e.target.value)}
         className="sort-select"
+        aria-label={t('exploration.sortBy')}
       >
         {sortOptions.map(option => (
           <option key={option.value} value={option.value}>

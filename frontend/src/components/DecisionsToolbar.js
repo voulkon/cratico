@@ -4,6 +4,7 @@ import SortControl from './SortControl';
 import SearchInput from './SearchInput';
 import FilterPanel from './FilterPanel';
 import CollapsibleCard from './CollapsibleCard';
+import ToggleSwitch from './ToggleSwitch';
 import './DecisionsToolbar.css';
 
 /**
@@ -127,19 +128,17 @@ const DecisionsToolbar = ({
               value={searchQuery}
               onChange={onSearchChange}
               placeholder={searchPlaceholder || t('entityDetail.searchInDecisions')}
-              label={`${t('entityDetail.search')}:`}
             />
           )}
 
           {showDirectOnly && (
-            <label className="decisions-toolbar-checkbox">
-              <input
-                type="checkbox"
-                checked={directOnly}
-                onChange={(e) => onDirectOnlyChange(e.target.checked)}
-              />
-              <span>{t('filters.directAssignmentsOnly', 'Direct Assignments Only')}</span>
-            </label>
+            <ToggleSwitch
+              variant="chip"
+              size="sm"
+              checked={directOnly}
+              onChange={(e) => onDirectOnlyChange(e.target.checked)}
+              label={t('filters.directAssignmentsOnly', 'Direct Assignments Only')}
+            />
           )}
 
           {/* Viewed filter — for notification batch / subscription pages */}
