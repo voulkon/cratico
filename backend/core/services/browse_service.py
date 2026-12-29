@@ -217,6 +217,13 @@ class BrowseService:
                         ],
                         params=[f"%{q_term}%", f"%{q_term}%"],
                     )
+                elif entity_key == ENTITY_AFM_ENTITY:
+                    qs = qs.extra(
+                        where=[
+                            "COALESCE(NULLIF(name, ''), 'AFM ' || afm) ILIKE %s"
+                        ],
+                        params=[f"%{q_term}%"],
+                    )
                 else:
                     q_filter = Q()
                     for field in config.display_fields:
@@ -246,6 +253,10 @@ class BrowseService:
                     params=[upper_letter, upper_letter],
                 )
             else:
+                if entity_key == ENTITY_AFM_ENTITY:
+                    letter_field = (
+                        f"COALESCE(NULLIF({letter_field}, ''), 'AFM ' || afm)"
+                    )
                 qs = qs.extra(
                     where=[
                         f"UPPER(immutable_unaccent(LEFT({letter_field}, 1))) = UPPER(immutable_unaccent(%s))"
@@ -311,6 +322,14 @@ class BrowseService:
                 f"LOWER(NULLIF({f}, ''))" for f in sort_fields
             ) + "], ' ')"
 
+            if key == ENTITY_AFM_ENTITY:
+                display_expr = (
+                    f"COALESCE(NULLIF({display_expr}, ''), 'AFM ' || {id_field})"
+                )
+                sort_expr = (
+                    f"COALESCE(NULLIF({sort_expr}, ''), 'afm ' || LOWER({id_field}))"
+                )
+
             where_clauses: List[str] = []
 
             # Free-text filter — method resolved once outside the loop (see above)
@@ -323,8 +342,12 @@ class BrowseService:
                     where_clauses.append("search_vector @@ to_tsquery('greek', %s)")
                     params.append(raw_tsquery)
                 else:
-                    prefix_clauses = [f"{f} ILIKE %s" for f in display_fields]
-                    param_count = len(display_fields)
+                    if key == ENTITY_AFM_ENTITY:
+                        prefix_clauses = [f"{display_expr} ILIKE %s"]
+                        param_count = 1
+                    else:
+                        prefix_clauses = [f"{f} ILIKE %s" for f in display_fields]
+                        param_count = len(display_fields)
                     if key == ENTITY_COMPANY:
                         prefix_clauses.append(
                             "EXISTS (SELECT 1 FROM jsonb_array_elements_text(co_names_en) elem"
@@ -345,6 +368,10 @@ class BrowseService:
                     )
                     params.extend([upper_letter, upper_letter])
                 else:
+                    if key == ENTITY_AFM_ENTITY:
+                        letter_field = (
+                            f"COALESCE(NULLIF({letter_field}, ''), 'AFM ' || afm)"
+                        )
                     where_clauses.append(
                         f"UPPER(immutable_unaccent(LEFT({letter_field}, 1))) = UPPER(immutable_unaccent(%s))"
                     )
@@ -396,6 +423,10 @@ class BrowseService:
             config = BROWSABLE_ENTITIES[key]
             model = self._get_model(key)
             letter_field = config.letter_field
+            if key == ENTITY_AFM_ENTITY:
+                letter_field = (
+                    f"COALESCE(NULLIF({letter_field}, ''), 'AFM ' || afm)"
+                )
 
             # Collect first letters from the primary letter field.
             # Uses immutable_unaccent() so Ά→Α, Ί→Ι etc. (matches the index).
@@ -452,6 +483,8 @@ class BrowseService:
             val = getattr(instance, f, None)
             if val:
                 display_parts.append(str(val))
+        if not display_parts and entity_key == ENTITY_AFM_ENTITY:
+            display_parts.append(f"AFM {getattr(instance, id_field, '')}")
         display_text = ", ".join(display_parts) if display_parts else ""
 
         # Build sort key from sort_fields (without direction prefix)
@@ -460,6 +493,8 @@ class BrowseService:
             val = getattr(instance, f, None)
             if val:
                 sort_parts.append(str(val).lower())
+        if not sort_parts and entity_key == ENTITY_AFM_ENTITY:
+            sort_parts.append(f"afm {getattr(instance, id_field, '')}".lower())
         sort_key = " ".join(sort_parts) if sort_parts else ""
 
         return {

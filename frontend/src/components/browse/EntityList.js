@@ -40,9 +40,15 @@ function getEntityUrl(item) {
   }
 }
 
+function getDisplayText(item) {
+  if (item.text) return item.text;
+  if (item.type === 'afm_entity' && item.id) return `AFM ${item.id}`;
+  return item.text || '';
+}
+
 // ── Derive display first letter from sort_key or text ─────────────
 function getFirstLetter(item) {
-  const key = item.sort_key || item.text || '';
+  const key = item.sort_key || getDisplayText(item) || '';
   return key.charAt(0).toUpperCase() || '?';
 }
 
@@ -455,7 +461,9 @@ const EntityList = ({
                     <span className="entity-list-row-icon">
                       {TYPE_ICONS[item.type] || <CompanyIcon size={16} />}
                     </span>
-                    <span className="entity-list-row-text">{item.text}</span>
+                    <span className="entity-list-row-text">
+                      {getDisplayText(item)}
+                    </span>
                   </div>
                 ))}
               </div>

@@ -538,6 +538,51 @@ class TestAFMEntityBrowse:
         assert entity["id"] == "888888888"
         assert entity["type"] == "afm_entity"
 
+    def test_unnamed_afmentity_has_afm_fallback_text(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity")
+        assert resp.status_code == 200
+        entity = resp.json()["results"][0]
+        assert entity["text"] == "AFM 054279964"
+        assert entity["sort_key"] == "afm 054279964"
+        assert entity["id"] == "054279964"
+
+    def test_unnamed_afmentity_fallback_in_all_results(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name="")
+        resp = _get(authenticated_client, type="all")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert all(r["text"] for r in results)
+        assert any(r["text"] == "AFM 054279964" for r in results)
+
+    def test_unnamed_afmentity_found_by_afm_search(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity", q="054279964")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert len(results) == 1
+        assert results[0]["text"] == "AFM 054279964"
+
+    def test_unnamed_afmentity_letter_a(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity", letter="A")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert len(results) == 1
+        assert results[0]["id"] == "054279964"
+
 
 # ============================================================================
 # Cache behaviour
