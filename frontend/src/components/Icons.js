@@ -1,3 +1,5 @@
+import React from 'react';
+
 export {
     Building2 as OrganizationIcon,
     PenLine as PenIcon,
@@ -80,3 +82,31 @@ export {
 //     <line x1="3" y1="10" x2="21" y2="10"></line>
 //   </svg>
 // );
+
+
+/** Rounded square with a sparkle — bulk AI action icon (lucide-style). */
+export const SquareSparkles = ({
+  size = 24,
+  className = '',
+  strokeWidth = 1.5,
+  ...props
+}) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={strokeWidth}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+    aria-hidden="true"
+    {...props}
+  >
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M11 7c.45 1.9 1.35 2.8 3.25 3.25-1.9.45-2.8 1.35-3.25 3.25-.45-1.9-1.35-2.8-3.25-3.25 1.9-.45 2.8-1.35 3.25-3.25Z" />
+    <path d="M17.75 14.75v2" />
+    <path d="M16.75 15.75h2" />
+  </svg>
+);

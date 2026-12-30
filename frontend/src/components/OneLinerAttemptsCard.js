@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { useTranslation } from '../contexts/TranslationContext';
 import { formatDate } from '../utils/dateUtils';
-import { AlertIcon, ChevronDown, LoaderIcon, QuoteIcon } from './Icons';
+import { AlertIcon, ChevronDown, LoaderIcon, SquareSparkles } from './Icons';
 import OneLinerRequestDialog from './OneLinerRequestDialog';
 import './DecisionAICards.css';
 
@@ -193,26 +193,26 @@ const OneLinerAttemptsCard = ({
             <div className="ai-summary-text one-liner-text">{current.one_liner}</div>
             <button
               type="button"
-              className="ai-summary-icon-btn"
+              className="ai-action-btn ai-action-btn--icon"
               onClick={handleAction}
               disabled={requesting}
-              title={actionLabel}
+              data-tip={actionLabel}
               aria-label={actionLabel}
             >
-              {requesting ? <LoaderIcon className="icon-spin" size={14} /> : <QuoteIcon size={14} />}
+              {requesting ? <LoaderIcon className="icon-spin" size={18} /> : <SquareSparkles size={18} />}
             </button>
           </div>
         ) : (
           <div className="ai-one-liner-empty">
             <button
               type="button"
-              className="ai-summary-icon-btn ai-summary-icon-btn--create"
+              className="ai-action-btn ai-action-btn--icon ai-action-btn--create"
               onClick={handleAction}
               disabled={requesting}
-              title={actionLabel}
+              data-tip={actionLabel}
               aria-label={actionLabel}
             >
-              {requesting ? <LoaderIcon className="icon-spin" size={14} /> : <QuoteIcon size={14} />}
+              {requesting ? <LoaderIcon className="icon-spin" size={18} /> : <SquareSparkles size={18} />}
             </button>
           </div>
         )}
