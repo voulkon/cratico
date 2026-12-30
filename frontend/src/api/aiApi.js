@@ -165,8 +165,7 @@ export const getAIInteractions = async (params = {}) => {
   return response.data;
 };
 
-export const getAIInteractionsSummary = async (month = null) => {
-  const params = month ? { month } : {};
+export const getAIInteractionsSummary = async (params = {}) => {
   const response = await apiClient.get(`${AI_BASE}/interactions/summary/`, { params });
   return response.data;
 };

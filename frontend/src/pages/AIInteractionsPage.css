@@ -75,7 +75,8 @@
   flex-wrap: wrap;
 }
 
-.ai-interactions-filters input {
+.ai-interactions-filters input,
+.ai-interactions-filters select {
   padding: 0.4rem 0.6rem;
   border: 1px solid var(--border-color);
   border-radius: 6px;
@@ -225,6 +226,7 @@
   }
 
   .ai-interactions-filters input,
+  .ai-interactions-filters select,
   .ai-interactions-filters button {
     flex: 1 1 140px;
     min-width: 0;

@@ -20,6 +20,24 @@ const TRIGGER_LABEL_KEYS = {
   import: 'import',
 };
 
+const SHOW_ADVANCED_FILTERS = false;
+
+const PROVIDER_LABEL_KEYS = {
+  OPENROUTER: 'openRouter',
+  AWS_BEDROCK: 'awsBedrock',
+};
+
+const getProviderLabel = (provider, t) => {
+  if (!provider) return '';
+  const key = PROVIDER_LABEL_KEYS[provider.toUpperCase()];
+  if (key) {
+    const translated = t(`aiInteractions.providers.${key}`);
+    if (translated !== `aiInteractions.providers.${key}`) return translated;
+  }
+  const words = provider.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 const getTriggerLabel = (trigger, t) => {
   if (!trigger) return '';
   const key = TRIGGER_LABEL_KEYS[trigger];
@@ -39,6 +57,50 @@ const getTriggerTargetPath = (target) => {
   if (target.type === 'group') return `/group/${target.id}`;
   if (target.type === 'batch') return `/batch/${target.id}`;
   return null;
+};
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const DATE_PRESET_MS = {
+  '1h': HOUR_MS,
+  '24h': DAY_MS,
+  '48h': 2 * DAY_MS,
+  '5d': 5 * DAY_MS,
+  '7d': 7 * DAY_MS,
+  '30d': 30 * DAY_MS,
+};
+
+const pad2 = (value) => String(value).padStart(2, '0');
+
+const toDateTimeLocalValue = (date) =>
+  `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}T${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+
+const toApiDateTime = (value) => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+};
+
+const getPresetRange = (preset) => {
+  const span = DATE_PRESET_MS[preset];
+  if (!span) return null;
+  const now = new Date();
+  return {
+    from: toDateTimeLocalValue(new Date(now.getTime() - span)),
+    to: toDateTimeLocalValue(now),
+  };
+};
+
+const buildFilterParams = ({ provider, trigger, dateFrom, dateTo }) => {
+  const params = {};
+  if (provider) params.provider = provider;
+  if (trigger) params.trigger = trigger;
+  const from = toApiDateTime(dateFrom);
+  const to = toApiDateTime(dateTo);
+  if (from) params.date_from = from;
+  if (to) params.date_to = to;
+  return params;
 };
 
 const AIInteractionsPage = () => {
@@ -61,17 +123,18 @@ const AIInteractionsPage = () => {
   // Filters
   const [provider, setProvider] = useState('');
   const [trigger, setTrigger] = useState('');
+  const [datePreset, setDatePreset] = useState('all');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
   const loadInteractions = useCallback(async () => {
     setLoading(true);
     try {
-      const params = { page, page_size: pageSize };
-      if (provider) params.provider = provider;
-      if (trigger) params.trigger = trigger;
-      if (dateFrom) params.date_from = dateFrom;
-      if (dateTo) params.date_to = dateTo;
+      const params = {
+        page,
+        page_size: pageSize,
+        ...buildFilterParams({ provider, trigger, dateFrom, dateTo }),
+      };
       const data = await getAIInteractions(params);
       setInteractions(data.results || []);
       setCount(data.count || 0);
@@ -84,12 +147,14 @@ const AIInteractionsPage = () => {
 
   const loadSummary = useCallback(async () => {
     try {
-      const data = await getAIInteractionsSummary();
+      const data = await getAIInteractionsSummary(
+        buildFilterParams({ provider, trigger, dateFrom, dateTo })
+      );
       setSummary(data);
     } catch (err) {
       // Silent fail
     }
-  }, []);
+  }, [provider, trigger, dateFrom, dateTo]);
 
   useEffect(() => {
     Promise.all([loadInteractions(), loadSummary()]).finally(() =>
@@ -116,6 +181,25 @@ const AIInteractionsPage = () => {
     setSelectedDetail(null);
     setInputExpanded(false);
     setOutputExpanded(false);
+  };
+
+  const handlePresetChange = (value) => {
+    setDatePreset(value);
+    setPage(1);
+    if (value === 'all') {
+      setDateFrom('');
+      setDateTo('');
+    } else if (DATE_PRESET_MS[value]) {
+      const range = getPresetRange(value);
+      setDateFrom(range.from);
+      setDateTo(range.to);
+    }
+  };
+
+  const handleDateChange = (setter) => (event) => {
+    setter(event.target.value);
+    setDatePreset('custom');
+    setPage(1);
   };
 
   const totalPages = Math.ceil(count / pageSize);
@@ -168,29 +252,63 @@ const AIInteractionsPage = () => {
 
         {/* Filters */}
         <div className="ai-interactions-filters">
+          <select
+            aria-label={t('aiInteractions.datePreset')}
+            value={datePreset}
+            onChange={(e) => handlePresetChange(e.target.value)}
+          >
+            <option value="all">{t('aiInteractions.allTime')}</option>
+            <option value="1h">{t('aiInteractions.last1Hour')}</option>
+            <option value="24h">{t('aiInteractions.last24Hours')}</option>
+            <option value="48h">{t('aiInteractions.last48Hours')}</option>
+            <option value="5d">{t('aiInteractions.last5Days')}</option>
+            <option value="7d">{t('aiInteractions.last7Days')}</option>
+            <option value="30d">{t('aiInteractions.last30Days')}</option>
+            <option value="custom">{t('aiInteractions.customRange')}</option>
+          </select>
           <input
-            type="text"
-            placeholder={t('aiInteractions.provider')}
-            value={provider}
-            onChange={(e) => setProvider(e.target.value)}
-          />
-          <input
-            type="text"
-            placeholder={t('aiInteractions.trigger')}
-            value={trigger}
-            onChange={(e) => setTrigger(e.target.value)}
-          />
-          <input
-            type="date"
+            type="datetime-local"
+            aria-label={t('aiInteractions.from')}
+            title={t('aiInteractions.from')}
             value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={handleDateChange(setDateFrom)}
           />
           <input
-            type="date"
+            type="datetime-local"
+            aria-label={t('aiInteractions.to')}
+            title={t('aiInteractions.to')}
             value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={handleDateChange(setDateTo)}
           />
           <button onClick={() => { setPage(1); loadInteractions(); }}>{t('aiInteractions.filter')}</button>
+          {SHOW_ADVANCED_FILTERS && (
+            <>
+              <select
+                aria-label={t('aiInteractions.provider')}
+                value={provider}
+                onChange={(e) => setProvider(e.target.value)}
+              >
+                <option value="">{t('aiInteractions.allProviders')}</option>
+                {Object.keys(PROVIDER_LABEL_KEYS).map((value) => (
+                  <option key={value} value={value}>
+                    {getProviderLabel(value, t)}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={t('aiInteractions.trigger')}
+                value={trigger}
+                onChange={(e) => setTrigger(e.target.value)}
+              >
+                <option value="">{t('aiInteractions.allTriggers')}</option>
+                {Object.keys(TRIGGER_LABEL_KEYS).map((value) => (
+                  <option key={value} value={value}>
+                    {getTriggerLabel(value, t)}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
 
         {/* Table */}
@@ -239,7 +357,9 @@ const AIInteractionsPage = () => {
                           )}
                       </div>
                     </td>
-                    <td data-label={t('aiInteractions.provider')}>{log.provider}</td>
+                    <td data-label={t('aiInteractions.provider')}>
+                      {getProviderLabel(log.provider, t)}
+                    </td>
                     <td className="ai-model-cell" data-label={t('aiInteractions.model')}>
                       {log.model_name}
                     </td>
@@ -293,7 +413,10 @@ const AIInteractionsPage = () => {
                     </div>
                     <div className="ai-detail-meta-row">
                       <span className="ai-detail-label">{t('aiInteractions.provider')}:</span>
-                      <span>{selectedDetail.provider} / {selectedDetail.model_name}</span>
+                      <span>
+                        {getProviderLabel(selectedDetail.provider, t)} /{' '}
+                        {selectedDetail.model_name}
+                      </span>
                     </div>
                     <div className="ai-detail-meta-row">
                       <span className="ai-detail-label">{t('aiInteractions.trigger')}:</span>
