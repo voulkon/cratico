@@ -8,10 +8,11 @@ AI Interactions API endpoints.
 """
 
 import csv
-from datetime import date
+from datetime import date, datetime
 
 from django.http import HttpResponse
 from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
@@ -113,6 +114,16 @@ def _serialize_log(log: AIInteractionLog, targets: dict | None = None) -> dict:
     }
 
 
+def _parse_date_bound(raw: str):
+    """Parse an ISO datetime or a plain YYYY-MM-DD date."""
+    dt = parse_datetime(raw)
+    if dt is not None:
+        if timezone.is_naive(dt):
+            dt = timezone.make_aware(dt, timezone.get_current_timezone())
+        return dt
+    return parse_date(raw)
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def interactions_list(request):
@@ -131,10 +142,18 @@ def interactions_list(request):
         qs = qs.filter(trigger__iexact=trigger)
     date_from = request.GET.get("date_from")
     if date_from:
-        qs = qs.filter(created_at__date__gte=date_from)
+        bound = _parse_date_bound(date_from)
+        if isinstance(bound, datetime):
+            qs = qs.filter(created_at__gte=bound)
+        elif bound is not None:
+            qs = qs.filter(created_at__date__gte=bound)
     date_to = request.GET.get("date_to")
     if date_to:
-        qs = qs.filter(created_at__date__lte=date_to)
+        bound = _parse_date_bound(date_to)
+        if isinstance(bound, datetime):
+            qs = qs.filter(created_at__lte=bound)
+        elif bound is not None:
+            qs = qs.filter(created_at__date__lte=bound)
 
     page_size = parse_page_size(request, 50, max=100)
     page = parse_page(request, 1)
@@ -169,7 +188,19 @@ def interactions_summary(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-    spend = CostLedgerService.get_user_spend(request.user, month=month)
+    date_from = request.GET.get("date_from")
+    date_from_bound = _parse_date_bound(date_from) if date_from else None
+    date_to = request.GET.get("date_to")
+    date_to_bound = _parse_date_bound(date_to) if date_to else None
+
+    spend = CostLedgerService.get_user_spend(
+        request.user,
+        month=month,
+        date_from=date_from_bound,
+        date_to=date_to_bound,
+        provider=request.GET.get("provider") or None,
+        trigger=request.GET.get("trigger") or None,
+    )
     # Convert Decimal to str for JSON
     spend["total_cost_usd"] = str(spend["total_cost_usd"])
     for prov in spend["by_provider"].values():

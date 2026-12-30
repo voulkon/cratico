@@ -120,6 +120,31 @@ class TestInteractionsList:
         )
         assert resp.json()["count"] == 1
 
+    def test_filter_by_datetime_range(self, authenticated_client, user):
+        """ISO datetime bounds filter precisely (e.g. last 1 hour)."""
+        from datetime import timedelta
+
+        now = timezone.now()
+        old = _create_log(user, trigger="old")
+        AIInteractionLog.objects.filter(pk=old.pk).update(
+            created_at=now - timedelta(hours=30)
+        )
+        recent = _create_log(user, trigger="recent")
+        AIInteractionLog.objects.filter(pk=recent.pk).update(
+            created_at=now - timedelta(minutes=10)
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_list"),
+            {
+                "date_from": (now - timedelta(hours=1)).isoformat(),
+                "date_to": now.isoformat(),
+            },
+        )
+        data = resp.json()
+        assert data["count"] == 1
+        assert data["results"][0]["trigger"] == "recent"
+
     def test_isolates_users(self, authenticated_client, user):
         """User A cannot see User B's interactions."""
         from conftest import UserFactory
@@ -197,6 +222,47 @@ class TestInteractionsSummary:
         )
         assert resp.status_code == 400
         assert "Invalid month format" in resp.json()["error"]
+
+    def test_summary_respects_datetime_range(self, authenticated_client, user):
+        """Summary filters follow date_from/date_to bounds."""
+        from datetime import timedelta
+
+        now = timezone.now()
+        old = _create_log(user, cost_usd="0.010")
+        AIInteractionLog.objects.filter(pk=old.pk).update(
+            created_at=now - timedelta(hours=30)
+        )
+        recent = _create_log(user, cost_usd="0.002")
+        AIInteractionLog.objects.filter(pk=recent.pk).update(
+            created_at=now - timedelta(minutes=10)
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_summary"),
+            {
+                "date_from": (now - timedelta(hours=1)).isoformat(),
+                "date_to": now.isoformat(),
+            },
+        )
+        data = resp.json()
+        assert data["call_count"] == 1
+        assert data["total_cost_usd"] == "0.002000"
+
+    def test_summary_respects_provider_and_trigger(
+        self, authenticated_client, user
+    ):
+        _create_log(
+            user, provider="OpenRouter", trigger="decision_one_liner"
+        )
+        _create_log(
+            user, provider="AWS Bedrock", trigger="notification_batch_summary"
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_summary"),
+            {"provider": "openrouter", "trigger": "decision_one_liner"},
+        )
+        assert resp.json()["call_count"] == 1
 
     def test_requires_authentication(self, api_client):
         """Unauthenticated requests are rejected."""
