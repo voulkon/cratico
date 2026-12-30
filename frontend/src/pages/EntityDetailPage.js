@@ -70,9 +70,7 @@ const EntityDetailPage = () => {
   // Enhanced date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
   const [dateRangeLoading, setDateRangeLoading] = useState(true);
-  const [dynamicDateUtils, setDynamicDateUtils] = useState(null);
   const [timeRange, setTimeRange] = useState(null);
-  const [monthRange, setMonthRange] = useState(null);
 
   // Decision type filtering state (via shared hook)
   const [isOrganizationsExpanded, setIsOrganizationsExpanded] = useState(true);
@@ -196,20 +194,17 @@ const EntityDetailPage = () => {
 
         if (response.data.has_data) {
           const dateUtils = createDynamicDateRangeUtils(response.data);
-          setDynamicDateUtils(dateUtils);
 
           // Window comes from the URL (a dashboard card link) when present,
           // clamped to the entity's data span; otherwise the progressive
           // default.  Shared with AFMEntityDetailPage.
-          const { monthRange: initialMonthRange, timeRange: initialTimeRange } =
-            resolveInitialDateRange(
-              dateUtils,
-              urlStartDate,
-              urlEndDate,
-              response.data.activity_chart?.data
-            );
+          const { timeRange: initialTimeRange } = resolveInitialDateRange(
+            dateUtils,
+            urlStartDate,
+            urlEndDate,
+            response.data.activity_chart
+          );
 
-          setMonthRange(initialMonthRange);
           setTimeRange(initialTimeRange);
         }
       }
@@ -398,14 +393,8 @@ const EntityDetailPage = () => {
   }), [timeRange?.startDate, timeRange?.endDate]);
 
   // Handlers
-  const handleMonthRangeChange = (startIndex, endIndex) => {
-    if (!dynamicDateUtils) return;
-
-    setMonthRange({ startIndex, endIndex });
-    setTimeRange({
-      startDate: dynamicDateUtils.indexToDateString(startIndex),
-      endDate: dynamicDateUtils.indexToDateString(endIndex, true)
-    });
+  const handleTimeRangeChange = (nextStartDate, nextEndDate) => {
+    setTimeRange({ startDate: nextStartDate, endDate: nextEndDate });
   };
 
  // Sync the date window back into the URL
@@ -597,13 +586,13 @@ const EntityDetailPage = () => {
         )}
 
         {/* Enhanced time range - Collapsible */}
-        {dynamicDateUtils && monthRange && (
+        {timeRange && entityDateRange?.has_data && (
           <TimeRangeSection
-            dynamicDateUtils={dynamicDateUtils}
-            monthRange={monthRange}
-            onMonthRangeChange={handleMonthRangeChange}
             dateRange={entityDateRange.date_range}
             activityData={entityDateRange.activity_chart}
+            startDate={timeRange.startDate}
+            endDate={timeRange.endDate}
+            onChange={handleTimeRangeChange}
             summaryPrefix={explorationMode === 'temporal' ? t('exploration.globalData') : t('exploration.entityData')}
             showDateSpanInfo={true}
           />

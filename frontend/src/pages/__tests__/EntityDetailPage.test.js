@@ -55,16 +55,16 @@ global.IntersectionObserver = MockIntersectionObserver;
 const DATE_RANGE_PAYLOAD = {
   has_data: true,
   entity: { name: 'Γ ΓΑΒΡΙΗΛΙΔΗΣ ΣΙΑ Ε Ε', metadata: { entity_type: 'company' } },
-  date_range: { earliest: '2024-01-15', latest: '2026-09-28', span_days: 988 },
+  date_range: { earliest: '2024-01-15', latest: '2026-09-28', span_days: 987 },
   // Last month alone holds ≥5 decisions, so the progressive default range
-  // collapses to that single month — the behaviour we're overriding.
-  // `stats.max_amount` and per-item `amount` are required by ActivityChart.
+  // collapses to that single month.
   activity_chart: {
+    granularity: 'month',
     stats: { max_amount: 7 },
     data: [
-      { month: '2025-09', count: 0, amount: 0 },
-      { month: '2026-08', count: 0, amount: 0 },
-      { month: '2026-09', count: 7, amount: 7 },
+      { period: '2025-09-01', count: 0, amount: 0 },
+      { period: '2026-08-01', count: 0, amount: 0 },
+      { period: '2026-09-01', count: 7, amount: 7 },
     ],
   },
 };
@@ -146,18 +146,18 @@ describe('EntityDetailPage date-window seeding', () => {
     await waitFor(() => expect(lastDecisionsParams).not.toBeNull());
 
     // Progressive default: walk back from the newest month until ≥5 decisions
-    // accumulate → only Sep 2026 qualifies, so the window is that month.
+    // accumulate, so the window starts at Sep 2026 and ends at the latest day.
     expect(lastDecisionsParams.start_date).toBe('2026-09-01');
-    expect(lastDecisionsParams.end_date).toBe('2026-09-30');
+    expect(lastDecisionsParams.end_date).toBe('2026-09-28');
   });
 
   test('clamps a seeded window that reaches past the entity data span', async () => {
-    // Start (2023-01) predates the earliest data (2024-01) → snapped forward.
+    // Start (2023-01) predates the earliest data (2024-01-15) → clamped forward.
     renderPage('/entity/afm/802388731?start_date=2023-01-01&end_date=2026-09-28');
 
     await waitFor(() => expect(lastDecisionsParams).not.toBeNull());
 
-    expect(lastDecisionsParams.start_date).toBe('2024-01-01');
-    expect(lastDecisionsParams.end_date).toBe('2026-09-30');
+    expect(lastDecisionsParams.start_date).toBe('2024-01-15');
+    expect(lastDecisionsParams.end_date).toBe('2026-09-28');
   });
 });
