@@ -159,6 +159,80 @@ class TestNotificationGroupList:
         assert "ai_summary" not in response.data
         assert "ai_summary_status" not in response.data
 
+    def test_list_is_paginated(
+        self, authenticated_client, user, notification_subscription
+    ):
+        from conftest import NotificationSubscriptionFactory
+
+        for _ in range(3):
+            _make_group(user, NotificationSubscriptionFactory(user=user))
+
+        response = authenticated_client.get(
+            "/api/notifications/groups/", {"page_size": 2}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["count"] == 3
+        assert len(response.data["results"]) == 2
+        assert response.data["next"] is not None
+
+    def test_list_filters_dismissed(
+        self, authenticated_client, user, notification_subscription
+    ):
+        from conftest import NotificationSubscriptionFactory
+
+        visible = _make_group(user, notification_subscription)
+        dismissed = _make_group(user, NotificationSubscriptionFactory(user=user))
+        dismissed.dismiss()
+
+        response = authenticated_client.get(
+            "/api/notifications/groups/", {"is_dismissed": "false"}
+        )
+
+        assert response.status_code == status.HTTP_200_OK
+        assert [row["id"] for row in response.data["results"]] == [visible.id]
+
+
+class TestNotificationGroupBulkActions:
+    def test_unread_count_mark_all_read_and_dismiss_all(
+        self, authenticated_client, user, notification_subscription
+    ):
+        from conftest import NotificationSubscriptionFactory
+
+        first = _make_group(user, notification_subscription)
+        second = _make_group(user, NotificationSubscriptionFactory(user=user))
+
+        response = authenticated_client.get(
+            "/api/notifications/groups/unread-count/"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["unread_count"] == 2
+
+        response = authenticated_client.post(
+            "/api/notifications/groups/mark-all-read/"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["marked_read"] == 2
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert first.is_read is True
+        assert second.is_read is True
+
+        response = authenticated_client.get(
+            "/api/notifications/groups/unread-count/"
+        )
+        assert response.data["unread_count"] == 0
+
+        response = authenticated_client.post(
+            "/api/notifications/groups/dismiss-all/"
+        )
+        assert response.status_code == status.HTTP_200_OK
+        assert response.data["dismissed"] == 2
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert first.is_dismissed is True
+        assert second.is_dismissed is True
+
 
 class TestNotificationGroupReads:
     def test_decisions_include_shared_one_liner(
