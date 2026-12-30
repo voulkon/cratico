@@ -150,6 +150,14 @@ scrape_configs:
             file:     file
             line:     line
 
+      # Drop the per-task "started" line for the highest-volume task. During a
+      # backfill this task emits ~1,800 lines/minute on its own. The paired
+      # "finished" line stays because ops dashboards count it; the slow-task
+      # alert watches CeleryTaskLongRunning warnings, which are unaffected.
+      - drop:
+          source: message
+          expression: '^\[task\] core\.tasks\.tasks_documents\.run_decision_pipeline_task started \(id='
+
       # Promote low-cardinality fields to Loki stream labels for fast
       # exact-match filtering: {level="ERROR"}, {logger="core.tasks.health_check_tasks"}
       - labels:
