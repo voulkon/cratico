@@ -7,6 +7,7 @@ import {
   getNotificationPreferences,
   updateNotificationPreference,
 } from '../api/notifications';
+import ToggleSwitch from '../components/ToggleSwitch';
 import './NotificationSettingsPage.css';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -156,20 +157,17 @@ const NotificationSettingsPage = () => {
             <h2>{t('notificationSettings.emailEnabled')}</h2>
             <p>{t('notificationSettings.emailEnabledHelp')}</p>
           </div>
-          <label className="notification-settings-switch">
-            <input
-              type="checkbox"
-              checked={form.email_enabled}
-              onChange={(e) => {
-                setSaved(false);
-                setForm((prev) => ({
-                  ...prev,
-                  email_enabled: e.target.checked,
-                }));
-              }}
-            />
-            <span />
-          </label>
+          <ToggleSwitch
+            ariaLabel={t('notificationSettings.emailEnabled')}
+            checked={form.email_enabled}
+            onChange={(e) => {
+              setSaved(false);
+              setForm((prev) => ({
+                ...prev,
+                email_enabled: e.target.checked,
+              }));
+            }}
+          />
         </div>
 
         <div className="notification-settings-field">
@@ -242,20 +240,17 @@ const NotificationSettingsPage = () => {
             <h2>{t('notificationSettings.aiSummaryEnabled')}</h2>
             <p>{t('notificationSettings.aiSummaryEnabledHelp')}</p>
           </div>
-          <label className="notification-settings-switch">
-            <input
-              type="checkbox"
-              checked={form.ai_summary_enabled}
-              onChange={(e) => {
-                setSaved(false);
-                setForm((prev) => ({
-                  ...prev,
-                  ai_summary_enabled: e.target.checked,
-                }));
-              }}
-            />
-            <span />
-          </label>
+          <ToggleSwitch
+            ariaLabel={t('notificationSettings.aiSummaryEnabled')}
+            checked={form.ai_summary_enabled}
+            onChange={(e) => {
+              setSaved(false);
+              setForm((prev) => ({
+                ...prev,
+                ai_summary_enabled: e.target.checked,
+              }));
+            }}
+          />
         </div>
 
         {error && <p className="notification-settings-error">{error}</p>}
