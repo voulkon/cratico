@@ -13,6 +13,7 @@ A user may have multiple settings rows (keys), with at most one default.
 - POST   /api/ai/models/sync/           — admin: sync OpenRouter prices
 """
 
+from django.conf import settings
 from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import status
@@ -238,9 +239,14 @@ def list_models(request):
     system key is used.  The response is filtered by the AI model allowlist so
     the picker never offers models the guard would reject.
     """
+    default_model = getattr(settings, "AI_DEFAULT_MODEL", None)
     cached = cache.get(_MODELS_CACHE_KEY)
     if cached is not None:
-        return Response({"models": _visible_models(cached), "cached": True})
+        return Response({
+            "models": _visible_models(cached),
+            "cached": True,
+            "default_model": default_model,
+        })
 
     try:
         # Use the user's key if available, else system key
@@ -252,7 +258,11 @@ def list_models(request):
         api_key = obj.get_api_key() if obj and obj.has_own_key else None
         models = OpenRouterProvider.list_models(api_key=api_key)
         cache.set(_MODELS_CACHE_KEY, models, _MODELS_CACHE_TTL)
-        return Response({"models": _visible_models(models), "cached": False})
+        return Response({
+            "models": _visible_models(models),
+            "cached": False,
+            "default_model": default_model,
+        })
     except Exception as exc:
         return Response(
             {"error": f"Failed to fetch models: {exc}"},

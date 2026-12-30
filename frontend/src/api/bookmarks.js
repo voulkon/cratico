@@ -52,6 +52,14 @@ export async function deleteBookmark(bookmarkId) {
   await apiClient.delete(`/user-data/${bookmarkId}/bookmarks/`);
 }
 
+export async function reorderBookmarks(folderId, bookmarkIds) {
+  const response = await apiClient.post('/user-data/bookmarks/reorder/', {
+    folder_id: folderId,
+    bookmark_ids: bookmarkIds,
+  });
+  return response.data;
+}
+
 // ============ HELPER FUNCTIONS ============
 
 export function getCurrentPageBookmarkData() {

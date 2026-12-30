@@ -131,9 +131,29 @@
 
    The post-import warmup is scheduled with a 60-second countdown after the job completes, so dashboards can populate about a minute after the job shows completed. With `--full`, the per-decision document extraction, GEMI enrichment, and amount verification run too; expect several minutes for ~1,000 decisions.
 
-   `--dry-run` resolves the date and shows which flags would change without queueing anything. `--full` enables the heavy stages, `--no-post-import` leaves the feature flags alone. `make sample-data` runs the same command, and `make sample-data ARGS="--max-count 500"` keeps the slice smaller.
+   `--dry-run` resolves the date (or the hourly window) and shows which flags would change without queueing anything. `--full` enables the heavy stages, `--no-post-import` leaves the feature flags alone. `make sample-data` runs the same command, and `make sample-data ARGS="--max-count 500"` keeps the slice smaller.
 
-   `seed_quickstart` does not preload dictionaries or the full organization list. The importer creates only what the imported decisions reference. Add reference data when you need filter dropdowns and the organization browser:
+#### Seed today with a small hourly import
+
+The daily seed picks a past low-volume day. To get today's data with a small fetch window, add `--hourly`:
+
+```bash
+docker-compose -f docker/docker-compose.yml \
+  --env-file=.env_files/.env.local.secrets \
+  exec backend python manage.py seed_quickstart --hourly --window-minutes 15
+```
+
+`--hourly` seeds today through the normal `HOURLY` import path:
+
+1. It moves the `decisions_hourly` watermark back so the fetch window covers only the last `--window-minutes` (default 15, minimum 10, maximum 1440). The hourly task recomputes its window from the watermark when it starts, so the job fetches exactly that span ending at the enqueue time.
+2. It applies the same light (or `--full`) feature-flag profile as the daily path.
+3. It queues a global `HOURLY` ImportJob for today. `--window-minutes` requires `--hourly`, `--hourly` cannot be combined with `--date`, and an active `HOURLY` job for today is reused instead of creating a duplicate.
+
+The pipeline is the same: Celery fetch, Redis chunks, importer, and pipeline. When the job completes, the hourly post-import orchestrator runs after a 5-minute countdown: it warms today's analytics cache window and checks notifications (when `POST_IMPORT_NOTIFICATIONS_ENABLED` is on). Amount verification uses the import-time window (`fetch_started_at` to completion); the light profile turns it off. Hourly runs do not recompute entity rankings or invalidate browse caches.
+
+You can queue the same hourly seed from the Django admin: open http://localhost/admin/core/importjob/ and click **Seed Today (Hourly)**. The form lets you set the window length and choose whether to apply the light profile. It queues the job and returns to the Import Jobs changelist with the status message.
+
+`seed_quickstart` does not preload dictionaries or the full organization list. The importer creates only what the imported decisions reference. Add reference data when you need filter dropdowns and the organization browser:
 
    ```bash
    docker-compose ... exec backend python manage.py seed_data --dictionaries
@@ -152,7 +172,7 @@
 
    #### Reset the database
 
-   `seed_quickstart` is safe to rerun. It queues another import for the chosen day. To start from an empty database, remove the compose volumes and boot again. This deletes all local data:
+   `seed_quickstart` is safe to rerun. It queues another import for the chosen day (an active hourly job for today is reused). To start from an empty database, remove the compose volumes and boot again. This deletes all local data:
 
    ```bash
    docker-compose -f docker/docker-compose.yml --env-file=.env_files/.env.local.secrets down -v

@@ -1,13 +1,20 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  Bell,
+  ChevronLeft,
+  ChevronRight,
+  Inbox,
+  Settings,
+} from 'lucide-react';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
   getNotificationGroupPeriods,
   getNotificationGroups,
 } from '../api/notifications';
-import { ChevronLeft, ChevronRight } from '../components/Icons';
-import { Settings } from 'lucide-react';
+import LoadingState from '../components/LoadingState';
+import '../components/NotificationShared.css';
 import './NotificationsPage.css';
 
 const NotificationsPage = () => {
@@ -20,6 +27,7 @@ const NotificationsPage = () => {
   const [loadingPeriods, setLoadingPeriods] = useState(true);
   const [loadingGroups, setLoadingGroups] = useState(false);
   const [error, setError] = useState(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   const requestedPeriod = searchParams.get('period');
 
@@ -51,7 +59,7 @@ const NotificationsPage = () => {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [reloadTick]);
 
   const period = useMemo(() => {
     if (!periods.length) return null;
@@ -127,8 +135,13 @@ const NotificationsPage = () => {
   return (
     <div className="notifications-page">
       <header className="notifications-page-header">
-        <div>
-          <h1>{t('notifications.myNotifications')}</h1>
+        <div className="notifications-page-heading">
+          <h1 className="notifications-page-title">
+            <span className="notification-title-icon">
+              <Bell size={20} />
+            </span>
+            {t('notifications.myNotifications')}
+          </h1>
           {period && (
             <p className="notifications-page-subtitle">
               {t('notifications.notificationPeriod')}: {period.period_label}
@@ -139,7 +152,7 @@ const NotificationsPage = () => {
         <div className="notifications-period-nav">
           <button
             type="button"
-            className="period-nav-button"
+            className="notification-btn-primary period-nav-button period-nav-settings"
             onClick={() => navigate('/settings/notifications')}
             title={t('notificationSettings.title')}
           >
@@ -148,7 +161,7 @@ const NotificationsPage = () => {
           </button>
           <button
             type="button"
-            className="period-nav-button"
+            className="notification-btn-secondary period-nav-button"
             onClick={() => goToPeriod(olderPeriod)}
             disabled={!olderPeriod || loading}
           >
@@ -157,7 +170,7 @@ const NotificationsPage = () => {
           </button>
           <button
             type="button"
-            className="period-nav-button"
+            className="notification-btn-secondary period-nav-button"
             onClick={() => goToPeriod(newerPeriod)}
             disabled={!newerPeriod || loading}
           >
@@ -168,19 +181,16 @@ const NotificationsPage = () => {
       </header>
 
       {loading && (
-        <div className="notifications-page-state">
-          <div className="loading-spinner" />
-          <p>{t('notifications.loadingNotifications')}</p>
-        </div>
+        <LoadingState message={t('notifications.loadingNotifications')} />
       )}
 
       {!loading && error && (
-        <div className="notifications-page-state">
+        <div className="notifications-page-state" role="alert">
           <p>{error}</p>
           <button
             type="button"
-            className="period-nav-button"
-            onClick={() => window.location.reload()}
+            className="notification-btn-secondary period-nav-button"
+            onClick={() => setReloadTick((tick) => tick + 1)}
           >
             {t('notifications.aiSummaryRetry')}
           </button>
@@ -188,7 +198,8 @@ const NotificationsPage = () => {
       )}
 
       {!loading && !error && groups.length === 0 && (
-        <div className="notifications-page-state">
+        <div className="notification-empty">
+          <Inbox size={48} className="empty-icon" />
           <p>{t('notifications.noNotificationsInPeriod')}</p>
         </div>
       )}
@@ -205,10 +216,18 @@ const NotificationsPage = () => {
               onClick={() => navigate(`/group/${group.id}`)}
             >
               <div className="notification-group-card-top">
-                <span className="notification-group-name">
+                <span
+                  className="notification-group-name"
+                  title={group.display_name}
+                >
                   {group.display_name}
                 </span>
-                {!group.is_read && <span className="notification-unread-dot" />}
+                {!group.is_read && (
+                  <span
+                    className="notification-unread-dot"
+                    aria-hidden="true"
+                  />
+                )}
               </div>
               <div className="notification-group-period">
                 {group.period_label}

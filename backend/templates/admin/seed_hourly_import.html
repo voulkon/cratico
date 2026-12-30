@@ -1,0 +1,74 @@
+{% extends "admin/base_site.html" %}
+
+{% block title %}{{ title }}{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+    <a href="{% url 'admin:index' %}">Home</a>
+    &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+    &rsaquo; <a href="{% url 'admin:core_importjob_changelist' %}">Import jobs</a>
+    &rsaquo; Seed today (hourly)
+</div>
+{% endblock %}
+
+{% block content %}
+<div style="padding: 20px; max-width: 720px;">
+    <h1>Seed Today (Hourly Import)</h1>
+
+    <p>
+        Queues a small <strong>HOURLY</strong> import for today through the
+        normal import queue: Celery fetch, Redis chunks, importer, pipeline,
+        then the hourly post-import tail. It moves the hourly watermark back so
+        the fetch window covers only the last <em>N</em> minutes instead of the
+        whole day.
+    </p>
+
+    <form method="post" action="{% url 'admin:import_job_seed_hourly' %}">
+        {% csrf_token %}
+
+        <div style="margin-bottom: 16px;">
+            <label for="id_window_minutes"><strong>Window (minutes)</strong></label>
+            <input
+                type="number"
+                id="id_window_minutes"
+                name="window_minutes"
+                value="{{ default_window_minutes }}"
+                min="{{ min_window_minutes }}"
+                max="{{ max_window_minutes }}"
+                step="1"
+                required
+                style="margin-left: 8px; width: 90px;"
+            >
+            <div style="color: var(--body-quiet-color); margin-top: 4px;">
+                Minimum {{ min_window_minutes }} (the hourly import overlap),
+                maximum {{ max_window_minutes }}.
+            </div>
+        </div>
+
+        <div style="margin-bottom: 16px;">
+            <label>
+                <input type="checkbox" name="apply_profile" value="1" checked>
+                Apply the light post-import profile
+            </label>
+            <div style="color: var(--body-quiet-color); margin-top: 4px;">
+                Enables the post-import orchestrator and analytics cache
+                warming. Disables PDF extraction, GEMI enrichment, amount
+                verification, and counterpart recovery so the run stays fast.
+            </div>
+        </div>
+
+        <div style="background: var(--darkened-bg, #f8f9fa); border: 1px solid var(--border-color, #ddd); border-radius: 4px; padding: 12px; margin-bottom: 16px;">
+            <strong>What happens next</strong>
+            <ul style="margin: 8px 0 0 18px;">
+                <li>The hourly watermark is moved back by the window length.</li>
+                <li>A pending HOURLY job for today is queued and dispatched if the queue has capacity.</li>
+                <li>When the job completes, the hourly post-import orchestrator runs after a 5-minute countdown (cache warmup for today and notification checks).</li>
+                <li>An active HOURLY job for today is reused instead of creating a duplicate.</li>
+            </ul>
+        </div>
+
+        <button type="submit" class="default">Queue Hourly Import</button>
+        <a href="{% url 'admin:core_importjob_changelist' %}" class="button" style="margin-left: 8px;">Cancel</a>
+    </form>
+</div>
+{% endblock %}

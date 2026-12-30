@@ -39,6 +39,7 @@ const AISettingsPage = () => {
 
   // ---------- data ----------
   const [models, setModels] = useState([]);
+  const [systemDefaultModel, setSystemDefaultModel] = useState(null);
   const [rows, setRows] = useState([]);            // all UserAISettings rows
   const [aiEnabled, setAiEnabled] = useState(true);
   const [keyMode, setKeyMode] = useState('SYSTEM'); // BYOK | SYSTEM
@@ -91,6 +92,7 @@ const AISettingsPage = () => {
     try {
       const data = await getAIModels();
       setModels(data.models || []);
+      setSystemDefaultModel(data.default_model || null);
     } catch {
       // non-critical
     }
@@ -103,8 +105,6 @@ const AISettingsPage = () => {
 
   // ---------- helpers ----------
   const clearMessages = () => { setError(null); setSuccess(null); };
-
-  const hasActiveByok = rows.some((r) => r.has_own_key);
 
   // ---------- master AI toggle ----------
   const handleToggleAI = async () => {
@@ -324,6 +324,7 @@ const AISettingsPage = () => {
               value={preferredModel || ''}
               onChange={handleModelChange}
               disabled={disabled}
+              defaultModel={systemDefaultModel}
               t={t}
             />
             {preferredModel && (
@@ -359,12 +360,83 @@ const AISettingsPage = () => {
         </div>
 
         {/* ================================================================ */}
-        {/*  PART 3 — BYOK: Your API Keys                                      */}
+        {/*  PART 3 — Path 1: System key (default, no setup)                   */}
         {/* ================================================================ */}
-        <div className={`ai-card ${disabled ? 'ai-card--disabled' : ''}`}>
+        <div
+          className={`ai-card ${disabled ? 'ai-card--disabled' : ''} ${
+            keyMode === 'BYOK' ? 'ai-card--muted' : 'ai-card--active'
+          }`}
+        >
           <div className="ai-card-header">
             <div className="ai-card-header-left">
-              <h2 className="ai-card-title">{t('aiSettings.yourKeys')}</h2>
+              <div className="ai-path-heading">
+                <h2 className="ai-card-title">{t('aiSettings.systemKey')}</h2>
+                <span className="ai-path-badge ai-path-badge--default">
+                  {t('aiSettings.pathDefault')}
+                </span>
+                {keyMode !== 'BYOK' && (
+                  <span className="ai-path-badge ai-path-badge--active">
+                    {t('aiSettings.pathActive')}
+                  </span>
+                )}
+              </div>
+              <p className="ai-card-desc">{t('aiSettings.systemKeyDesc')}</p>
+              <p className="ai-card-desc ai-path-status">
+                {keyMode === 'BYOK'
+                  ? t('aiSettings.systemKeyOverridden')
+                  : t('aiSettings.systemKeyInUse')}
+              </p>
+            </div>
+          </div>
+          <div className="ai-system-key-allowance">
+            {!systemKeyConfigured && (
+              <p className="ai-system-key-warning">
+                {t('aiSettings.systemKeyNotConfigured')}
+              </p>
+            )}
+            <div className="ai-system-key-metrics">
+              <span>
+                {t('aiSettings.systemKeyBudget')}: ${systemKeyBudget ?? '0.00'}
+              </span>
+              <span>
+                {t('aiSettings.systemKeySpent')}: ${systemKeySpent ?? '0.00'}
+              </span>
+              <span>
+                {t('aiSettings.systemKeyRemaining')}: ${systemKeyRemaining ?? '0.00'}
+              </span>
+            </div>
+            {systemKeyExhausted && (
+              <p className="ai-system-key-warning">
+                {t('aiSettings.systemKeyExhausted')}
+              </p>
+            )}
+            <p className="ai-card-desc">
+              {t('aiSettings.systemKeyResetsMonthly')}
+            </p>
+          </div>
+        </div>
+
+        {/* ================================================================ */}
+        {/*  PART 4 — Path 2: Bring your own API key (optional alternative)    */}
+        {/* ================================================================ */}
+        <div
+          className={`ai-card ${disabled ? 'ai-card--disabled' : ''} ${
+            keyMode === 'BYOK' ? 'ai-card--active' : 'ai-card--muted'
+          }`}
+        >
+          <div className="ai-card-header">
+            <div className="ai-card-header-left">
+              <div className="ai-path-heading">
+                <h2 className="ai-card-title">{t('aiSettings.yourKeys')}</h2>
+                <span className="ai-path-badge">
+                  {t('aiSettings.pathOptional')}
+                </span>
+                {keyMode === 'BYOK' && (
+                  <span className="ai-path-badge ai-path-badge--active">
+                    {t('aiSettings.pathActive')}
+                  </span>
+                )}
+              </div>
               <p className="ai-card-desc">
                 {keyMode === 'BYOK'
                   ? t('aiSettings.byokActive')
@@ -395,6 +467,7 @@ const AISettingsPage = () => {
                     form={form}
                     setForm={setForm}
                     models={models}
+                    defaultModel={systemDefaultModel}
                     testResult={testResult}
                     testing={testing}
                     onTest={handleTestKey}
@@ -498,6 +571,7 @@ const AISettingsPage = () => {
                   form={form}
                   setForm={setForm}
                   models={models}
+                  defaultModel={systemDefaultModel}
                   testResult={testResult}
                   testing={testing}
                   onTest={handleTestKey}
@@ -511,47 +585,6 @@ const AISettingsPage = () => {
           </div>
         </div>
 
-        {/* ================================================================ */}
-        {/*  PART 4 — System Key acknowledgment                                */}
-        {/* ================================================================ */}
-        {!hasActiveByok && (
-          <div className={`ai-card ${disabled ? 'ai-card--disabled' : ''}`}>
-            <div className="ai-card-header">
-              <div className="ai-card-header-left">
-                <h2 className="ai-card-title">{t('aiSettings.systemKey')}</h2>
-                <p className="ai-card-desc">
-                  {t('aiSettings.systemKeyDesc')}
-                </p>
-              </div>
-            </div>
-            <div className="ai-system-key-allowance">
-              {!systemKeyConfigured && (
-                <p className="ai-system-key-warning">
-                  {t('aiSettings.systemKeyNotConfigured')}
-                </p>
-              )}
-              <div className="ai-system-key-metrics">
-                <span>
-                  {t('aiSettings.systemKeyBudget')}: ${systemKeyBudget ?? '0.00'}
-                </span>
-                <span>
-                  {t('aiSettings.systemKeySpent')}: ${systemKeySpent ?? '0.00'}
-                </span>
-                <span>
-                  {t('aiSettings.systemKeyRemaining')}: ${systemKeyRemaining ?? '0.00'}
-                </span>
-              </div>
-              {systemKeyExhausted && (
-                <p className="ai-system-key-warning">
-                  {t('aiSettings.systemKeyExhausted')}
-                </p>
-              )}
-              <p className="ai-card-desc">
-                {t('aiSettings.systemKeyResetsMonthly')}
-              </p>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -560,7 +593,7 @@ const AISettingsPage = () => {
 /* ------------------------------------------------------------------ */
 /*  Inline key-editing form (shared between add & edit)                */
 /* ------------------------------------------------------------------ */
-const KeyForm = ({ form, setForm, models, testResult, testing, onTest, onSave, onCancel, saving, t }) => {
+const KeyForm = ({ form, setForm, models, defaultModel, testResult, testing, onTest, onSave, onCancel, saving, t }) => {
   const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
   return (
@@ -609,6 +642,7 @@ const KeyForm = ({ form, setForm, models, testResult, testing, onTest, onSave, o
           value={form.default_model}
           onChange={(id) => setForm((f) => ({ ...f, default_model: id }))}
           placeholder={t('aiSettings.selectModel')}
+          defaultModel={defaultModel}
           t={t}
         />
       </div>
@@ -625,15 +659,12 @@ const KeyForm = ({ form, setForm, models, testResult, testing, onTest, onSave, o
         <small className="ai-settings-hint">{t('aiSettings.budgetHint')}</small>
       </div>
 
-      <div className="ai-key-form-row ai-key-form-toggle">
-        <label>
-          <input
-            type="checkbox"
-            checked={form.is_active}
-            onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
-          />
-          {t('aiSettings.active')}
-        </label>
+      <div className="ai-key-form-toggle">
+        <ToggleSwitch
+          checked={form.is_active}
+          onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
+          label={t('aiSettings.active')}
+        />
       </div>
 
       <div className="ai-key-form-actions">

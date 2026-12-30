@@ -80,6 +80,21 @@ class TestBuildOneLinersByDecision:
         assert result[decision.id]["attempt"] == 2
         assert older.pk
 
+    def test_includes_all_completed_attempts_for_selection(self, decision_type):
+        from conftest import DecisionFactory, DocumentExtractionFactory
+
+        decision = DecisionFactory(ada="ADA_OL6", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        older = _completed_one_liner(decision, extraction, text="Older.", attempt=1)
+        newer = _completed_one_liner(decision, extraction, text="Newer.", attempt=2)
+
+        entry = build_one_liners_by_decision([decision.id])[decision.id]
+        attempts = entry["attempts"]
+        assert [a["id"] for a in attempts] == [newer.id, older.id]
+        assert [a["one_liner"] for a in attempts] == ["Newer.", "Older."]
+        assert all(a["status"] == "COMPLETED" for a in attempts)
+        assert attempts[0]["model"] == "test/model"
+
     def test_ignores_failed_and_empty_rows(self, decision_type):
         from conftest import DecisionFactory, DocumentExtractionFactory
 
@@ -135,7 +150,10 @@ class TestPaginateDecisionsOneLiner:
 
         by_id = {item["id"]: item for item in payload["results"]}
         assert by_id[decision.id]["one_liner"] == "Εγκρίθηκε δαπάνη."
+        assert len(by_id[decision.id]["one_liners"]) == 1
+        assert by_id[decision.id]["one_liners"][0]["one_liner"] == "Εγκρίθηκε δαπάνη."
         assert by_id[other.id]["one_liner"] is None
+        assert by_id[other.id]["one_liners"] == []
 
     def test_query_count_does_not_scale_with_page_size(self, decision_type):
         """The one-liner fetch is ONE query for the whole page — no per-item

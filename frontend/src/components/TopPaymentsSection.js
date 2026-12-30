@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDateRange } from '../contexts/DateRangeContext';
@@ -28,6 +28,7 @@ const TopPaymentsSection = ({
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { dateRange } = useDateRange();
+  const [open, setOpen] = useState(!defaultCollapsed);
 
   const {
     results: decisions,
@@ -46,6 +47,7 @@ const TopPaymentsSection = ({
     getTotalCount,
     getHasMore,
     errorLabel: 'Failed to load top payments:',
+    active: !collapsible || open,
   });
 
   return (
@@ -65,6 +67,8 @@ const TopPaymentsSection = ({
       sentinelRef={sentinelRef}
       collapsible={collapsible}
       defaultCollapsed={defaultCollapsed}
+      open={open}
+      onToggle={setOpen}
       onSeeAll={onSeeAll}
       className={className}
     >

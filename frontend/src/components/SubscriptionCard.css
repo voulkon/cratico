@@ -379,22 +379,26 @@
   position: relative;
   display: flex;
   grid-column: span 1;
+  width: 100%;
+  min-width: 0;
 }
 
 .subscription-btn-split-main {
-  flex: 1;
+  flex: 1 1 auto;
+  min-width: 0;
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
   border-right: 1px solid rgba(255, 255, 255, 0.3);
 }
 
 .subscription-btn-split-arrow {
+  flex: 0 0 auto;
+  width: auto;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
-  padding-left: 4px;
-  padding-right: 4px;
-  min-width: 22px;
-  flex-shrink: 0;
+  padding-left: var(--spacing-xs);
+  padding-right: var(--spacing-xs);
+  min-width: calc(var(--spacing-xxl) + var(--spacing-xs));
 }
 
 .subscription-btn-split-arrow:hover:not(:disabled) {
@@ -405,7 +409,9 @@
 .subscription-lookback-dropdown {
   position: absolute;
   top: calc(100% + 4px);
-  right: 0;
+  left: 0;
+  right: auto;
+  max-width: 100%;
   z-index: 100;
   background: var(--bg-primary, #fff);
   border: 1px solid var(--border-color);
@@ -542,25 +548,30 @@
 /* Responsive adjustments */
 @media (max-width: 768px) {
   .subscription-actions {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: 1fr;
   }
 
-  .subscription-btn {
+  .subscription-actions > .subscription-btn,
+  .subscription-actions > .subscription-btn-split {
     width: 100%;
   }
 
-  .subscription-btn-view-history {
-    grid-column: 1 / -1;
+  .subscription-lookback-dropdown {
+    left: 0;
+    right: 0;
+    min-width: 0;
   }
 }
 
 /* Compact layout for narrow sidebars (when resized smaller) */
 .subscription-card.compact .subscription-actions {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1fr;
 }
 
-.subscription-card.compact .subscription-btn-view-history {
-  grid-column: 1 / -1;
+.subscription-card.compact .subscription-lookback-dropdown {
+  left: 0;
+  right: 0;
+  min-width: 0;
 }
 
 /* Icon-only mode for very narrow sidebars */
@@ -569,10 +580,10 @@
 }
 
 .subscription-card.icon-only .subscription-actions {
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: 1fr;
 }
 
 .subscription-card.icon-only .subscription-btn {
   padding: var(--spacing-xs);
-  min-width: 32px;
+  min-height: 32px;
 }

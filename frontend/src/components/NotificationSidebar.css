@@ -4,10 +4,10 @@
 .notification-sidebar {
   position: fixed;
   top: 0;
-  left: -400px; /* Start offscreen left */
-  width: 400px;
+  left: calc(-1 * var(--notification-sidebar-width)); /* Start offscreen left */
+  width: var(--notification-sidebar-width);
   min-width: 300px;
-  max-width: 800px;
+  max-width: min(800px, 100vw);
   height: 100vh;
   background-color: var(--bg-color);
   border-right: 1px solid var(--border-color);
@@ -81,11 +81,6 @@
   color: var(--text-color);
 }
 
-.notification-title-icon {
-  font-size: var(--font-xl);
-  color: var(--accent-text, var(--palette-primary));
-}
-
 .notification-close {
   background: none;
   border: none;
@@ -111,6 +106,8 @@
 
 .notification-tab {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
   padding: var(--spacing-sm) var(--spacing-md);
   background-color: transparent;
   color: var(--text-color);
@@ -138,6 +135,17 @@
   font-weight: var(--font-bold);
 }
 
+.notification-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.notification-tab svg {
+  flex-shrink: 0;
+}
+
 .tab-badge {
   position: absolute;
   top: -6px;
@@ -150,6 +158,7 @@
   border-radius: 10px;
   min-width: 18px;
   text-align: center;
+  flex-shrink: 0;
 }
 
 .tab-count {
@@ -161,6 +170,19 @@
   border-radius: 10px;
   min-width: 18px;
   text-align: center;
+  flex-shrink: 0;
+}
+
+.notification-tabs.stacked {
+  flex-direction: column;
+}
+
+.notification-tabs.stacked .notification-tab {
+  width: 100%;
+}
+
+.notification-tabs.stacked .tab-badge {
+  position: static;
 }
 
 .notification-tab.active .tab-count {
@@ -242,97 +264,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-md);
-}
-
-/* Loading State */
-.notification-loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-xxxl);
-  text-align: center;
-  color: var(--muted-text);
-}
-
-.loading-spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid var(--border-color);
-  border-top: 4px solid var(--palette-primary);
-  border-radius: 50%;
-  animation: spin 1s linear infinite;
-  margin-bottom: var(--spacing-md);
-}
-
-@keyframes spin {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
-}
-
-/* Empty State */
-.notification-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-xxxl) var(--spacing-xl);
-  text-align: center;
-  color: var(--muted-text);
-}
-
-.empty-icon {
-  margin-bottom: var(--spacing-md);
-  opacity: 0.5;
-  color: var(--muted-text);
-}
-
-.notification-empty h3 {
-  color: var(--text-color);
-  margin-bottom: var(--spacing-sm);
-  font-size: var(--font-lg);
-}
-
-.notification-empty p {
-  color: var(--muted-text);
-  margin-bottom: var(--spacing-lg);
-  max-width: 300px;
-  font-size: var(--font-sm);
-  line-height: 1.5;
-}
-
-/* Buttons */
-.notification-btn-primary,
-.notification-btn-secondary {
-  padding: var(--spacing-sm) var(--spacing-lg);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-sm);
-  font-weight: var(--font-bold);
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-
-.notification-btn-primary {
-  background-color: var(--palette-primary);
-  color: white;
-}
-
-.notification-btn-primary:hover {
-  background-color: var(--palette-emphasis);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px var(--shadow);
-}
-
-.notification-btn-secondary {
-  background-color: var(--bg-selected);
-  color: var(--text-color);
-  border: 1px solid var(--border-color);
-}
-
-.notification-btn-secondary:hover {
-  background-color: var(--hover-bg);
-  border-color: var(--palette-primary);
 }
 
 /* Notification Items (for notifications tab) */
@@ -487,11 +418,33 @@
 /* Responsive */
 @media (max-width: 768px) {
   .notification-sidebar {
-    width: 100%;
-    left: -100%;
+    width: 100vw;
+    min-width: 0;
+    max-width: 100vw;
+    left: -100vw;
+  }
+
+  .notification-sidebar.open {
+    left: 0;
+  }
+
+  .notification-sidebar-resize-handle {
+    display: none;
   }
 
   .notification-filter-row {
     grid-template-columns: 1fr;
+  }
+
+  .notification-tabs {
+    flex-direction: column;
+  }
+
+  .notification-tab {
+    width: 100%;
+  }
+
+  .notification-tabs .tab-badge {
+    position: static;
   }
 }

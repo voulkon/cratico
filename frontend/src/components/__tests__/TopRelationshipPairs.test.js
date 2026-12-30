@@ -66,6 +66,22 @@ test('renders inside the shared collapsible card shell', async () => {
   expect(container.querySelector('.data-section')).not.toBeInTheDocument();
 });
 
+test('does not fetch while collapsed until opened', async () => {
+  const { container } = render(
+    <MemoryRouter>
+      <TranslationProvider>
+        <RelationshipPairs dateRange={{ ...RANGE }} limit={10} collapsible defaultCollapsed />
+      </TranslationProvider>
+    </MemoryRouter>
+  );
+
+  expect(apiClient.get).not.toHaveBeenCalled();
+
+  fireEvent.click(container.querySelector('.collapsible-card__summary'));
+
+  await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(1));
+});
+
 test('toggling the direct-assignments switch refetches', async () => {
   const { container } = renderPairs({ ...RANGE });
 

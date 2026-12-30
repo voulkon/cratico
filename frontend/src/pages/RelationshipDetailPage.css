@@ -55,8 +55,8 @@
 }
 
 .relationship-compact-name {
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 44%;
   padding: 2px 4px;
   border: none;
   background: none;
@@ -370,6 +370,10 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .relationship-detail-page {
+    padding: var(--spacing-md);
+  }
+
   /* The top bar is not used on mobile (the inline header above takes over),
      but neutralise the legacy column-stacking so nothing overlaps if it ever
      renders. The base .relationship-entities rule sets flex-direction: column

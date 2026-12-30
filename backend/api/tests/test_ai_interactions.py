@@ -120,6 +120,31 @@ class TestInteractionsList:
         )
         assert resp.json()["count"] == 1
 
+    def test_filter_by_datetime_range(self, authenticated_client, user):
+        """ISO datetime bounds filter precisely (e.g. last 1 hour)."""
+        from datetime import timedelta
+
+        now = timezone.now()
+        old = _create_log(user, trigger="old")
+        AIInteractionLog.objects.filter(pk=old.pk).update(
+            created_at=now - timedelta(hours=30)
+        )
+        recent = _create_log(user, trigger="recent")
+        AIInteractionLog.objects.filter(pk=recent.pk).update(
+            created_at=now - timedelta(minutes=10)
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_list"),
+            {
+                "date_from": (now - timedelta(hours=1)).isoformat(),
+                "date_to": now.isoformat(),
+            },
+        )
+        data = resp.json()
+        assert data["count"] == 1
+        assert data["results"][0]["trigger"] == "recent"
+
     def test_isolates_users(self, authenticated_client, user):
         """User A cannot see User B's interactions."""
         from conftest import UserFactory
@@ -198,6 +223,47 @@ class TestInteractionsSummary:
         assert resp.status_code == 400
         assert "Invalid month format" in resp.json()["error"]
 
+    def test_summary_respects_datetime_range(self, authenticated_client, user):
+        """Summary filters follow date_from/date_to bounds."""
+        from datetime import timedelta
+
+        now = timezone.now()
+        old = _create_log(user, cost_usd="0.010")
+        AIInteractionLog.objects.filter(pk=old.pk).update(
+            created_at=now - timedelta(hours=30)
+        )
+        recent = _create_log(user, cost_usd="0.002")
+        AIInteractionLog.objects.filter(pk=recent.pk).update(
+            created_at=now - timedelta(minutes=10)
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_summary"),
+            {
+                "date_from": (now - timedelta(hours=1)).isoformat(),
+                "date_to": now.isoformat(),
+            },
+        )
+        data = resp.json()
+        assert data["call_count"] == 1
+        assert data["total_cost_usd"] == "0.002000"
+
+    def test_summary_respects_provider_and_trigger(
+        self, authenticated_client, user
+    ):
+        _create_log(
+            user, provider="OpenRouter", trigger="decision_one_liner"
+        )
+        _create_log(
+            user, provider="AWS Bedrock", trigger="notification_batch_summary"
+        )
+
+        resp = authenticated_client.get(
+            _url("interactions_summary"),
+            {"provider": "openrouter", "trigger": "decision_one_liner"},
+        )
+        assert resp.json()["call_count"] == 1
+
     def test_requires_authentication(self, api_client):
         """Unauthenticated requests are rejected."""
         resp = api_client.get(_url("interactions_summary"))
@@ -236,6 +302,107 @@ class TestInteractionsDetail:
         """Unauthenticated requests are rejected."""
         resp = api_client.get(_url("interaction_detail", pk=1))
         assert resp.status_code == 401
+
+
+# ============================================================================
+# trigger_target resolution
+# ============================================================================
+
+
+@pytest.mark.django_db
+class TestTriggerTargets:
+    def test_decision_trigger_resolves_ada(self, authenticated_client, user):
+        from conftest import DecisionFactory
+
+        decision = DecisionFactory(ada="ΡΧΒΞ7ΛΗ-ΧΝΟ")
+        _create_log(
+            user,
+            trigger="decision_one_liner",
+            trigger_ref=f"decision:{decision.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "decision",
+            "id": decision.id,
+            "ada": "ΡΧΒΞ7ΛΗ-ΧΝΟ",
+            "label": "ΡΧΒΞ7ΛΗ-ΧΝΟ",
+        }
+
+    def test_batch_trigger_resolves_group(self, authenticated_client, user):
+        from conftest import NotificationBatchFactory
+        from notifications.models.notification_batch_group import (
+            NotificationBatchGroup,
+        )
+
+        batch = NotificationBatchFactory(
+            user=user, subscription__alias="My Alert"
+        )
+        now = timezone.now()
+        group = NotificationBatchGroup.objects.create(
+            user=user,
+            subscription=batch.subscription,
+            period_start=now,
+            period_end=now,
+            local_date=now.date(),
+        )
+        batch.group = group
+        batch.save(update_fields=["group"])
+        _create_log(
+            user,
+            trigger="notification_batch_summary",
+            trigger_ref=f"batch:{batch.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "group",
+            "id": group.id,
+            "label": "My Alert",
+        }
+
+    def test_batch_without_group_falls_back_to_batch(
+        self, authenticated_client, user
+    ):
+        from conftest import NotificationBatchFactory
+
+        batch = NotificationBatchFactory(user=user)
+        _create_log(
+            user,
+            trigger="notification_batch_summary",
+            trigger_ref=f"batch:{batch.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "batch",
+            "id": batch.id,
+            "label": f"Batch #{batch.id}",
+        }
+
+    def test_unknown_ref_has_no_target(self, authenticated_client, user):
+        _create_log(user, trigger_ref="ref-unknown")
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        assert resp.json()["results"][0]["trigger_target"] is None
+
+    def test_detail_includes_trigger_target(self, authenticated_client, user):
+        from conftest import DecisionFactory
+
+        decision = DecisionFactory(ada="ADA123")
+        log = _create_log(
+            user,
+            trigger="decision_one_liner",
+            trigger_ref=f"decision:{decision.id}",
+        )
+
+        resp = authenticated_client.get(_url("interaction_detail", pk=log.id))
+        target = resp.json()["trigger_target"]
+        assert target["type"] == "decision"
+        assert target["ada"] == "ADA123"
 
 
 # ============================================================================

@@ -34,8 +34,22 @@ x-redis-env: &redis-env
   REDIS_DB: "${REDIS_DB:-1}"
   REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
 
+# Counterpart-recovery tuning shared by the workers (tasks read these at call
+# time) and the backend (management commands read concurrency/cooldown at job
+# creation time).  Environment variables reach containers only when listed
+# here, so Coolify env vars for these names must stay in this anchor.
+x-counterpart-recovery-env: &counterpart-recovery-env
+  COUNTERPART_RECOVERY_MIN_AMOUNT: "${COUNTERPART_RECOVERY_MIN_AMOUNT:-1000}"
+  COUNTERPART_RECOVERY_TASK_RATE_LIMIT: "${COUNTERPART_RECOVERY_TASK_RATE_LIMIT:-6/m}"
+  COUNTERPART_RECOVERY_OCR_CONCURRENCY: "${COUNTERPART_RECOVERY_OCR_CONCURRENCY:-1}"
+  COUNTERPART_RECOVERY_FETCH_CONCURRENCY: "${COUNTERPART_RECOVERY_FETCH_CONCURRENCY:-4}"
+  COUNTERPART_RECOVERY_OCR_COOLDOWN_SECONDS: "${COUNTERPART_RECOVERY_OCR_COOLDOWN_SECONDS:-30}"
+  COUNTERPART_RECOVERY_PAUSE_DURING_IMPORT: "${COUNTERPART_RECOVERY_PAUSE_DURING_IMPORT:-true}"
+  COUNTERPART_RECOVERY_IMPORT_PAUSE_SECONDS: "${COUNTERPART_RECOVERY_IMPORT_PAUSE_SECONDS:-300}"
+  COUNTERPART_RECOVERY_INFLIGHT_TIMEOUT_SECONDS: "${COUNTERPART_RECOVERY_INFLIGHT_TIMEOUT_SECONDS:-1800}"
+
 x-worker-env: &worker-env
-  <<: [*app-env, *ai-env, *aws-env, *redis-env]
+  <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
   DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}"
   CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
   JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
@@ -216,7 +230,7 @@ services:
     ports:
       - "8977:8001"
     environment:
-      <<: [*app-env, *ai-env, *aws-env, *redis-env]
+      <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
       DB_HOST: "${DB_HOST:-db}"
       DB_PORT: "${DB_PORT:-5432}"
       DB_USER: "${POSTGRES_USER:-postgres}"
@@ -255,10 +269,14 @@ services:
       redis:
         condition: service_healthy
 
-  # Three workers by latency class (prod + dev share a 15 GiB / 8 vCPU host):
-  #   control: always-available beat tasks, watchdogs and sweepers (celery)
-  #   import:  fetch, chunk storage and post-import chain (import_chunks)
-  #   heavy:   Docling/OCR/AI and counterpart recovery (pipeline, counterpart_recovery)
+  # Four workers by latency class (prod + dev share a 15 GiB / 8 vCPU host):
+  #   control:  always-available beat tasks, watchdogs and sweepers (celery)
+  #   import:   fetch, chunk storage and post-import chain (import_chunks)
+  #   heavy:    decision document pipeline: Docling/OCR/AI, OpenSearch (pipeline)
+  #   recovery: counterpart recovery with OCR (counterpart_recovery)
+  # `pipeline` and `counterpart_recovery` must not share a worker: an import
+  # flood fills the pool and leaves prefetched recovery messages unacked until
+  # RabbitMQ closes the channel (consumer_timeout, 406) and the worker exits.
   worker-control:
     build:
       context: .
@@ -266,6 +284,7 @@ services:
       args:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_control
+    restart: always
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
     cpus: "${WORKER_CONTROL_CPUS:-0.5}"
     mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
@@ -301,9 +320,10 @@ services:
       args:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_import
+    restart: always
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
-    cpus: "${WORKER_IMPORT_CPUS:-0.75}"
-    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-1536m}"
+    cpus: "${WORKER_IMPORT_CPUS:-1.0}"
+    mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-2560m}"
     networks:
       - diavgeia-net
     volumes:
@@ -318,7 +338,7 @@ services:
     environment:
       <<: *worker-env
       CELERY_QUEUES: "import_chunks"
-      CELERY_CONCURRENCY: "${CELERY_IMPORT_CONCURRENCY:-4}"
+      CELERY_CONCURRENCY: "${CELERY_IMPORT_CONCURRENCY:-8}"
       CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_IMPORT_MAX_MEMORY_PER_CHILD:-280000}"
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
@@ -336,9 +356,10 @@ services:
       args:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_heavy
+    restart: always
     command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
-    cpus: "${WORKER_HEAVY_CPUS:-2.0}"
-    mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-3g}"
+    cpus: "${WORKER_HEAVY_CPUS:-3.0}"
+    mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-4g}"
     networks:
       - diavgeia-net
     volumes:
@@ -352,9 +373,46 @@ services:
         condition: service_started
     environment:
       <<: *worker-env
-      CELERY_QUEUES: "pipeline,counterpart_recovery"
-      CELERY_CONCURRENCY: "${CELERY_HEAVY_CONCURRENCY:-2}"
-      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_HEAVY_MAX_MEMORY_PER_CHILD:-1000000}"
+      CELERY_QUEUES: "pipeline"
+      CELERY_CONCURRENCY: "${CELERY_HEAVY_CONCURRENCY:-12}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_HEAVY_MAX_MEMORY_PER_CHILD:-300000}"
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+    labels:
+      autoheal: "true"
+
+  worker-recovery:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.worker
+      args:
+        LIGHT_WORKER: ${LIGHT_WORKER:-false}
+    container_name: diavgeia_worker_recovery
+    restart: always
+    stop_grace_period: 30s
+    cpus: "${WORKER_RECOVERY_CPUS:-1.0}"
+    mem_limit: "${WORKER_RECOVERY_MEM_LIMIT:-2g}"
+    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    networks:
+      - diavgeia-net
+    volumes:
+      - ./backend:/code
+    depends_on:
+      db:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    environment:
+      <<: *worker-env
+      CELERY_QUEUES: "counterpart_recovery"
+      CELERY_CONCURRENCY: "${CELERY_RECOVERY_CONCURRENCY:-4}"
+      CELERY_WORKER_MAX_MEMORY_PER_CHILD: "${WORKER_RECOVERY_MAX_MEMORY_PER_CHILD:-450000}"
     healthcheck:
       test: ["CMD-SHELL", "pgrep -f '[c]elery.*worker' >/dev/null"]
       interval: 30s

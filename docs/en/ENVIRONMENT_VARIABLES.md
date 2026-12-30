@@ -82,10 +82,44 @@ This document provides a comprehensive reference for all environment variables u
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `CELERY_CONCURRENCY` | No | CPU count | Number of concurrent worker processes |
-| `CELERY_QUEUES` | No | `celery,counterpart_recovery` | Comma-separated queues consumed by the worker (`import_chunks`, `pipeline`, `counterpart_recovery`, `celery`). |
+| `CELERY_CONCURRENCY` | No | CPU count | Number of concurrent worker processes (single-worker dev setup) |
+| `CELERY_QUEUES` | No | `celery,counterpart_recovery,import_chunks,pipeline` | Comma-separated queues consumed by the worker (`import_chunks`, `pipeline`, `counterpart_recovery`, `celery`). |
 | `CELERY_WORKER_MAX_MEMORY_PER_CHILD` | No | `2000000` KB | Max memory per child process (KB) |
 | `CELERY_WORKER_MAX_TASKS_PER_CHILD` | No | `200` | Max tasks per child before restart |
+
+#### Split production workers
+
+`docker-compose.prod.yml` and `docker-compose.prod-no-db.yml` run four workers.
+`pipeline` and `counterpart_recovery` must stay on separate workers: an import
+flood on one shared worker leaves prefetched recovery messages unacked until
+RabbitMQ closes the channel (`consumer_timeout`, 406).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `CELERY_CONTROL_CONCURRENCY` | `2` | `worker-control` concurrency (queue `celery`) |
+| `CELERY_IMPORT_CONCURRENCY` | `8` | `worker-import` concurrency (queue `import_chunks`) |
+| `CELERY_HEAVY_CONCURRENCY` | `12` | `worker-heavy` concurrency (queue `pipeline`) |
+| `CELERY_RECOVERY_CONCURRENCY` | `4` | `worker-recovery` concurrency (queue `counterpart_recovery`) |
+| `WORKER_CONTROL_CPUS` / `WORKER_IMPORT_CPUS` / `WORKER_HEAVY_CPUS` / `WORKER_RECOVERY_CPUS` | `0.5` / `1.0` / `3.0` / `1.0` | Per-worker CPU limits |
+| `WORKER_CONTROL_MEM_LIMIT` / `WORKER_IMPORT_MEM_LIMIT` / `WORKER_HEAVY_MEM_LIMIT` / `WORKER_RECOVERY_MEM_LIMIT` | `768m` / `2560m` / `4g` / `2g` | Per-worker memory limits |
+| `WORKER_CONTROL_MAX_MEMORY_PER_CHILD` / `WORKER_IMPORT_MAX_MEMORY_PER_CHILD` / `WORKER_HEAVY_MAX_MEMORY_PER_CHILD` / `WORKER_RECOVERY_MAX_MEMORY_PER_CHILD` | `250000` / `280000` / `300000` / `450000` KB | Per-child recycle threshold. Keep `concurrency × threshold` below the container memory limit (the worker entrypoint warns otherwise). |
+
+#### Counterpart recovery
+
+These variables are passed to the workers and the backend by
+`docker-compose.prod*.yml`. The code default for `min_amount` is 100 EUR; the
+prod compose fallback is 1000 EUR.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `COUNTERPART_RECOVERY_MIN_AMOUNT` | `100` (code), `1000` (prod compose) | Minimum effective amount (EUR) for a recovery candidate. Set `0` to disable. |
+| `COUNTERPART_RECOVERY_TASK_RATE_LIMIT` | `6/m` | Celery rate limit for `recover_counterpart_decision`. Read at worker start. Set to `120/m` or empty to disable. |
+| `COUNTERPART_RECOVERY_OCR_CONCURRENCY` | `1` | Default `max_inflight` for new `apply --ocr` jobs. Should not exceed `OCR_MAX_CONCURRENT`. |
+| `COUNTERPART_RECOVERY_FETCH_CONCURRENCY` | `4` | Default `max_inflight` for new `apply --no-ocr` jobs. |
+| `COUNTERPART_RECOVERY_OCR_COOLDOWN_SECONDS` | `30` | Delay between dispatches for new `apply --ocr` jobs. |
+| `COUNTERPART_RECOVERY_PAUSE_DURING_IMPORT` | `true` | Pause recovery while an import job is active (`fetching`/`splitting`/`processing`/`running`). |
+| `COUNTERPART_RECOVERY_IMPORT_PAUSE_SECONDS` | `300` | Re-check delay while paused for an import. |
+| `COUNTERPART_RECOVERY_INFLIGHT_TIMEOUT_SECONDS` | `1800` | Mark a dispatched result as errored when it stays in flight longer than this. |
 | `LIGHT_WORKER` | No | `false` | Use lightweight worker without PDF processing dependencies |
 | `WORKER_LOG_LEVEL` | No | `INFO` | Worker logging level |
 | `CELERY_DEBUG_PORT` | No | `8004` | Port for remote debugging Celery workers |

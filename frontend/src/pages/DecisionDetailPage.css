@@ -96,31 +96,6 @@
   text-align: center;
 }
 
-.breadcrumb {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
-  font-size: var(--font-sm);
-  color: var(--muted-text);
-}
-
-.breadcrumb-link {
-  background: none;
-  border: none;
-  color: var(--accent-text, var(--palette-primary));
-  cursor: pointer;
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-  font: inherit;
-  transition: var(--transition-fast);
-}
-
-.breadcrumb-link:hover {
-  background-color: var(--hover-bg);
-}
-
 .decision-title {
   font-family: var(--font-serif);
   font-size: var(--font-xxl);
@@ -449,7 +424,6 @@
   max-width: 720px;
 }
 
-.hero-counterparts-arrow,
 .hero-counterparts-sep {
   color: var(--muted-text);
 }
@@ -566,9 +540,14 @@
   margin-bottom: var(--spacing-xxxl);
 }
 
+.decision-org-grid .stat-card {
+  align-items: center;
+}
+
 .decision-org-grid .stat-title {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-xs);
 }
 
@@ -577,8 +556,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--spacing-xs);
-  align-items: flex-start;
+  align-items: center;
   width: 100%;
+}
+
+.decision-org-grid .org-card-link {
+  text-align: center;
 }
 
 .org-card-link {
@@ -627,11 +610,13 @@
 /* ---------- Section scaffolding ---------- */
 .section-block {
   margin-bottom: var(--spacing-xxxl);
+  text-align: center;
 }
 
 .section-heading {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-sm);
   font-size: var(--font-lg);
   margin-bottom: var(--spacing-md);
@@ -716,6 +701,7 @@
 .attachments-list h4 {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-xs);
   margin-bottom: var(--spacing-md);
   color: var(--text-color);
@@ -724,7 +710,9 @@
 
 .attachment-item {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: var(--spacing-sm);
   padding: var(--spacing-xs) 0;
   border-bottom: 1px solid var(--border-color);
@@ -862,6 +850,35 @@
 .related-meta {
   font-size: var(--font-xs);
   color: var(--muted-text);
+}
+
+.related-decisions .related-decision {
+  text-align: center;
+}
+
+.related-decisions .related-header {
+  justify-content: center;
+}
+
+.related-decisions .related-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+}
+
+/* ---------- Related entities (centered cards) ---------- */
+.entities-section .entity-link {
+  text-align: center;
+}
+
+.entities-section .entity-info {
+  text-align: center;
+}
+
+.entities-section .entity-meta {
+  justify-content: center;
 }
 
 /* ---------- Loading / error / not-found ---------- */
@@ -1159,5 +1176,11 @@
 
   .related-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .decision-detail-page {
+    padding: var(--spacing-sm);
   }
 }

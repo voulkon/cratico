@@ -43,7 +43,7 @@ def _url(afm):
 
 def _mock_public_access(daily=10, global_limit=200):
     def fake_is_enabled(key, default=None):
-        return key == "GEMI_FETCH_REQUEST_PUBLIC_ACCESS"
+        return key in ("GEMI_FETCH_REQUEST_PUBLIC_ACCESS", "HAVE_AFM_FETCH_JOB")
 
     def fake_get_value(key, default=None):
         return {
@@ -171,3 +171,19 @@ def test_short_window_throttle_applies(api_client):
 
     assert first.status_code == 200
     assert second.status_code == 429
+
+
+def test_request_fetch_disabled_when_gemi_enrichment_off(api_client):
+    _create_entity()
+
+    def fake_is_enabled(key, default=None):
+        return key == "GEMI_FETCH_REQUEST_PUBLIC_ACCESS"
+
+    with patch.object(feature_flags, "is_enabled", side_effect=fake_is_enabled), patch(
+        "core.services.afm_fetch_queue_service.AFMFetchQueueService.add_single_afm"
+    ) as mock_add:
+        resp = api_client.post(_url(VALID_AFM), REMOTE_ADDR="8.8.8.8")
+
+    assert resp.status_code == 503
+    assert resp.json()["status"] == "disabled"
+    mock_add.assert_not_called()

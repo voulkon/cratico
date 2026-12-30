@@ -982,6 +982,44 @@ class TestAICallStepOneLinerCache:
         assert "API quota exceeded" in row.error_message
 
     @pytest.mark.django_db
+    def test_guard_rejection_leaves_pending_row_unclaimed(self, decision_type):
+        """An AI guard rejection must not claim the pending row as RUNNING."""
+        from conftest import DecisionFactory, DocumentExtractionFactory
+        from core.models.decision_one_liner import (
+            DecisionOneLiner,
+            OneLinerStatus,
+        )
+        from core.services.ai_guard import AICallGuardError
+        from core.services.pipeline_steps.ai_call import AICallStep
+
+        decision = DecisionFactory(ada="ADA_GUARD", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(
+            decision=decision, raw_text="Full document text.",
+        )
+        ol_config = self._cache_ol_config()
+        pending = DecisionOneLiner.objects.create(
+            decision=decision,
+            extraction=extraction,
+            config=ol_config,
+            attempt=1,
+            status=OneLinerStatus.PENDING,
+        )
+
+        pipeline_def = PipelineDefinitionFactory()
+        step = self._cache_step(pipeline_def)
+        context = self._cache_context(decision, extraction)
+        context.user.ai_enabled = False
+        context.user.save(update_fields=["ai_enabled"])
+        run = _make_run(pipeline_def)
+        step_run = _make_step_run(run, step)
+
+        with pytest.raises(AICallGuardError, match="AI is disabled"):
+            AICallStep().execute(step, step_run, context, run)
+
+        pending.refresh_from_db()
+        assert pending.status == OneLinerStatus.PENDING
+
+    @pytest.mark.django_db
     def test_force_bypasses_hit_and_mints_new_attempt(self, decision_type):
         """``one_liner_force`` metadata ignores the stored hit and always
         generates a fresh attempt under the current circumstances."""

@@ -64,7 +64,8 @@ def test_split_workers_define_queues_limits_and_concurrency(compose_name):
     expected = {
         "worker-control": ("celery",),
         "worker-import": ("import_chunks",),
-        "worker-heavy": ("pipeline", "counterpart_recovery"),
+        "worker-heavy": ("pipeline",),
+        "worker-recovery": ("counterpart_recovery",),
     }
     all_queues = set()
     for service_name, required_queues in expected.items():
@@ -74,6 +75,10 @@ def test_split_workers_define_queues_limits_and_concurrency(compose_name):
         queue_set = {part.strip() for part in queues.split(",")}
         all_queues.update(queue_set)
         assert set(required_queues) <= queue_set, service_name
+        assert not {"pipeline", "counterpart_recovery"} <= queue_set, (
+            f"{service_name} shares the flood-prone pipeline queue with "
+            "counterpart_recovery"
+        )
         assert service.get("mem_limit"), service_name
         assert service.get("cpus"), service_name
         assert _env_value(service["environment"], "CELERY_CONCURRENCY"), service_name
@@ -85,6 +90,22 @@ def test_split_workers_define_queues_limits_and_concurrency(compose_name):
         assert "inspect ping" not in healthcheck_test, service_name
 
     assert {"celery", "import_chunks", "pipeline", "counterpart_recovery"} <= all_queues
+
+
+@requires_repo
+@pytest.mark.parametrize("compose_name", PROD_COMPOSE_FILES)
+def test_counterpart_recovery_env_reaches_workers_and_backend(compose_name):
+    data = yaml.safe_load((REPO_ROOT / compose_name).read_text(encoding="utf-8"))
+    services = data["services"]
+    for service_name in ("backend", "worker-heavy", "worker-recovery"):
+        environment = services[service_name]["environment"]
+        for key in (
+            "COUNTERPART_RECOVERY_MIN_AMOUNT",
+            "COUNTERPART_RECOVERY_TASK_RATE_LIMIT",
+            "COUNTERPART_RECOVERY_OCR_CONCURRENCY",
+            "COUNTERPART_RECOVERY_OCR_COOLDOWN_SECONDS",
+        ):
+            assert _env_value(environment, key), (service_name, key)
 
 
 @requires_repo

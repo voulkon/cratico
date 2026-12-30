@@ -9,7 +9,7 @@ Responsibilities:
 - ``check_budget(user)`` — raise/flag if the user is over their soft cap.
 """
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.db import transaction
@@ -109,15 +109,38 @@ class CostLedgerService:
     # Queries
     # ------------------------------------------------------------------
     @staticmethod
-    def get_user_spend(user, month: date | None = None) -> dict:
+    def get_user_spend(
+        user,
+        month: date | None = None,
+        date_from: date | datetime | None = None,
+        date_to: date | datetime | None = None,
+        provider: str | None = None,
+        trigger: str | None = None,
+    ) -> dict:
         """
         Return total spend, token totals, and per-provider breakdown for a
         user.  When *month* is given, only that month is counted; otherwise
-        all-time stats are returned.
+        all-time stats are returned.  *date_from*/*date_to* accept a date or
+        datetime bound; *provider*/*trigger* narrow by exact (case-insensitive)
+        values.
         """
         qs = AIInteractionLog.objects.filter(user=user, status="SUCCESS")
         if month:
             qs = qs.filter(created_at__year=month.year, created_at__month=month.month)
+        if date_from:
+            if isinstance(date_from, datetime):
+                qs = qs.filter(created_at__gte=date_from)
+            else:
+                qs = qs.filter(created_at__date__gte=date_from)
+        if date_to:
+            if isinstance(date_to, datetime):
+                qs = qs.filter(created_at__lte=date_to)
+            else:
+                qs = qs.filter(created_at__date__lte=date_to)
+        if provider:
+            qs = qs.filter(provider__iexact=provider)
+        if trigger:
+            qs = qs.filter(trigger__iexact=trigger)
 
         total_cost = Decimal("0")
         total_input = 0

@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useDashboardGridSection } from './DashboardGridContext';
 import Card from './Card';
-import Chevron from './Chevron';
 import './CollapsibleCard.css';
 
 /**
@@ -47,6 +47,7 @@ const CollapsibleCard = ({
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const titleRef = useRef(null);
   const [titleTooltip, setTitleTooltip] = useState(null);
+  const cardId = useId();
 
   const isControlled = controlledOpen !== undefined;
   const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
@@ -84,6 +85,8 @@ const CollapsibleCard = ({
       setUncontrolledOpen(next);
     }
   };
+
+  useDashboardGridSection({ id: cardId, isOpen, setOpen: setOpenState });
 
   const handleDivClick = (e) => {
     if (e.target.closest?.('button, a, input, select, textarea, label')) {
@@ -127,10 +130,11 @@ const CollapsibleCard = ({
         )}
       </span>
 
-      <span className="collapsible-card__right">
-        {badge}
-        <Chevron open={isOpen} className="collapsible-card__chevron" />
-      </span>
+      {badge && (
+        <span className="collapsible-card__right">
+          {badge}
+        </span>
+      )}
     </>
   );
 

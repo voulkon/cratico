@@ -86,7 +86,7 @@ const AI_ANALYSES_MIXED = [
   },
 ];
 
-const createDecisionHandler = (scenario) => ({ method, pathname }) => {
+const createDecisionHandler = (scenario) => ({ method, pathname, query }) => {
   if (pathname === '/search/suggestions') {
     return {
       data: {
@@ -103,10 +103,6 @@ const createDecisionHandler = (scenario) => ({ method, pathname }) => {
       },
     };
   }
-  if (pathname === '/notifications/batches/unread-count') {
-    return { data: { unread_count: 0 } };
-  }
-
   const pending = () => ({ pending: true });
   const failure = () => ({
     status: 500,
@@ -124,7 +120,27 @@ const createDecisionHandler = (scenario) => ({ method, pathname }) => {
     return { data: { processes: PREVIEW_PROCESSES } };
   }
   if (pathname === '/ai/models') {
-    return { data: { models: PREVIEW_AI_MODELS } };
+    return { data: { models: PREVIEW_AI_MODELS, default_model: 'preview/fast' } };
+  }
+  if (pathname === '/ai/model-preference') {
+    return { data: { preferred_model: 'preview/fast', max_tokens: null } };
+  }
+  if (matchPath('/ai/decisions/:id/one-liner/estimate', pathname)) {
+    return {
+      data: {
+        decision_id: PREVIEW_DECISION_DETAIL.id,
+        model: query.get('model') || 'preview/fast',
+        input_tokens: 1200,
+        system_tokens: 85,
+        output_tokens: 64,
+        input_cost_usd: '0.000240',
+        system_cost_usd: '0.000017',
+        output_cost_usd: '0.000063',
+        estimated_cost_usd: '0.000320',
+        pricing_available: true,
+        input_basis: 'extraction',
+      },
+    };
   }
 
   if (matchPath('/ai/decisions/:id/status', pathname)) {
@@ -270,6 +286,7 @@ const DecisionDetailPreviewPage = () => {
             defaultOneLinerId={501}
             onRegenerate={() => setFeedback('One-liner regeneration requested.')}
             requesting={false}
+            decisionRef={PREVIEW_DECISION_DETAIL.id}
           />
           <OneLinerAttemptsCard
             variant="history"

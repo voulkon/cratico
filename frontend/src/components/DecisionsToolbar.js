@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from '../contexts/TranslationContext';
 import SortControl from './SortControl';
 import SearchInput from './SearchInput';
 import FilterPanel from './FilterPanel';
 import CollapsibleCard from './CollapsibleCard';
+import DecisionsToolbarActionsContext from './DecisionsToolbarActionsContext';
+import ToggleSwitch from './ToggleSwitch';
 import './DecisionsToolbar.css';
 
 /**
@@ -73,6 +75,7 @@ const DecisionsToolbar = ({
   defaultOpen = true,
 }) => {
   const { t } = useTranslation();
+  const [actionsSlot, setActionsSlot] = useState(null);
 
   const total = totalCount ?? pagination?.total_count ?? pagination?.total_items ?? 0;
 
@@ -92,8 +95,17 @@ const DecisionsToolbar = ({
   const showDecisionTypes = typeof onApplyFilters === 'function' && decisionTypes != null;
   const hasFilterPanel = showAmountFilters || showDecisionTypes || extraFilters;
   const hasSearchQuery = !!(searchQuery && searchQuery.trim());
+  const hasDirectOnly = showDirectOnly && !!directOnly;
+  const hasActiveChips = !!(
+    (hasSearchQuery && showSearch)
+    || hasViewedFilter
+    || hasDirectOnly
+    || (selectedTypes && selectedTypes.length > 0)
+    || amountFilters?.minAmount
+    || amountFilters?.maxAmount
+  );
   const effectiveFilterCount =
-    (activeFiltersCount ?? 0) + (hasViewedFilter ? 1 : 0) + (hasSearchQuery ? 1 : 0);
+    (activeFiltersCount ?? 0) + (hasViewedFilter ? 1 : 0);
 
   // ── Resolve viewed filter label (i18n) ──
   const viewedFilterLabel = viewedFilter === true
@@ -102,23 +114,29 @@ const DecisionsToolbar = ({
       ? t('decisionsToolbar.unviewedOnly', 'Unviewed Only')
       : null;
 
-  // ── Build subtitle (count + filter badge) ──────────────────────
+  // ── Build subtitle (result count + labelled active filter count) ──
   const subtitle = (
     <>
       {total > 0 && <>({total.toLocaleString()})</>}
-      {effectiveFilterCount > 0 && <> ({effectiveFilterCount})</>}
+      {effectiveFilterCount > 0 && (
+        <>
+          {total > 0 ? ' · ' : ''}
+          {t('decisionsToolbar.activeFiltersCount', { count: effectiveFilterCount })}
+        </>
+      )}
     </>
   );
 
   return (
-    <CollapsibleCard
-      title={title}
-      subtitle={subtitle}
-      open={controlledOpen}
-      onToggle={onToggle}
-      defaultOpen={defaultOpen}
-      className="decisions-toolbar"
-    >
+    <DecisionsToolbarActionsContext.Provider value={actionsSlot}>
+      <CollapsibleCard
+        title={title}
+        subtitle={subtitle}
+        open={controlledOpen}
+        onToggle={onToggle}
+        defaultOpen={defaultOpen}
+        className="decisions-toolbar"
+      >
       <div className="decisions-toolbar-content">
       <div className="decisions-toolbar-header">
         <div className="decisions-toolbar-controls">
@@ -127,19 +145,17 @@ const DecisionsToolbar = ({
               value={searchQuery}
               onChange={onSearchChange}
               placeholder={searchPlaceholder || t('entityDetail.searchInDecisions')}
-              label={`${t('entityDetail.search')}:`}
             />
           )}
 
           {showDirectOnly && (
-            <label className="decisions-toolbar-checkbox">
-              <input
-                type="checkbox"
-                checked={directOnly}
-                onChange={(e) => onDirectOnlyChange(e.target.checked)}
-              />
-              <span>{t('filters.directAssignmentsOnly', 'Direct Assignments Only')}</span>
-            </label>
+            <ToggleSwitch
+              variant="chip"
+              size="sm"
+              checked={directOnly}
+              onChange={(e) => onDirectOnlyChange(e.target.checked)}
+              label={t('filters.directAssignmentsOnly', 'Direct Assignments Only')}
+            />
           )}
 
           {/* Viewed filter — for notification batch / subscription pages */}
@@ -163,12 +179,6 @@ const DecisionsToolbar = ({
               </select>
             </div>
           )}
-
-          <SortControl
-            sortBy={sortBy}
-            onSortChange={onSortChange}
-            options={sortVariant}
-          />
         </div>
       </div>
 
@@ -188,24 +198,22 @@ const DecisionsToolbar = ({
         </FilterPanel>
       )}
 
-      {/* Search results info */}
-      {searchQuery && showSearch && (
-        <div className="search-results-info">
-          <span className="search-results-bold">
-            {t('entityDetail.searchResultsFor')} "{searchQuery}"
-          </span>
-          {pagination && (
-            <span className="search-results-count">
-              {t('entityDetail.resultsFound', { count: total })}
+      {/* Active filter chips */}
+      {hasActiveChips && (
+        <div className="active-filters">
+          {/* Direct-only chip */}
+          {hasDirectOnly && (
+            <span className="filter-tag">
+              {t('filters.directAssignmentsOnly', 'Direct Assignments Only')}
+              <button
+                type="button"
+                onClick={() => onDirectOnlyChange(false)}
+                aria-label={t('entityDetail.removeFilter', 'Remove filter')}
+              >
+                ×
+              </button>
             </span>
           )}
-        </div>
-      )}
-
-      {/* Active filter chips */}
-      {effectiveFilterCount > 0 && (
-        <div className="active-filters">
-          <span className="filters-label">{t('entityDetail.activeFilters')}</span>
 
           {/* Search-query chip */}
           {hasSearchQuery && showSearch && (
@@ -247,26 +255,39 @@ const DecisionsToolbar = ({
         </div>
       )}
 
-      {/* Showing X–Y of Z — this toolbar is the single owner of the
-          "showing X–Y of Z" summary. DecisionList should be called with
-          showPaginationInfo={false} (the default) when nested here, to
-          avoid a duplicate pagination line. */}
-      {pagination && total > 0 && (
-        <div className="search-results-info">
-          <span className="search-results-count">
-            {t('common.showingResults', {
-              start: showingStart,
-              end: showingEnd,
-              total
-            })}
-          </span>
-        </div>
-      )}
+      {/* List section: bulk actions, list meta, and the decision list itself.
+          The divider separates list-related controls from the filter controls. */}
+      <div className="decisions-toolbar-list-section">
+        {/* Bulk actions slot — rendered above the list meta */}
+        <div className="decisions-toolbar-actions" ref={setActionsSlot} />
 
-      {/* Children (typically <DecisionList>) — inside the collapsible body */}
-      {children}
+        {/* List meta (sort + showing X–Y of Z) — directly above the list.
+            This toolbar is the single owner of the "showing X–Y of Z" summary;
+            DecisionList should be called with showPaginationInfo={false} (the
+            default) when nested here, to avoid a duplicate pagination line. */}
+        <div className="decisions-toolbar-list-meta">
+          {pagination && total > 0 && (
+            <div className="results-summary">
+              {t('common.showingResults', {
+                start: showingStart,
+                end: showingEnd,
+                total
+              })}
+            </div>
+          )}
+          <SortControl
+            sortBy={sortBy}
+            onSortChange={onSortChange}
+            options={sortVariant}
+          />
+        </div>
+
+        {/* Children (typically <DecisionList>) — inside the collapsible body */}
+        {children}
       </div>
-    </CollapsibleCard>
+      </div>
+      </CollapsibleCard>
+    </DecisionsToolbarActionsContext.Provider>
   );
 };
 

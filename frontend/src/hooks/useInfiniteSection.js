@@ -21,6 +21,7 @@ const useInfiniteSection = ({
   getTotalCount = defaultGetTotalCount,
   getHasMore = defaultGetHasMore,
   errorLabel = 'Error fetching section',
+  active = true,
 }) => {
   const [results, setResults] = useState([]);
   const [totalCount, setTotalCount] = useState(0);
@@ -31,9 +32,11 @@ const useInfiniteSection = ({
 
   const offsetRef = useRef(0);
   const requestIdRef = useRef(0);
+  const loadedKeyRef = useRef(null);
 
   const startDate = dateRange?.start_date ?? '';
   const endDate = dateRange?.end_date ?? '';
+  const rangeKey = `${startDate}|${endDate}`;
 
   useEffect(() => () => {
     requestIdRef.current += 1;
@@ -85,30 +88,40 @@ const useInfiniteSection = ({
   useEffect(() => {
     offsetRef.current = 0;
     requestIdRef.current += 1;
+    loadedKeyRef.current = null;
     setResults([]);
     setTotalCount(0);
     setHasMore(true);
     setError(null);
+    setLoadingMore(false);
 
     if (!startDate || !endDate) {
       setLoading(false);
-      setLoadingMore(false);
       return undefined;
     }
 
-    fetchPage(0, false);
+    setLoading(true);
 
     return () => {
       requestIdRef.current += 1;
     };
     // eslint-disable-next-line no-restricted-syntax
-  }, [startDate, endDate, fetchPage]);
+  }, [startDate, endDate]);
+
+  useEffect(() => {
+    if (!active || !startDate || !endDate) return undefined;
+    if (loadedKeyRef.current === rangeKey) return undefined;
+    loadedKeyRef.current = rangeKey;
+    fetchPage(0, false);
+    return undefined;
+    // eslint-disable-next-line no-restricted-syntax
+  }, [active, rangeKey, startDate, endDate, fetchPage]);
 
   const loadMore = useCallback(() => {
-    if (hasMore && !loadingMore && !loading) {
+    if (active && hasMore && !loadingMore && !loading) {
       fetchPage(offsetRef.current + pageSize, true);
     }
-  }, [hasMore, loadingMore, loading, pageSize, fetchPage]);
+  }, [active, hasMore, loadingMore, loading, pageSize, fetchPage]);
 
   const { sentinelRef } = useInfiniteScroll({
     hasMore,

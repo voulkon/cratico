@@ -151,12 +151,15 @@ function AuthPromptModal() {
 
         <div style={{
           display: 'flex',
+          flexWrap: 'wrap',
           gap: '12px',
           justifyContent: 'center'
         }}>
           <button
             onClick={handleClose}
             style={{
+              flex: '1 1 auto',
+              maxWidth: '100%',
               padding: '12px 24px',
               borderRadius: '8px',
               border: '1px solid var(--border-color, #e0e0e0)',
@@ -182,6 +185,8 @@ function AuthPromptModal() {
           <button
             onClick={() => setShowAuthForm(true)}
             style={{
+              flex: '1 1 auto',
+              maxWidth: '100%',
               padding: '12px 24px',
               borderRadius: '8px',
               border: 'none',

@@ -12,7 +12,7 @@ import DecisionsToolbar from '../components/DecisionsToolbar';
 import TimeRangeSection from '../components/TimeRangeSection';
 import StatisticsGrid from '../components/StatisticsGrid';
 import apiClient from '../api/client';
-import { createDynamicDateRangeUtils } from '../utils/dateUtils';
+import { createDynamicDateRangeUtils, resolveInitialDateRange } from '../utils/dateUtils';
 import { formatAmount } from '../utils/format';
 import './RelationshipDetailPage.css';
 
@@ -69,9 +69,7 @@ const RelationshipDetailPage = () => {
   // Date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
   const [dateRangeLoading, setDateRangeLoading] = useState(true);
-  const [dynamicDateUtils, setDynamicDateUtils] = useState(null);
   const [timeRange, setTimeRange] = useState(null);
-  const [monthRange, setMonthRange] = useState(null);
 
   // Use URL filters hook
   const {
@@ -103,34 +101,13 @@ const RelationshipDetailPage = () => {
 
       if (response.data.has_data) {
         const dateUtils = createDynamicDateRangeUtils(response.data);
-        setDynamicDateUtils(dateUtils);
-
-        // Seed from URL params if present, otherwise use default range
-        const urlStart = searchParams.get('start_date');
-        const urlEnd = searchParams.get('end_date');
-
-        if (urlStart && urlEnd) {
-          const rawStartIdx = dateUtils.dateToIndex(new Date(urlStart));
-          const rawEndIdx = dateUtils.dateToIndex(new Date(urlEnd));
-          // Clamp to valid range to prevent slider handles overflowing the track
-          const maxIdx = dateUtils.totalMonths - 1;
-          const startIdx = Math.max(0, Math.min(maxIdx, rawStartIdx));
-          const endIdx = Math.max(0, Math.min(maxIdx, rawEndIdx));
-          setMonthRange({
-            startIndex: Math.min(startIdx, endIdx),
-            endIndex: Math.max(startIdx, endIdx),
-          });
-          setTimeRange({ startDate: urlStart, endDate: urlEnd });
-        } else {
-          const defaultRange = dateUtils.getProgressiveDefaultRange(
-            response.data.activity_chart?.data
-          );
-          setMonthRange(defaultRange);
-          setTimeRange({
-            startDate: dateUtils.indexToDateString(defaultRange.startIndex),
-            endDate: dateUtils.indexToDateString(defaultRange.endIndex, true),
-          });
-        }
+        const { timeRange: initialTimeRange } = resolveInitialDateRange(
+          dateUtils,
+          searchParams.get('start_date'),
+          searchParams.get('end_date'),
+          response.data.activity_chart
+        );
+        setTimeRange(initialTimeRange);
       }
     } catch (err) {
       console.error('Failed to fetch relationship date range:', err);
@@ -186,6 +163,7 @@ const RelationshipDetailPage = () => {
     loading,
     loadingMore,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: '/decisions/unified/',
     params: {
@@ -223,13 +201,10 @@ const RelationshipDetailPage = () => {
   }, [timeRange, statsRequested]);
 
   // ── Slider handlers ────────────────────────────────────────────────────────
-  const handleMonthRangeChange = (startIndex, endIndex) => {
-    if (!dynamicDateUtils) return;
-
-    setMonthRange({ startIndex, endIndex });
+  const handleTimeRangeChange = (nextStartDate, nextEndDate) => {
     setTimeRange({
-      startDate: dynamicDateUtils.indexToDateString(startIndex),
-      endDate: dynamicDateUtils.indexToDateString(endIndex, true),
+      startDate: nextStartDate,
+      endDate: nextEndDate,
     });
   };
 
@@ -380,13 +355,13 @@ const RelationshipDetailPage = () => {
       </div>
 
       {/* Time Range Slider */}
-      {dynamicDateUtils && monthRange && (
+      {timeRange && entityDateRange?.has_data && (
         <TimeRangeSection
-          dynamicDateUtils={dynamicDateUtils}
-          monthRange={monthRange}
-          onMonthRangeChange={handleMonthRangeChange}
           dateRange={entityDateRange?.date_range}
           activityData={entityDateRange?.activity_chart}
+          startDate={timeRange.startDate}
+          endDate={timeRange.endDate}
+          onChange={handleTimeRangeChange}
         />
       )}
 
@@ -474,6 +449,7 @@ const RelationshipDetailPage = () => {
             emptyFilterMessage={t('relationship.noDecisionsWithFilters')}
             infiniteScroll={true}
             getDecisionKey={(d) => d.id}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

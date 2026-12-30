@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { Bell, ChevronLeft } from 'lucide-react';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
@@ -7,6 +8,9 @@ import {
   getNotificationPreferences,
   updateNotificationPreference,
 } from '../api/notifications';
+import LoadingState from '../components/LoadingState';
+import ToggleSwitch from '../components/ToggleSwitch';
+import '../components/NotificationShared.css';
 import './NotificationSettingsPage.css';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
@@ -122,10 +126,7 @@ const NotificationSettingsPage = () => {
   if (loading) {
     return (
       <div className="notification-settings-page">
-        <div className="notification-settings-state">
-          <div className="loading-spinner" />
-          <p>{t('notifications.loadingNotifications')}</p>
-        </div>
+        <LoadingState message={t('notifications.loadingNotifications')} />
       </div>
     );
   }
@@ -135,17 +136,23 @@ const NotificationSettingsPage = () => {
   return (
     <div className="notification-settings-page">
       <header className="notification-settings-header">
-        <div>
-          <h1>{t('notificationSettings.title')}</h1>
+        <div className="notification-settings-heading">
+          <h1 className="notification-settings-title">
+            <span className="notification-title-icon">
+              <Bell size={20} />
+            </span>
+            {t('notificationSettings.title')}
+          </h1>
           <p className="notification-settings-subtitle">
             {t('notificationSettings.subtitle')}
           </p>
         </div>
         <button
           type="button"
-          className="notification-settings-back"
+          className="notification-btn-secondary notification-settings-back"
           onClick={() => navigate('/notifications')}
         >
+          <ChevronLeft size={16} />
           {t('notificationSettings.back')}
         </button>
       </header>
@@ -156,20 +163,17 @@ const NotificationSettingsPage = () => {
             <h2>{t('notificationSettings.emailEnabled')}</h2>
             <p>{t('notificationSettings.emailEnabledHelp')}</p>
           </div>
-          <label className="notification-settings-switch">
-            <input
-              type="checkbox"
-              checked={form.email_enabled}
-              onChange={(e) => {
-                setSaved(false);
-                setForm((prev) => ({
-                  ...prev,
-                  email_enabled: e.target.checked,
-                }));
-              }}
-            />
-            <span />
-          </label>
+          <ToggleSwitch
+            ariaLabel={t('notificationSettings.emailEnabled')}
+            checked={form.email_enabled}
+            onChange={(e) => {
+              setSaved(false);
+              setForm((prev) => ({
+                ...prev,
+                email_enabled: e.target.checked,
+              }));
+            }}
+          />
         </div>
 
         <div className="notification-settings-field">
@@ -242,25 +246,26 @@ const NotificationSettingsPage = () => {
             <h2>{t('notificationSettings.aiSummaryEnabled')}</h2>
             <p>{t('notificationSettings.aiSummaryEnabledHelp')}</p>
           </div>
-          <label className="notification-settings-switch">
-            <input
-              type="checkbox"
-              checked={form.ai_summary_enabled}
-              onChange={(e) => {
-                setSaved(false);
-                setForm((prev) => ({
-                  ...prev,
-                  ai_summary_enabled: e.target.checked,
-                }));
-              }}
-            />
-            <span />
-          </label>
+          <ToggleSwitch
+            ariaLabel={t('notificationSettings.aiSummaryEnabled')}
+            checked={form.ai_summary_enabled}
+            onChange={(e) => {
+              setSaved(false);
+              setForm((prev) => ({
+                ...prev,
+                ai_summary_enabled: e.target.checked,
+              }));
+            }}
+          />
         </div>
 
-        {error && <p className="notification-settings-error">{error}</p>}
+        {error && (
+          <p className="notification-settings-error" role="alert">
+            {error}
+          </p>
+        )}
         {saved && (
-          <p className="notification-settings-success">
+          <p className="notification-settings-success" role="status">
             {t('notificationSettings.saved')}
           </p>
         )}
@@ -268,7 +273,7 @@ const NotificationSettingsPage = () => {
         <div className="notification-settings-actions">
           <button
             type="button"
-            className="notification-settings-save"
+            className="notification-btn-primary notification-settings-save"
             onClick={handleSave}
             disabled={saving}
           >

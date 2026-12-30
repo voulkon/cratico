@@ -1,178 +1,169 @@
 .dual-range-slider {
   margin: var(--spacing-sm) 0;
+  padding: 0 var(--spacing-lg);
+  overflow-x: clip;
 }
 
-.slider-container {
-  position: relative;
-  height: 70px;
-  padding: 0;
+.slider-summary {
   margin-bottom: var(--spacing-xs);
-}
-
-/* Chart-style annotations under the track */
-.slider-annotations {
-  position: absolute;
-  top: 50px;
-  left: 0;
-  right: 0;
-  height: 16px;
-  pointer-events: none;
-  z-index: 4;
-}
-
-.slider-annotation {
-  position: absolute;
-  top: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: var(--text-color);
   font-size: var(--font-xs);
-  line-height: 1.3;
-  font-weight: var(--font-semibold);
+  font-weight: var(--font-medium);
   font-variant-numeric: tabular-nums;
-  color: var(--accent-text, var(--palette-primary));
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.slider-axis-label {
-  color: var(--muted-text);
-  font-weight: var(--font-normal);
-}
-
-.slider-annotation--hidden {
-  visibility: hidden;
-}
-
-/* Zoom controls — discreet, tucked under the bar */
-.slider-zoom-controls {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  margin-top: 0;
-  margin-bottom: 0;
-  opacity: 0.55;
-  transition: opacity var(--transition-fast);
-}
-
-.slider-zoom-controls:hover {
-  opacity: 1;
-}
-
-.zoom-button {
-  width: 20px;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: none;
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--muted-text);
+.slider-plot {
+  position: relative;
+  height: 78px;
   cursor: pointer;
-  font-size: var(--font-sm);
-  font-weight: var(--font-bold);
-  line-height: 1;
-  padding: 0;
-  transition: var(--transition-fast);
-}
-
-.zoom-button:hover:not(:disabled) {
-  background-color: var(--hover-bg);
-  color: var(--accent-text, var(--palette-primary));
-}
-
-.zoom-button:active:not(:disabled) {
-  transform: scale(0.9);
-}
-
-.zoom-button:disabled {
-  opacity: 0.25;
-  cursor: not-allowed;
-}
-
-.zoom-reset {
-  font-size: var(--font-xs);
+  touch-action: pan-y;
+  user-select: none;
 }
 
 .slider-track {
   position: absolute;
-  top: 24px;
+  top: 28px;
   left: 0;
   right: 0;
   height: 8px;
-  background-color: var(--bg-info);
+  box-sizing: border-box;
+  background-color: var(--slider-rail-color);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
-  transform: translateY(-50%);
-  cursor: pointer;
-  overflow: visible;
-}
-
-/* Activity background visualization */
-.activity-background {
-  position: absolute;
-  top: -12px; /* Position above the track */
-  left: 0;
-  right: 0;
-  width: 100%;
-  height: 32px;
-  pointer-events: none;
-  z-index: 1;
 }
 
 .slider-range {
   position: absolute;
-  top: 24px;
+  top: 26px;
   height: 12px;
   background-color: var(--palette-secondary);
   border-radius: var(--radius-sm);
-  transform: translateY(-50%);
   pointer-events: none;
   z-index: 2;
 }
 
+.activity-chart {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.activity-chart--main {
+  top: 2px;
+  height: 24px;
+  z-index: 1;
+}
+
+.activity-chart__bar {
+  fill: var(--accent-text, var(--palette-primary));
+  fill-opacity: 0.55;
+}
+
+.activity-chart__bar--dim {
+  fill-opacity: 0.2;
+}
+
+.slider-plot:hover .activity-chart--main .activity-chart__bar {
+  fill-opacity: 0.7;
+}
+
+.slider-plot:hover .activity-chart--main .activity-chart__bar--dim {
+  fill-opacity: 0.3;
+}
+
+.slider-ticks {
+  position: absolute;
+  top: 54px;
+  left: 0;
+  right: 0;
+  height: 20px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.slider-tick {
+  position: absolute;
+  top: 0;
+  padding-top: 7px;
+  transform: translateX(-50%);
+  color: var(--muted-text);
+  font-size: var(--font-xs);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: center;
+}
+
+.slider-tick::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  transform: translateX(-50%);
+  background-color: var(--muted-text);
+  opacity: 0.7;
+}
+
 .slider-handle {
   position: absolute;
-  top: 24px;
-  width: 24px;
-  height: 40px;
-  background-color: var(--palette-primary);
-  border-radius: 8px;
+  top: 32px;
+  width: 18px;
+  height: 36px;
   transform: translate(-50%, -50%);
-  cursor: grab;
+  box-sizing: border-box;
+  background-color: var(--palette-emphasis);
   border: 3px solid var(--card-bg);
+  border-radius: 8px;
   box-shadow: 0 2px 8px var(--shadow);
+  cursor: grab;
   z-index: 3;
-  transition: var(--transition-fast);
+  transition:
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast),
+    background-color var(--transition-fast);
+  touch-action: none;
   user-select: none;
-  touch-action: none; /* Prevent browser handling of touch */
 }
 
-/* Differentiate start and end handles */
-.slider-handle.start {
-  background-color: var(--palette-emphasis);
-  border-radius: 8px 4px 4px 8px;
+.slider-handle::before {
+  content: '';
+  position: absolute;
+  inset: -14px -13px;
 }
 
-.slider-handle.end {
-  background-color: var(--palette-emphasis);
-  border-radius: 4px 8px 8px 4px;
+.slider-handle::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: 1px;
+  background-color: var(--palette-primary-contrast, #fff);
+  opacity: 0.75;
+}
+
+.slider-handle--start {
+  border-radius: 8px 3px 3px 8px;
+}
+
+.slider-handle--end {
+  border-radius: 3px 8px 8px 3px;
 }
 
 .slider-handle:hover {
-  transform: translate(-50%, -50%) scale(1.15);
+  z-index: 6;
+  transform: translate(-50%, -50%) scale(1.08);
   box-shadow: 0 4px 12px var(--shadow-hover);
 }
 
-.slider-handle.start:hover {
-  background-color: var(--palette-emphasis); /* Slightly darker primary blue */
-}
-
-.slider-handle.end:hover {
-  background-color: var(--palette-emphasis); /* Slightly darker secondary blue */
-}
-
-/* Focus states for keyboard accessibility */
 .slider-handle:focus {
   outline: none;
 }
@@ -180,60 +171,177 @@
 .slider-handle:focus-visible {
   outline: 3px solid var(--palette-primary);
   outline-offset: 3px;
-  box-shadow: 0 4px 16px var(--shadow-focus);
+  z-index: 7;
 }
 
-.slider-handle.dragging {
-  cursor: grabbing;
-  box-shadow: 0 6px 20px var(--shadow-focus);
+.slider-handle.is-dragging {
   z-index: 10;
+  cursor: grabbing;
+  transform: translate(-50%, -50%) scale(1.1);
+  box-shadow: 0 6px 20px var(--shadow-focus);
   transition: none;
-  transform: translate(-50%, -50%) scale(1.2);
 }
 
-.slider-handle.start.dragging {
-  background-color: var(--palette-emphasis);
+.slider-handle.is-close.slider-handle--start::before {
+  top: -14px;
+  right: 0;
+  bottom: -14px;
+  left: -26px;
 }
 
-.slider-handle.end.dragging {
-  background-color: var(--palette-emphasis);
+.slider-handle.is-close.slider-handle--end::before {
+  top: -14px;
+  right: -26px;
+  bottom: -14px;
+  left: 0;
 }
 
-/* Enhanced tooltip */
-.slider-tooltip {
-  position: fixed;
+.slider-handle.is-joined.slider-handle--start {
+  border-radius: 8px 2px 2px 8px;
+}
+
+.slider-handle.is-joined.slider-handle--end {
+  border-radius: 2px 8px 8px 2px;
+}
+
+.drag-feedback-tooltip {
+  position: absolute;
+  top: -28px;
+  z-index: 11;
+  transform: translateX(-50%);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 2px solid var(--palette-primary);
+  border-radius: var(--radius-md);
   background-color: var(--card-bg);
   color: var(--text-color);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  box-shadow: 0 8px 24px var(--shadow-focus);
-  font-size: var(--font-xs);
+  font-size: var(--font-sm);
+  font-weight: var(--font-bold);
+  box-shadow: 0 4px 12px var(--shadow-focus);
   pointer-events: none;
-  z-index: 1000;
   white-space: nowrap;
 }
 
-.slider-tooltip.enhanced {
-  padding: var(--spacing-sm);
+.slider-zoom {
+  margin-top: var(--spacing-xs);
+}
+
+.slider-overview {
+  position: relative;
+  height: 26px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-info);
+}
+
+.activity-chart--overview {
+  top: 0;
+  height: 100%;
+}
+
+.activity-chart--overview .activity-chart__bar {
+  fill-opacity: 0.35;
+}
+
+.activity-chart--overview .activity-chart__bar--dim {
+  fill-opacity: 0.15;
+}
+
+.slider-overview__selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background-color: var(--palette-primary);
+  opacity: 0.18;
+}
+
+.slider-overview__window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  border: 1.5px solid var(--accent-text, var(--palette-primary));
+  border-radius: var(--radius-sm);
+}
+
+.slider-zoom-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--spacing-xs);
+  margin-top: var(--spacing-xs);
+}
+
+.slider-view-status {
+  margin-right: auto;
+  color: var(--muted-text);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-control-button {
+  min-height: 30px;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  font-family: inherit;
+  font-size: var(--font-xs);
+  cursor: pointer;
+  transition:
+    background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.slider-control-button:hover:not(:disabled) {
+  background-color: var(--hover-bg);
+  border-color: var(--accent-text, var(--palette-primary));
+}
+
+.slider-control-button:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
+.slider-control-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.slider-tooltip {
+  position: fixed;
+  z-index: 1000;
+  transform: translate(-50%, -100%);
   min-width: 120px;
+  padding: var(--spacing-sm);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  box-shadow: 0 8px 24px var(--shadow-focus);
+  font-size: var(--font-xs);
+  pointer-events: none;
+  white-space: nowrap;
 }
 
 .tooltip-time {
-  font-weight: var(--font-bold);
-  color: var(--accent-text, var(--palette-primary));
   margin-bottom: var(--spacing-xs);
+  color: var(--accent-text, var(--palette-primary));
+  font-weight: var(--font-bold);
   text-align: center;
 }
 
 .tooltip-activity {
-  border-top: 1px solid var(--border-color);
   padding-top: var(--spacing-xs);
+  border-top: 1px solid var(--border-color);
 }
 
 .activity-period {
-  font-size: var(--font-xs);
-  color: var(--muted-text);
   margin-bottom: 2px;
+  color: var(--muted-text);
+  font-size: var(--font-xs);
   text-align: center;
 }
 
@@ -250,156 +358,71 @@
 
 .activity-amount {
   color: var(--palette-emphasis);
-  font-weight: var(--font-bold);
   font-size: var(--font-xs);
+  font-weight: var(--font-bold);
 }
 
-/* Responsive adjustments */
 @media (max-width: 768px) {
-  .slider-container {
-    height: 80px;
-    padding: 0;
+  .slider-plot {
+    height: 86px;
   }
 
-  .activity-background {
-    top: -15px;
-    height: 40px;
-  }
-
-  /* Larger touch targets on mobile */
-  .slider-handle {
-    top: 28px;
-    width: 32px;
-    height: 48px;
-    border-width: 4px;
+  .activity-chart--main {
+    top: 0;
+    height: 28px;
   }
 
   .slider-track {
-    top: 28px;
-    height: 12px; /* Thicker track for easier tapping */
+    top: 32px;
+    height: 10px;
   }
 
   .slider-range {
-    top: 28px;
+    top: 29px;
     height: 16px;
   }
 
-  .slider-annotations {
-    top: 58px;
-    height: 18px;
+  .slider-handle {
+    top: 36px;
+    width: 22px;
+    height: 44px;
   }
 
-  .slider-tooltip.enhanced {
-    font-size: var(--font-xs);
-    padding: var(--spacing-xs);
+  .slider-handle::before {
+    inset: -12px;
+  }
+
+  .slider-handle.is-close.slider-handle--start::before {
+    top: -12px;
+    right: 0;
+    bottom: -12px;
+    left: -22px;
+  }
+
+  .slider-handle.is-close.slider-handle--end::before {
+    top: -12px;
+    right: -22px;
+    bottom: -12px;
+    left: 0;
+  }
+
+  .slider-ticks {
+    top: 64px;
+  }
+
+  .slider-control-button {
+    min-height: 44px;
+  }
+
+  .slider-tooltip {
     min-width: 100px;
-  }
-
-  /* Slightly larger zoom buttons on mobile for easier tapping, still discreet */
-  .zoom-button {
-    width: 24px;
-    height: 24px;
-    font-size: var(--font-md);
-  }
-
-  /* Wider separation on mobile so close handles don't overlap */
-  .slider-handle.close.start {
-    transform: translate(-50%, -50%) translateX(-12px);
-  }
-
-  .slider-handle.close.end {
-    transform: translate(-50%, -50%) translateX(12px);
-  }
-
-  .slider-handle.close.start:hover,
-  .slider-handle.close.start.dragging {
-    transform: translate(-50%, -50%) translateX(-12px) scale(1.15);
-  }
-
-  .slider-handle.close.end:hover,
-  .slider-handle.close.end.dragging {
-    transform: translate(-50%, -50%) translateX(12px) scale(1.15);
+    padding: var(--spacing-xs);
   }
 }
 
-/* Animation for activity path */
-.activity-background path {
-  transition: all var(--transition-fast);
-}
-
-.slider-track:hover .activity-background path {
-  stroke-opacity: 0.8;
-  fill-opacity: 0.4;
-}
-
-/* Drag feedback tooltip */
-.drag-feedback-tooltip {
-  position: absolute;
-  top: -50px;
-  transform: translateX(-50%);
-  background-color: var(--card-bg);
-  color: var(--text-color);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-md);
-  border: 2px solid var(--palette-primary);
-  font-size: var(--font-sm);
-  font-weight: var(--font-bold);
-  box-shadow: 0 4px 12px var(--shadow-focus);
-  pointer-events: none;
-  z-index: 1001;
-  white-space: nowrap;
-  animation: fadeIn 0.15s ease-in;
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(5px);
+@media (prefers-reduced-motion: reduce) {
+  .slider-handle,
+  .slider-control-button {
+    transition: none;
   }
-  to {
-    opacity: 1;
-    transform: translateX(-50%) translateY(0);
-  }
-}
-
-.slider-handle.overlap.start {
-  /* Offset left and add visual indicator */
-  transform: translate(-50%, -50%) translateX(-12px);
-  box-shadow: 0 2px 8px var(--shadow), -2px 0 0 var(--palette-primary);
-}
-
-.slider-handle.overlap.end {
-  /* Offset right and add visual indicator */
-  transform: translate(-50%, -50%) translateX(12px);
-  box-shadow: 0 2px 8px var(--shadow), 2px 0 0 var(--palette-secondary);
-}
-
-.slider-handle.overlap.start:hover,
-.slider-handle.overlap.start.dragging {
-  transform: translate(-50%, -50%) translateX(-12px) scale(1.15);
-}
-
-.slider-handle.overlap.end:hover,
-.slider-handle.overlap.end.dragging {
-  transform: translate(-50%, -50%) translateX(12px) scale(1.15);
-}
-
-/* Proximity state: handles are close (but not equal). Offset them slightly so
-   they remain individually grabbable instead of visually merging. */
-.slider-handle.close.start {
-  transform: translate(-50%, -50%) translateX(-8px);
-}
-
-.slider-handle.close.end {
-  transform: translate(-50%, -50%) translateX(8px);
-}
-
-.slider-handle.close.start:hover,
-.slider-handle.close.start.dragging {
-  transform: translate(-50%, -50%) translateX(-8px) scale(1.15);
-}
-
-.slider-handle.close.end:hover,
-.slider-handle.close.end.dragging {
-  transform: translate(-50%, -50%) translateX(8px) scale(1.15);
 }

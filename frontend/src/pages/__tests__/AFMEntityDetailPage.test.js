@@ -49,13 +49,14 @@ global.IntersectionObserver = MockIntersectionObserver;
 // Entity activity spans Jan 2024 – Sep 2026 (33 months).
 const DATE_RANGE_PAYLOAD = {
   has_data: true,
-  date_range: { earliest: '2024-01-15', latest: '2026-09-28', span_days: 988 },
+  date_range: { earliest: '2024-01-15', latest: '2026-09-28', span_days: 987 },
   activity_chart: {
+    granularity: 'month',
     stats: { max_amount: 7 },
     data: [
-      { month: '2025-09', count: 0, amount: 0 },
-      { month: '2026-08', count: 0, amount: 0 },
-      { month: '2026-09', count: 7, amount: 7 },
+      { period: '2025-09-01', count: 0, amount: 0 },
+      { period: '2026-08-01', count: 0, amount: 0 },
+      { period: '2026-09-01', count: 7, amount: 7 },
     ],
   },
 };
@@ -131,7 +132,7 @@ describe('AFMEntityDetailPage date-window seeding', () => {
 
     // Progressive default → only Sep 2026 qualifies (≥5 decisions).
     expect(lastDecisionsParams.start_date).toBe('2026-09-01');
-    expect(lastDecisionsParams.end_date).toBe('2026-09-30');
+    expect(lastDecisionsParams.end_date).toBe('2026-09-28');
   });
 
   test('clamps a seeded window that reaches past the entity data span', async () => {
@@ -139,8 +140,8 @@ describe('AFMEntityDetailPage date-window seeding', () => {
 
     await waitFor(() => expect(lastDecisionsParams).not.toBeNull());
 
-    expect(lastDecisionsParams.start_date).toBe('2024-01-01');
-    expect(lastDecisionsParams.end_date).toBe('2026-09-30');
+    expect(lastDecisionsParams.start_date).toBe('2024-01-15');
+    expect(lastDecisionsParams.end_date).toBe('2026-09-28');
   });
 });
 

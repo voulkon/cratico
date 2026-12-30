@@ -57,7 +57,7 @@ export const deleteAISettingsRow = async (id) => {
 //   same time (e.g. a list of decision cards) share ONE network request.
 // - `sessionStorage` survives full page reloads (per tab).
 // - Versioned key: bumping it invalidates older cached payloads.
-const _MODELS_CACHE_KEY = 'ai_models_cache_v2';
+const _MODELS_CACHE_KEY = 'ai_models_cache_v3';
 const _MODELS_CACHE_TTL_MS = 5 * 60 * 1000; // 5m — shorter than backend's 1h catalogue cache
 let _modelsPromise = null; // in-flight request, shared by concurrent callers
 
@@ -165,8 +165,7 @@ export const getAIInteractions = async (params = {}) => {
   return response.data;
 };
 
-export const getAIInteractionsSummary = async (month = null) => {
-  const params = month ? { month } : {};
+export const getAIInteractionsSummary = async (params = {}) => {
   const response = await apiClient.get(`${AI_BASE}/interactions/summary/`, { params });
   return response.data;
 };
@@ -211,5 +210,45 @@ export const getBatchSummary = async (batchId) => {
 
 export const getDecisionAIStatus = async (decisionRef) => {
   const response = await apiClient.get(`${AI_BASE}/decisions/${decisionRef}/status/`);
+  return response.data;
+};
+
+export const getOneLinerEstimate = async (decisionRef, model = null) => {
+  const response = await apiClient.get(
+    `${AI_BASE}/decisions/${decisionRef}/one-liner/estimate/`,
+    model ? { params: { model } } : undefined
+  );
+  return response.data;
+};
+
+export const getOneLinerEstimates = async (decisionIds, model = null) => {
+  const payload = { decision_ids: decisionIds };
+  if (model) payload.model = model;
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/estimate/`,
+    payload
+  );
+  return response.data;
+};
+
+export const requestOneLinersBulk = async (
+  decisionIds,
+  { model = null, force = false } = {}
+) => {
+  const payload = { decision_ids: decisionIds };
+  if (model) payload.model = model;
+  if (force) payload.force = true;
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/bulk/`,
+    payload
+  );
+  return response.data;
+};
+
+export const getOneLinersBulkStatus = async (decisionIds) => {
+  const response = await apiClient.post(
+    `${AI_BASE}/decisions/one-liner/status/`,
+    { decision_ids: decisionIds }
+  );
   return response.data;
 };

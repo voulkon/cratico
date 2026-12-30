@@ -6,8 +6,11 @@ company, companyperson, afmentity.
 """
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
+from core.services.browse_service import BrowseService
 from core.services.response_cache_service import response_cache
 
 
@@ -538,6 +541,51 @@ class TestAFMEntityBrowse:
         assert entity["id"] == "888888888"
         assert entity["type"] == "afm_entity"
 
+    def test_unnamed_afmentity_has_afm_fallback_text(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity")
+        assert resp.status_code == 200
+        entity = resp.json()["results"][0]
+        assert entity["text"] == "AFM 054279964"
+        assert entity["sort_key"] == "afm 054279964"
+        assert entity["id"] == "054279964"
+
+    def test_unnamed_afmentity_fallback_in_all_results(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name="")
+        resp = _get(authenticated_client, type="all")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert all(r["text"] for r in results)
+        assert any(r["text"] == "AFM 054279964" for r in results)
+
+    def test_unnamed_afmentity_found_by_afm_search(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity", q="054279964")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert len(results) == 1
+        assert results[0]["text"] == "AFM 054279964"
+
+    def test_unnamed_afmentity_letter_a(self, authenticated_client, db):
+        from conftest import (
+            AFMEntityFactory,
+        )
+        AFMEntityFactory(afm="054279964", name=None)
+        resp = _get(authenticated_client, type="afmentity", letter="A")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert len(results) == 1
+        assert results[0]["id"] == "054279964"
+
 
 # ============================================================================
 # Cache behaviour
@@ -668,3 +716,166 @@ class TestBrowseCache:
 
         # Cache should be gone
         assert response_cache.get(cache_key) is None
+
+
+@pytest.mark.requires_postgresql
+class TestBrowseSearchTrigramIndexes:
+    """Ensure browse ILIKE search queries can use the trigram GIN indexes."""
+
+    TRIGRAM_INDEXES = {
+        "index": [
+            "idx_browse_org_label_trgm",
+            "idx_browse_unit_label_trgm",
+            "idx_browse_signer_last_name_trgm",
+            "idx_browse_signer_first_name_trgm",
+            "idx_browse_company_co_name_el_trgm",
+            "idx_browse_company_co_names_en_trgm",
+            "idx_browse_companyperson_name_trgm",
+            "idx_browse_afmentity_display_trgm",
+        ],
+        "organization": ["idx_browse_org_label_trgm"],
+        "unit": ["idx_browse_unit_label_trgm"],
+        "signer": [
+            "idx_browse_signer_last_name_trgm",
+            "idx_browse_signer_first_name_trgm",
+        ],
+        "company": [
+            "idx_browse_company_co_name_el_trgm",
+            "idx_browse_company_co_names_en_trgm",
+        ],
+        "companyperson": ["idx_browse_companyperson_name_trgm"],
+        "afmentity": ["idx_browse_afmentity_display_trgm"],
+        "all": [
+            "idx_browse_org_label_trgm",
+            "idx_browse_unit_label_trgm",
+            "idx_browse_signer_last_name_trgm",
+            "idx_browse_signer_first_name_trgm",
+            "idx_browse_company_co_name_el_trgm",
+            "idx_browse_company_co_names_en_trgm",
+            "idx_browse_companyperson_name_trgm",
+            "idx_browse_afmentity_display_trgm",
+        ],
+    }
+
+    @pytest.fixture
+    def search_entities(self, db):
+        from conftest import (
+            AFMEntityFactory,
+            CompanyFactory,
+            CompanyPersonFactory,
+            OrganizationFactory,
+            SignerFactory,
+            UnitFactory,
+        )
+        from core.models.companies import Company, CompanyPerson
+
+        org = OrganizationFactory(uid="ORG_TRGM", label="Alpha Testing Org")
+        UnitFactory(uid="UNIT_TRGM", label="Alpha Testing Unit", organization=org)
+        SignerFactory(
+            uid="SIG_TRGM",
+            first_name="Alpha",
+            last_name="Testing",
+            organization=org,
+        )
+        company = CompanyFactory(
+            ar_gemi=900001,
+            afm="999000111",
+            co_name_el="Alpha Testing AE",
+            co_names_en=["Alpha Testing Ltd"],
+        )
+        CompanyPersonFactory(
+            person_name="Alpha Testing Person", company=company
+        )
+        CompanyPerson.objects.bulk_create(
+            [
+                CompanyPerson(
+                    company=company,
+                    person_name=f"Decoy Person {i}",
+                    role="ΔΙΕΥΘΥΝΤΗΣ",
+                )
+                for i in range(300)
+            ]
+        )
+        Company.objects.bulk_create(
+            [
+                Company(
+                    ar_gemi=910000 + i,
+                    afm=f"{910000000 + i:09d}",
+                    co_name_el=f"Decoy Company {i}",
+                    co_names_en=[],
+                )
+                for i in range(300)
+            ]
+        )
+        with connection.cursor() as cursor:
+            cursor.execute("ANALYZE companies")
+            cursor.execute("ANALYZE company_persons")
+            for index_name in (
+                "idx_browse_company_co_name_el_trgm",
+                "idx_browse_company_co_names_en_trgm",
+                "idx_browse_companyperson_name_trgm",
+            ):
+                cursor.execute(
+                    "SELECT gin_clean_pending_list(%s)", [index_name]
+                )
+        AFMEntityFactory(afm="054279964", name=None)
+
+    def _explain(self, sql):
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL enable_seqscan = off")
+            cursor.execute(f"EXPLAIN (FORMAT TEXT) {sql}")
+            return "\n".join(row[0] for row in cursor.fetchall())
+
+    def _browse_search_sql(self, entity_type, query):
+        with CaptureQueriesContext(connection) as captured:
+            BrowseService().browse_entities(
+                entity_type=entity_type,
+                query=query,
+                limit=50,
+            )
+        for entry in captured.captured_queries:
+            sql = entry["sql"]
+            if "ILIKE" in sql:
+                return sql
+        raise AssertionError(
+            f"No ILIKE query captured for entity_type={entity_type!r}"
+        )
+
+    def test_trigram_indexes_and_expressions_exist(self):
+        expected = self.TRIGRAM_INDEXES["index"]
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT indexname, indexdef FROM pg_indexes "
+                "WHERE schemaname = current_schema() "
+                "AND indexname = ANY(%s)",
+                [expected],
+            )
+            indexes = dict(cursor.fetchall())
+
+        assert set(indexes) == set(expected)
+        for name, definition in indexes.items():
+            assert "USING gin" in definition
+            assert "gin_trgm_ops" in definition, name
+
+    @pytest.mark.parametrize(
+        "entity_type,query",
+        [
+            ("organization", "Alpha"),
+            ("unit", "Alpha"),
+            ("signer", "Alpha"),
+            ("company", "Alpha"),
+            ("companyperson", "Alpha"),
+            ("afmentity", "AFM"),
+            ("all", "Alpha"),
+        ],
+    )
+    def test_browse_search_uses_trigram_index(
+        self, search_entities, entity_type, query
+    ):
+        sql = self._browse_search_sql(entity_type, query)
+        plan = self._explain(sql)
+
+        for index_name in self.TRIGRAM_INDEXES[entity_type]:
+            assert index_name in plan, (
+                f"{index_name} not used for {entity_type}:\n{plan}"
+            )

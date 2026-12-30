@@ -69,10 +69,6 @@ const createHomepageHandler = (scenario) => {
     if (method === 'GET' && pathname === '/search/history/recently-visited') {
       return { data: { visited: [], count: 0 } };
     }
-    if (method === 'GET' && pathname === '/notifications/batches/unread-count') {
-      return { data: { unread_count: 0 } };
-    }
-
     if (method === 'GET' && pathname === '/direct-assignments/top-pairs') {
       return decide(() => {
         const items = isEmpty ? [] : PREVIEW_TOP_PAIRS;

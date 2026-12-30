@@ -24,6 +24,48 @@
   transition: padding 0.25s ease, opacity 0.25s ease;
 }
 
+/* Section controls row inside the grid content */
+.dashboard-grid-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+}
+
+.dashboard-grid-toggle-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-xs) var(--spacing-md);
+  background: var(--card-bg);
+  border: 1px solid var(--palette-primary);
+  border-radius: var(--radius-md);
+  color: var(--accent-text, var(--palette-primary));
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px var(--shadow);
+  transition: var(--transition-fast);
+}
+
+.dashboard-grid-toggle-all:hover {
+  background: var(--palette-primary);
+  color: var(--bg-color);
+  transform: translateY(-2px);
+}
+
+.dashboard-grid-toggle-all:active {
+  transform: translateY(0);
+}
+
+.dashboard-grid-toggle-all:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
 .dashboard-grid--collapsed .dashboard-grid-header {
   opacity: 0;
   pointer-events: none;
@@ -185,7 +227,7 @@
     var(--card-shadow),
     0 3px 0 var(--border-color);
   cursor: pointer;
-  transition: box-shadow 0.25s ease, transform 0.25s ease;
+  transition: box-shadow 0.25s ease;
   text-align: center;
   font-family: inherit;
   font-size: inherit;
@@ -197,7 +239,6 @@
   box-shadow:
     var(--card-shadow-hover),
     0 4px 0 var(--border-color);
-  transform: translateY(-3px);
 }
 
 .dashboard-item-card:focus-visible {
@@ -545,6 +586,12 @@
   display: flex;
   flex-direction: column;
   margin: 0;                     /* grid gap handles spacing */
+}
+
+/* Collapsed cards keep their summary-only height instead of stretching to
+   match an open sibling in the same grid row, which read as "open but empty". */
+.dashboard-grid-section:has(.collapsible-card__content[hidden]) {
+  align-self: start;
 }
 
 .dashboard-grid-section > .collapsible-card > .collapsible-card__summary {

@@ -233,9 +233,9 @@ def compute_explore_decisions(
                 "uid": decision.organization.uid,
                 "label": decision.organization.label,
             }
-        decision_data["one_liner"] = (
-            one_liners_by_decision.get(decision.id, {}) or {}
-        ).get("one_liner")
+        one_liner_entry = one_liners_by_decision.get(decision.id, {}) or {}
+        decision_data["one_liner"] = one_liner_entry.get("one_liner")
+        decision_data["one_liners"] = one_liner_entry.get("attempts", [])
         results.append(decision_data)
 
     return {

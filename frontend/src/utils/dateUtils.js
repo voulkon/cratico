@@ -5,6 +5,12 @@
  * to UTC, shifting dates across midnight for timezones ahead of UTC.
  * A midnight Date in Athens (UTC+3) becomes the previous day in UTC.
  */
+import {
+  dayNumberFromISO,
+  isoFromDayNumber,
+  parsePeriodToRange,
+} from './timeAxis';
+
 export const toLocalISODate = (d) => {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -78,179 +84,111 @@ export const formatDate = (dateString, options = {}) => {
 };
 
 export const createDynamicDateRangeUtils = (entityDateRange) => {
-  if (!entityDateRange || !entityDateRange.has_data) {
+  if (!entityDateRange || !entityDateRange.has_data || !entityDateRange.date_range) {
     return null;
   }
 
-  const startDate = new Date(entityDateRange.date_range.earliest);
-  const endDate = new Date(entityDateRange.date_range.latest);
+  const minDay = dayNumberFromISO(entityDateRange.date_range.earliest);
+  const maxDay = dayNumberFromISO(entityDateRange.date_range.latest);
+  if (minDay == null || maxDay == null || maxDay < minDay) {
+    return null;
+  }
 
-  // Calculate months between start and end
-  const startYear = startDate.getFullYear();
-  const startMonth = startDate.getMonth();
-  const endYear = endDate.getFullYear();
-  const endMonth = endDate.getMonth();
-
-  const totalMonths = (endYear - startYear) * 12 + (endMonth - startMonth) + 1;
+  const totalDays = maxDay - minDay + 1;
+  const buildDefaultRange = (startDay) => ({
+    startDate: isoFromDayNumber(startDay),
+    endDate: isoFromDayNumber(maxDay),
+  });
 
   return {
-    startDate,
-    endDate,
-    startYear,
-    startMonth,
-    endYear,
-    endMonth,
-    totalMonths,
-    spanDays: entityDateRange.date_range.span_days,
+    minDay,
+    maxDay,
+    totalDays,
+    earliest: isoFromDayNumber(minDay),
+    latest: isoFromDayNumber(maxDay),
+    spanDays: maxDay - minDay,
 
-    // Convert index to actual date
-    indexToDate: (index) => {
-      const targetYear = startYear + Math.floor((startMonth + index) / 12);
-      const targetMonth = (startMonth + index) % 12;
-      return new Date(targetYear, targetMonth, 1);
-    },
-
-    // Convert date to index
-    dateToIndex: (date) => {
-      const year = date.getFullYear();
-      const month = date.getMonth();
-      return (year - startYear) * 12 + (month - startMonth);
-    },
-
-    // Format month for display
-    formatMonth: (index) => {
-      const date = new Date(startYear, startMonth + index, 1);
-      return date.toLocaleDateString('en-US', {
-        year: 'numeric',
-        month: 'short'
-      });
-    },
-
-    // Convert to date string for API
-    indexToDateString: (index, isEndOfMonth = false) => {
-      const targetYear = startYear + Math.floor((startMonth + index) / 12);
-      const targetMonth = (startMonth + index) % 12;
-      if (isEndOfMonth) {
-        // Last day of targetMonth: day 0 of the next month
-        const lastDay = new Date(targetYear, targetMonth + 1, 0).getDate();
-        return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
-      }
-      return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-01`;
-    },
-
-    // Get default range (last 3 months or full range if less)
     getDefaultRange: () => {
-      const defaultSpan = Math.min(totalMonths, 3);
-      return {
-        startIndex: Math.max(0, totalMonths - defaultSpan),
-        endIndex: totalMonths - 1
-      };
+      const defaultSpan = Math.min(totalDays, 90);
+      return buildDefaultRange(maxDay - defaultSpan + 1);
     },
 
-    // Get progressive default range: expand backwards from the most recent
-    // month until we hit a cumulative threshold of decisions (or cap out).
-    // Falls back to getDefaultRange() when no activity data is available.
-    getProgressiveDefaultRange: (activityData) => {
-      const THRESHOLD = 5;   // stop expanding once we've seen this many decisions
-      const MAX_MONTHS = 12; // never expand beyond 12 months
+    getProgressiveDefaultRange: (activityChart) => {
+      const THRESHOLD = 5;
+      const MAX_WINDOW_DAYS = 365;
+      const data = Array.isArray(activityChart)
+        ? activityChart
+        : activityChart?.data || [];
+      const granularity = Array.isArray(activityChart)
+        ? undefined
+        : activityChart?.granularity;
 
-      if (!activityData || activityData.length === 0) {
-        return this.getDefaultRange();
+      if (data.length === 0) {
+        const defaultSpan = Math.min(totalDays, 90);
+        return buildDefaultRange(maxDay - defaultSpan + 1);
       }
 
-      // activityData is ordered oldest → newest; reverse so we walk backwards
-      const months = activityData.slice().reverse();
+      const buckets = [];
+      for (const item of data) {
+        const range = parsePeriodToRange(item.period ?? item.month, granularity);
+        if (!range) continue;
+        buckets.push({
+          startDay: range.startDay,
+          count: Number(item.count) || 0,
+        });
+      }
+      if (buckets.length === 0) {
+        const defaultSpan = Math.min(totalDays, 90);
+        return buildDefaultRange(maxDay - defaultSpan + 1);
+      }
+      buckets.sort((a, b) => a.startDay - b.startDay);
+
+      const windowFloor = Math.max(minDay, maxDay - MAX_WINDOW_DAYS + 1);
       let cumulative = 0;
-      let takeMonths = 1;
-
-      for (let i = 0; i < months.length; i++) {
-        cumulative += months[i].count;
-        takeMonths = i + 1;
-        if (cumulative >= THRESHOLD && takeMonths >= 1) break;
-        if (takeMonths >= MAX_MONTHS) break;
+      let startDay = null;
+      for (let i = buckets.length - 1; i >= 0; i -= 1) {
+        const bucket = buckets[i];
+        if (bucket.startDay > maxDay) continue;
+        cumulative += bucket.count;
+        startDay = Math.max(bucket.startDay, windowFloor);
+        if (cumulative >= THRESHOLD) break;
+        if (startDay <= windowFloor) break;
       }
 
-      return {
-        startIndex: Math.max(0, totalMonths - takeMonths),
-        endIndex: totalMonths - 1
-      };
-    }
+      const defaultSpan = Math.min(totalDays, 90);
+      return buildDefaultRange(startDay ?? maxDay - defaultSpan + 1);
+    },
   };
 };
 
-/**
- * Resolve a page's initial date window from the URL, falling back to the
- * entity's progressive default.
- *
- * Shared by `EntityDetailPage` and `AFMEntityDetailPage` — both are reachable
- * from dashboard cards that rank entities over a specific period, and both
- * must land on that same window or the page disagrees with the card that
- * linked to it.
- *
- * Seeding rules:
- *  - No (or invalid) URL dates → progressive default range.
- *  - URL dates within the entity's data span → used verbatim, so the window
- *    matches the linking card exactly.
- *  - URL dates outside the span → clamped to the available months, and the
- *    QUERY window is snapped to the clamped month edges so the request can't
- *    contradict what the slider shows.
- *
- * @param {object} dateUtils            result of createDynamicDateRangeUtils()
- * @param {string|undefined} urlStartDate  YYYY-MM-DD from ?start_date
- * @param {string|undefined} urlEndDate    YYYY-MM-DD from ?end_date
- * @param {Array|undefined} activityData   entityDateRange.activity_chart.data
- * @returns {{monthRange: {startIndex: number, endIndex: number},
- *            timeRange: {startDate: string, endDate: string}}}
- */
 export const resolveInitialDateRange = (
   dateUtils,
   urlStartDate,
   urlEndDate,
-  activityData
+  activityChart
 ) => {
+  if (!dateUtils) {
+    return { timeRange: null };
+  }
+
   if (urlStartDate && urlEndDate) {
-    const start = new Date(urlStartDate);
-    const end = new Date(urlEndDate);
-
-    if (!isNaN(start.getTime()) && !isNaN(end.getTime())) {
-      const maxIdx = dateUtils.totalMonths - 1;
-      const rawStartIdx = dateUtils.dateToIndex(start);
-      const rawEndIdx = dateUtils.dateToIndex(end);
-
-      // Clamp to the months this entity actually has data for, so the slider
-      // handles can never overflow the track.
-      const startIdx = Math.max(0, Math.min(maxIdx, rawStartIdx));
-      const endIdx = Math.max(0, Math.min(maxIdx, rawEndIdx));
-
-      const lo = Math.min(startIdx, endIdx);
-      const hi = Math.max(startIdx, endIdx);
-      const wasClamped = startIdx !== rawStartIdx || endIdx !== rawEndIdx;
-
-      // A reversed link (?start_date after ?end_date) is malformed; normalise
-      // it so the range is always ascending.
-      const [fromDate, toDate] =
-        rawStartIdx <= rawEndIdx
-          ? [urlStartDate, urlEndDate]
-          : [urlEndDate, urlStartDate];
-
+    const rawStartDay = dayNumberFromISO(urlStartDate);
+    const rawEndDay = dayNumberFromISO(urlEndDate);
+    if (rawStartDay != null && rawEndDay != null) {
+      const lo = Math.min(rawStartDay, rawEndDay);
+      const hi = Math.max(rawStartDay, rawEndDay);
+      const clampedLo = Math.max(dateUtils.minDay, Math.min(dateUtils.maxDay, lo));
+      const clampedHi = Math.max(dateUtils.minDay, Math.min(dateUtils.maxDay, hi));
       return {
-        monthRange: { startIndex: lo, endIndex: hi },
-        timeRange: wasClamped
-          ? {
-              startDate: dateUtils.indexToDateString(lo),
-              endDate: dateUtils.indexToDateString(hi, true),
-            }
-          : { startDate: fromDate, endDate: toDate },
+        timeRange: {
+          startDate: isoFromDayNumber(clampedLo),
+          endDate: isoFromDayNumber(clampedHi),
+        },
       };
     }
   }
 
-  const defaultRange = dateUtils.getProgressiveDefaultRange(activityData);
   return {
-    monthRange: defaultRange,
-    timeRange: {
-      startDate: dateUtils.indexToDateString(defaultRange.startIndex),
-      endDate: dateUtils.indexToDateString(defaultRange.endIndex, true),
-    },
+    timeRange: dateUtils.getProgressiveDefaultRange(activityChart),
   };
 };

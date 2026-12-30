@@ -116,7 +116,7 @@ def decision_detail(request, decision_ref):
             }
 
         one_liner_rows = (
-            DecisionOneLiner.display_queryset()
+            DecisionOneLiner.visible_to(request.user, DecisionOneLiner.display_queryset())
             .filter(decision=decision)
             .order_by("-created_at", "-id")
         )

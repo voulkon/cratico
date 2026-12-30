@@ -36,9 +36,7 @@ const AFMEntityDetailPage = () => {
   // Enhanced date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
   const [dateRangeLoading, setDateRangeLoading] = useState(true);
-  const [dynamicDateUtils, setDynamicDateUtils] = useState(null);
   const [timeRange, setTimeRange] = useState(null);
-  const [monthRange, setMonthRange] = useState(null);
 
   // Statistics state (non-blocking)
   const [statisticsLoading, setStatisticsLoading] = useState(false);
@@ -87,6 +85,7 @@ const AFMEntityDetailPage = () => {
     loading,
     loadingMore,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: '/decisions/unified/',
     params: {
@@ -127,20 +126,17 @@ const AFMEntityDetailPage = () => {
 
       if (res.data.has_data) {
         const dateUtils = createDynamicDateRangeUtils(res.data);
-        setDynamicDateUtils(dateUtils);
 
         // Window comes from the URL (a dashboard card link) when present,
         // clamped to the entity's data span; otherwise the progressive
         // default.  Shared with EntityDetailPage.
-        const { monthRange: initialMonthRange, timeRange: initialTimeRange } =
-          resolveInitialDateRange(
-            dateUtils,
-            urlStartDate,
-            urlEndDate,
-            res.data.activity_chart?.data
-          );
+        const { timeRange: initialTimeRange } = resolveInitialDateRange(
+          dateUtils,
+          urlStartDate,
+          urlEndDate,
+          res.data.activity_chart
+        );
 
-        setMonthRange(initialMonthRange);
         setTimeRange(initialTimeRange);
       }
     } catch (err) {
@@ -359,17 +355,10 @@ const AFMEntityDetailPage = () => {
     }
   };
 
-  // Month range slider handler
-  const handleMonthRangeChange = (startIndex, endIndex) => {
-    if (!dynamicDateUtils) return;
-
-    const startDate = dynamicDateUtils.indexToDateString(startIndex);
-    const endDate = dynamicDateUtils.indexToDateString(endIndex, true);
-
-    setMonthRange({ startIndex, endIndex });
+  const handleTimeRangeChange = (nextStartDate, nextEndDate) => {
     setTimeRange({
-      startDate,
-      endDate
+      startDate: nextStartDate,
+      endDate: nextEndDate,
     });
   };
 
@@ -510,13 +499,13 @@ const AFMEntityDetailPage = () => {
       </div>
 
       {/* Date range slider - Collapsible */}
-      {dynamicDateUtils && monthRange && (
+      {timeRange && entityDateRange?.has_data && (
         <TimeRangeSection
-          dynamicDateUtils={dynamicDateUtils}
-          monthRange={monthRange}
-          onMonthRangeChange={handleMonthRangeChange}
           dateRange={entityDateRange.date_range}
           activityData={entityDateRange?.activity_chart}
+          startDate={timeRange.startDate}
+          endDate={timeRange.endDate}
+          onChange={handleTimeRangeChange}
         />
       )}
 
@@ -603,6 +592,7 @@ const AFMEntityDetailPage = () => {
             emptyFilterMessage={t('afmEntityDetail.noDecisionsWithFilters')}
             infiniteScroll={true}
             getDecisionKey={(d) => d.id}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

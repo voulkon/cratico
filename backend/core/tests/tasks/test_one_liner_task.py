@@ -248,3 +248,118 @@ class TestGenerateDecisionOneLiner:
         pending.refresh_from_db()
         assert pending.status == OneLinerStatus.FAILED
         assert "quota" in pending.error_message
+
+    def test_pipeline_failure_marks_claimed_running_failed(self, user, decision):
+        from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+        from core.models.one_liner_config import OneLinerConfig
+        from core.models.pipeline import RunStatus
+        from core.tests.services.conftest import PipelineRunFactory
+        from core.tasks import tasks_decision_ai
+
+        config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=3000,
+        )
+        running = DecisionOneLiner.objects.create(
+            decision=decision,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.RUNNING,
+        )
+        failed_run = PipelineRunFactory(
+            status=RunStatus.FAILED,
+            error_message="AI is disabled for this user",
+        )
+
+        with patch.object(
+            tasks_decision_ai,
+            "extract_decision_text",
+            return_value={"status": "already_extracted"},
+        ), patch(
+            "core.services.pipeline_engine.PipelineEngine"
+        ) as mock_engine_cls, patch(
+            "notifications.tasks.ai_summary_tasks._get_or_create_default_pipeline"
+        ):
+            mock_engine = Mock()
+            mock_engine_cls.return_value = mock_engine
+            mock_engine.run.return_value = failed_run
+
+            result = tasks_decision_ai.generate_decision_one_liner(
+                decision_id=decision.id,
+                user_id=user.id,
+                pending_one_liner_id=running.id,
+            )
+
+        assert result["status"] == "failed"
+        running.refresh_from_db()
+        assert running.status == OneLinerStatus.FAILED
+        assert "AI is disabled for this user" in running.error_message
+
+
+class TestGenerateDecisionsOneLiners:
+    def test_continues_after_one_decision_fails(self, user, decision):
+        from core.models.decision_one_liner import DecisionOneLiner, OneLinerStatus
+        from core.models.one_liner_config import OneLinerConfig
+        from core.tasks import tasks_decision_ai
+        from conftest import DecisionFactory
+
+        other = DecisionFactory(ada="ADA_BULK_TASK")
+        config = OneLinerConfig.get_or_create_for(
+            prompt_kind="batch_one_liner",
+            system_prompt="Be brief.",
+            prompt_template="Summarize: {{ text }}",
+            provider="OPENROUTER",
+            model="test/model",
+            temperature=0.3,
+            max_tokens=3000,
+        )
+        failed_pending = DecisionOneLiner.objects.create(
+            decision=decision,
+            config=config,
+            attempt=1,
+            status=OneLinerStatus.PENDING,
+        )
+
+        calls = []
+
+        def _fake_single(**kwargs):
+            calls.append(kwargs["decision_id"])
+            if kwargs["decision_id"] == decision.id:
+                raise RuntimeError("provider down")
+            return {
+                "decision_id": kwargs["decision_id"],
+                "status": "completed",
+                "one_liner": "OK.",
+            }
+
+        with patch.object(
+            tasks_decision_ai,
+            "_run_generate_decision_one_liner",
+            side_effect=_fake_single,
+        ):
+            result = tasks_decision_ai.generate_decisions_one_liners(
+                items=[
+                    {
+                        "decision_id": decision.id,
+                        "pending_one_liner_id": failed_pending.id,
+                    },
+                    {"decision_id": other.id, "pending_one_liner_id": None},
+                ],
+                user_id=user.id,
+                force=True,
+                model="qwen/qwen3.7-flash",
+            )
+
+        assert calls == [decision.id, other.id]
+        assert result["total"] == 2
+        assert result["results"][0]["status"] == "failed"
+        assert "provider down" in result["results"][0]["error"]
+        assert result["results"][1]["status"] == "completed"
+        failed_pending.refresh_from_db()
+        assert failed_pending.status == OneLinerStatus.FAILED
+        assert "provider down" in failed_pending.error_message

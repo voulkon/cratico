@@ -32,6 +32,7 @@ const NotificationBatchDetailPage = () => {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
+  const [refreshTick, setRefreshTick] = useState(0);
 
   // Filters
   const [sortBy, setSortBy] = useState('recent');
@@ -79,7 +80,7 @@ const NotificationBatchDetailPage = () => {
     if (batchId) {
       fetchBatchData();
     }
-  }, [batchId, isViewedFilter, sortBy]);
+  }, [batchId, isViewedFilter, sortBy, refreshTick]);
 
   // Load more handler
   const handleLoadMore = async () => {
@@ -294,6 +295,7 @@ const NotificationBatchDetailPage = () => {
           emptyMessage={t('notifications.noDecisionsInBatch')}
           infiniteScroll={true}
           getDecisionKey={(d) => `batch-${batchId}-${d._batchDecisionId || d.id}`}
+          onRefresh={() => setRefreshTick((tick) => tick + 1)}
         />
       </DecisionsToolbar>
     </div>

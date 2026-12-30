@@ -52,10 +52,7 @@ from api.views.organization_entity_relationships import (
 )
 
 # Import remaining views not extracted to modules
-from api.views.organization_views import (
-    organization_chart_api,
-    organization_chart_api_dev,
-)
+from api.views.organization_views import organization_chart_api
 from api.views.summary import amounts as summary_amounts_views
 from api.views.tracing_test_views import tracing_test_views
 from django.urls import include, path
@@ -87,9 +84,8 @@ urlpatterns = [
     path(system.PREFIX, include("api.urls.system")),
     path(tasks.PREFIX, include("api.urls.tasks")),
     path(text_processes.PREFIX, include("api.urls.text_processes")),
-    # Legacy organization chart endpoints (TODO: consider moving to organizations module)
+    # Lazy organization chart endpoint (TODO: consider moving to organizations module)
     path("org-chart-api/", organization_chart_api, name="org-chart-api"),
-    path("org-chart-api-dev/", organization_chart_api_dev, name="org-chart-api-dev"),
     # Legacy entity endpoints (TODO: consider moving to entities module or using /api/entity/ prefix)
     path(
         "entity/afm/<str:afm>/",

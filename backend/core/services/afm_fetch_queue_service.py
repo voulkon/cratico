@@ -31,7 +31,11 @@ from core.models.entities import AFMEntity
 from core.services.gemi_service import GemiService
 from django.utils import timezone
 from django_redis import get_redis_connection
-from gemi.exceptions import GemiAPIError, GemiNotFoundError
+from gemi.exceptions import (
+    GemiAPIError,
+    GemiAuthenticationError,
+    GemiNotFoundError,
+)
 from loguru import logger
 
 
@@ -211,6 +215,19 @@ class AFMFetchQueueService:
         """
         rate_limit = max_requests_per_minute or GemiService.MAX_REQUESTS_PER_MINUTE
 
+        if not GemiService.is_configured():
+            logger.warning("GEMI_API_KEY is not configured; skipping batch")
+            return {
+                "status": "not_configured",
+                "processed": 0,
+                "successful": 0,
+                "failed": 0,
+                "not_found": 0,
+                "errors": [],
+                "elapsed_seconds": 0,
+                "afms_per_second": 0,
+            }
+
         # Try to acquire global lock
         lock_acquired = self.redis_client.set(
             self.LOCK_KEY, "processing", nx=True, ex=self.LOCK_TIMEOUT
@@ -248,7 +265,7 @@ class AFMFetchQueueService:
                 afm, score = result[0]
                 if isinstance(afm, bytes):
                     afm = afm.decode("utf-8")
-                batch_afms.append(afm)
+                batch_afms.append((afm, float(score)))
 
             if not batch_afms:
                 logger.info("No AFMs in pending queue")
@@ -256,7 +273,7 @@ class AFMFetchQueueService:
 
             logger.info(f"Processing {len(batch_afms)} AFMs from queue")
 
-            for afm in batch_afms:
+            for index, (afm, _score) in enumerate(batch_afms):
                 # Mark as active
                 self.redis_client.sadd(self.ACTIVE_KEY, afm)
 
@@ -284,6 +301,24 @@ class AFMFetchQueueService:
                     self.redis_client.sadd(self.FETCHED_KEY, afm)  # Mark as processed
                     stats["not_found"] += 1
                     logger.info(f"No company data found for {afm}")
+
+                except GemiAuthenticationError as e:
+                    # The API key is rejected. Requeue this AFM and every AFM
+                    # still buffered in this batch so a fixed key can resume.
+                    remaining = batch_afms[index:]
+                    for remaining_afm, remaining_score in remaining:
+                        self.redis_client.srem(self.ACTIVE_KEY, remaining_afm)
+                        self.redis_client.zadd(
+                            self.PENDING_KEY,
+                            {remaining_afm: remaining_score},
+                        )
+                    stats["status"] = "authentication_failed"
+                    stats["error"] = str(e)
+                    logger.error(
+                        f"GEMI authentication failed for {afm}: {e}. "
+                        f"Requeued {len(remaining)} AFMs and stopped batch."
+                    )
+                    break
 
                 except GemiAPIError as e:
                     # API error - move to failed set

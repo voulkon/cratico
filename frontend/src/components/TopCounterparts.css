@@ -45,16 +45,8 @@
   flex-wrap: wrap;
 }
 
-.top-pairs-toolbar .toggle-switch--chip {
-  min-width: 0;
-  max-width: 100%;
-}
-
 .top-pairs-toolbar .toggle-switch--chip .toggle-label {
-  white-space: normal;
-  overflow-wrap: break-word;
   text-align: right;
-  line-height: 1.15;
 }
 
 .top-pairs-toolbar .counterparts-info {

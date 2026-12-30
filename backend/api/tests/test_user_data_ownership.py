@@ -245,3 +245,44 @@ class TestBulkMoveOwnership:
         assert resp.data["moved"] == 1
         bookmark_a.refresh_from_db()
         assert bookmark_a.folder_id is None
+
+
+class TestBookmarkReorder:
+    def test_reorders_bookmarks_at_root(self, client_a, user_a):
+        first = Bookmark.objects.create(
+            user=user_a, title="First", url="/first", sort_order=0
+        )
+        second = Bookmark.objects.create(
+            user=user_a, title="Second", url="/second", sort_order=1
+        )
+
+        resp = client_a.post(
+            "/api/user-data/bookmarks/reorder/",
+            {"folder_id": None, "bookmark_ids": [second.id, first.id]},
+            format="json",
+        )
+        assert resp.status_code == 200
+
+        first.refresh_from_db()
+        second.refresh_from_db()
+        assert second.sort_order == 0
+        assert first.sort_order == 1
+
+        listed = client_a.get("/api/user-data/bookmarks/").json()
+        assert [bookmark["id"] for bookmark in listed[:2]] == [second.id, first.id]
+
+    def test_rejects_other_users_bookmarks(self, client_a, bookmark_b):
+        resp = client_a.post(
+            "/api/user-data/bookmarks/reorder/",
+            {"folder_id": None, "bookmark_ids": [bookmark_b.id]},
+            format="json",
+        )
+        assert resp.status_code == 400
+
+    def test_rejects_duplicate_ids(self, client_a, bookmark_a):
+        resp = client_a.post(
+            "/api/user-data/bookmarks/reorder/",
+            {"folder_id": None, "bookmark_ids": [bookmark_a.id, bookmark_a.id]},
+            format="json",
+        )
+        assert resp.status_code == 400

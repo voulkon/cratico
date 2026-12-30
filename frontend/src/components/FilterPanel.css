@@ -7,9 +7,12 @@
 }
 
 .filters-header {
+  position: relative;
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
   padding: var(--spacing-md) var(--spacing-xl);
   background-color: var(--bg-selected);
   border-bottom: 1px solid var(--border-color);
@@ -28,11 +31,30 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-sm);
+  min-width: 0;
   color: var(--accent-text, var(--palette-primary));
   font-weight: var(--font-medium);
   font-size: var(--font-sm);
   flex: 1;
   justify-content: center;
+}
+
+/* Action buttons are pinned to the right so the toggle label stays centered
+   across the full header width. */
+.filters-header-actions {
+  position: absolute;
+  right: var(--spacing-xl);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.filters-header-actions:empty {
+  display: none;
 }
 
 .toggle-arrow {
@@ -41,6 +63,8 @@
 }
 
 .clear-filters-button {
+  flex-shrink: 0;
+  white-space: nowrap;
   background-color: var(--danger-color);
   color: var(--palette-primary-contrast);
   border: none;
@@ -58,4 +82,36 @@
 .filters-panel {
   padding: var(--spacing-xl);
   background-color: var(--card-bg);
+}
+
+@media (max-width: 768px) {
+  .filters-header {
+    flex-direction: column;
+    align-items: stretch;
+    padding: var(--spacing-sm) var(--spacing-md);
+  }
+
+  .filter-toggle-content {
+    justify-content: center;
+  }
+
+  .filters-header-actions {
+    position: static;
+    transform: none;
+    justify-content: center;
+  }
+
+  .filters-panel {
+    padding: var(--spacing-md);
+  }
+}
+
+@media (max-width: 480px) {
+  .filters-header {
+    padding: var(--spacing-sm);
+  }
+
+  .filters-panel {
+    padding: var(--spacing-sm);
+  }
 }

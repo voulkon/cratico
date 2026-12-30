@@ -26,7 +26,7 @@ from django.db.models import (
 )
 from django.db.models.functions import Cast, TruncDate
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import path, reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -1738,6 +1738,76 @@ class ImportJobAdmin(admin.ModelAdmin):
 
         return render(request, "admin/cancel_all_imports_confirm.html", context)
 
+    def seed_hourly_view(self, request):
+        """Dev helper: queue a small HOURLY import for today from the admin."""
+        from core.constants.decision_import_constants import (
+            HOURLY_IMPORT_MAX_WINDOW_HOURS,
+            HOURLY_IMPORT_OVERLAP_MINUTES,
+        )
+        from core.services import quickstart_seed_service
+
+        if request.method == "POST":
+            raw_window = request.POST.get(
+                "window_minutes",
+                quickstart_seed_service.DEFAULT_HOURLY_WINDOW_MINUTES,
+            )
+            try:
+                window_minutes = int(raw_window)
+            except (TypeError, ValueError):
+                messages.error(request, "Window minutes must be a whole number.")
+                return redirect("admin:import_job_seed_hourly")
+
+            if window_minutes < HOURLY_IMPORT_OVERLAP_MINUTES:
+                messages.error(
+                    request,
+                    f"Window must be at least {HOURLY_IMPORT_OVERLAP_MINUTES} "
+                    f"minutes (the hourly import overlap).",
+                )
+                return redirect("admin:import_job_seed_hourly")
+
+            max_minutes = HOURLY_IMPORT_MAX_WINDOW_HOURS * 60
+            if window_minutes > max_minutes:
+                messages.error(
+                    request,
+                    f"Window must not exceed {max_minutes} minutes "
+                    f"({HOURLY_IMPORT_MAX_WINDOW_HOURS}h hourly cap).",
+                )
+                return redirect("admin:import_job_seed_hourly")
+
+            if request.POST.get("apply_profile") == "1":
+                quickstart_seed_service.apply_feature_profile(
+                    quickstart_seed_service.LIGHT_PROFILE
+                )
+
+            try:
+                job = quickstart_seed_service.enqueue_hourly_import(
+                    window_minutes=window_minutes,
+                    created_by=request.user,
+                )
+            except Exception as exc:
+                messages.error(request, f"Could not queue hourly import: {exc}")
+                return redirect("admin:import_job_seed_hourly")
+
+            messages.success(
+                request,
+                f"Queued hourly import #{job.id} for today "
+                f"({window_minutes} min window, status {job.status}). "
+                f"Post-import runs after the job completes (5-minute countdown).",
+            )
+            return redirect("admin:core_importjob_changelist")
+
+        context = {
+            **self.admin_site.each_context(request),
+            "title": "Seed Today (Hourly Import)",
+            "opts": self.model._meta,
+            "default_window_minutes": (
+                quickstart_seed_service.DEFAULT_HOURLY_WINDOW_MINUTES
+            ),
+            "min_window_minutes": HOURLY_IMPORT_OVERLAP_MINUTES,
+            "max_window_minutes": HOURLY_IMPORT_MAX_WINDOW_HOURS * 60,
+        }
+        return render(request, "admin/seed_hourly_import.html", context)
+
     # ========================================================================
     # Queue Monitoring Features
     # ========================================================================
@@ -1775,6 +1845,11 @@ class ImportJobAdmin(admin.ModelAdmin):
                 "cancel-all/",
                 self.admin_site.admin_view(self.cancel_all_imports_view),
                 name="import_job_cancel_all",
+            ),
+            path(
+                "seed-hourly/",
+                self.admin_site.admin_view(self.seed_hourly_view),
+                name="import_job_seed_hourly",
             ),
         ]
         return custom_urls + urls

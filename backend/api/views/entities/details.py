@@ -469,6 +469,16 @@ def request_afm_fetch(request, afm):
       - GEMI_FETCH_REQUEST_DAILY_LIMIT    : max requests per verified IP/user per UTC day (default 10)
       - GEMI_FETCH_GLOBAL_DAILY_LIMIT     : max requests across all callers per UTC day (default 200)
     """
+    if not feature_flags.is_enabled("HAVE_AFM_FETCH_JOB"):
+        return Response(
+            {
+                "status": "disabled",
+                "message": "Company data fetching is currently disabled.",
+                "feature_disabled": True,
+            },
+            status=503,
+        )
+
     # --- Auth gate (driven by feature flag) ---
     if not feature_flags.is_enabled("GEMI_FETCH_REQUEST_PUBLIC_ACCESS"):
         if not request.user or not request.user.is_authenticated:

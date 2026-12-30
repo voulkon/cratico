@@ -103,7 +103,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                   onClick={() => { onClose(); signOut(); }}
                   title={t('common.signOut')}
                 >
-                  <LogOut size={14} />
+                  <LogOut size={12} />
                 </button>
               </SignOutButton>
             ) : (
@@ -112,7 +112,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 onClick={() => { onClose(); signOut(); }}
                 title={t('common.signOut')}
               >
-                <LogOut size={14} />
+                <LogOut size={12} />
               </button>
             )}
           </div>
@@ -132,7 +132,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
           ref={themeTrackRef}
           onClick={handleThemeTrackClick}
         >
-          <Sun size={14} className="theme-slider-icon-left" />
+          <Sun size={13} className="theme-slider-icon-left" />
           <div className="theme-slider-rail">
             {spectrumThemes.map((t, i) => (
               <div
@@ -149,7 +149,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
               onTouchStart={handleThemeThumbDrag}
             />
           </div>
-          <Moon size={14} className="theme-slider-icon-right" />
+          <Moon size={13} className="theme-slider-icon-right" />
         </div>
         <button
           type="button"
@@ -157,7 +157,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
           onClick={() => changeTheme(theme === 'system' ? resolvedTheme : 'system')}
           title={t('common.systemTheme')}
         >
-          <Monitor size={14} />
+          <Monitor size={12} />
           <span>{t('common.systemTheme')}</span>
         </button>
       </div>
@@ -177,7 +177,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 backgroundColor: isDark ? paletteOption.darkColor : paletteOption.color
               }}
             >
-              {paletteOption.id === palette && <span className="palette-check"><Check size={10} /></span>}
+              {paletteOption.id === palette && <span className="palette-check"><Check size={9} /></span>}
             </button>
           ))}
         </div>
@@ -231,28 +231,13 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
         </div>
       </div>
 
-      {/* Sign In Section (only when not signed in). One button: the Django
-          login modal itself offers every active method (Clerk + email), so no
-          stacked method buttons are needed here. */}
-      {!isSignedIn && (
-        <div className="menu-section">
-          <button
-            className="menu-action primary"
-            onClick={() => {
-              onClose();
-              onShowLogin && onShowLogin();
-            }}
-          >
-            <LogIn size={16} /> {t('common.signIn')}
-          </button>
-        </div>
-      )}
-
-      {/* AI (only when signed in) */}
-      {isSignedIn && (
-        <>
-          <div className="menu-divider"></div>
-          <div className="menu-section">
+      {/* Signed-in features. When signed out, they render as a dimmed preview
+          with a translucent sign-in overlay, so users can see what signing
+          in unlocks. */}
+      <div className="menu-divider"></div>
+      <div className="menu-section">
+        {isSignedIn ? (
+          <>
             <button
               className="menu-action"
               style={{ justifyContent: 'center', textAlign: 'center' }}
@@ -261,7 +246,7 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 navigate('/settings/notifications');
               }}
             >
-              <Bell size={16} /> {t('notificationSettings.title')}
+              <Bell size={14} /> {t('notificationSettings.title')}
             </button>
             <button
               className="menu-action"
@@ -271,11 +256,44 @@ const UserMenuDropdown = ({ onClose, onShowLogin }) => {
                 navigate('/ai/settings');
               }}
             >
-              <SlidersHorizontal size={16} /> {t('common.ai')}
+              <SlidersHorizontal size={14} /> {t('common.ai')}
+            </button>
+          </>
+        ) : (
+          <div className="menu-locked">
+            <div className="menu-locked-preview" aria-hidden="true">
+              <button
+                className="menu-action"
+                type="button"
+                tabIndex={-1}
+                disabled
+                style={{ justifyContent: 'center', textAlign: 'center' }}
+              >
+                <Bell size={14} /> {t('notificationSettings.title')}
+              </button>
+              <button
+                className="menu-action"
+                type="button"
+                tabIndex={-1}
+                disabled
+                style={{ justifyContent: 'center', textAlign: 'center' }}
+              >
+                <SlidersHorizontal size={14} /> {t('common.ai')}
+              </button>
+            </div>
+            <button
+              className="menu-action sign-in-overlay"
+              type="button"
+              onClick={() => {
+                onClose();
+                onShowLogin && onShowLogin();
+              }}
+            >
+              <LogIn size={14} /> {t('common.signIn')}
             </button>
           </div>
-        </>
-      )}
+        )}
+      </div>
 
       {/* Daily API quota, fed by X-RateLimit-* headers via api/client.js.
           Kept at the bottom as informational footer; renders its own divider

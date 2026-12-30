@@ -1,0 +1,103 @@
+/* Shared notification primitives used by NotificationSidebar and NotificationSettingsPage. */
+
+.notification-title-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: inherit;
+  line-height: 1;
+  color: var(--accent-text, var(--palette-primary));
+}
+
+.notification-title-icon svg {
+  width: 1em;
+  height: 1em;
+}
+
+.notification-btn-primary,
+.notification-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-sm) var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: var(--font-sm);
+  font-weight: var(--font-bold);
+  cursor: pointer;
+  transition: background-color var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    transform var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.notification-btn-primary {
+  background-color: var(--palette-primary);
+  color: var(--text-on-primary);
+}
+
+.notification-btn-primary:hover:not(:disabled) {
+  background-color: var(--palette-emphasis);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 8px var(--shadow);
+}
+
+.notification-btn-secondary {
+  background-color: var(--bg-selected);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+}
+
+.notification-btn-secondary:hover:not(:disabled) {
+  background-color: var(--hover-bg);
+  border-color: var(--palette-primary);
+}
+
+.notification-btn-primary:disabled,
+.notification-btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.notification-btn-primary:focus-visible,
+.notification-btn-secondary:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
+.notification-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-xxxl) var(--spacing-xl);
+  text-align: center;
+  color: var(--muted-text);
+}
+
+.empty-icon {
+  margin-bottom: var(--spacing-md);
+  opacity: 0.5;
+  color: var(--muted-text);
+}
+
+.notification-empty h3 {
+  color: var(--text-color);
+  margin-bottom: var(--spacing-sm);
+  font-size: var(--font-lg);
+}
+
+.notification-empty p {
+  color: var(--muted-text);
+  margin-bottom: var(--spacing-lg);
+  max-width: 300px;
+  font-size: var(--font-sm);
+  line-height: var(--line-height-normal);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notification-btn-primary:hover:not(:disabled) {
+    transform: none;
+  }
+}

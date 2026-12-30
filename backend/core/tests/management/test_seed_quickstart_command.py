@@ -1,14 +1,19 @@
-from datetime import date
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 from io import StringIO
 from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.utils import timezone
 
 from core.management.commands import seed_quickstart
 from core.models.feature_flags import FeatureFlag
 from core.models.import_jobs import ImportJobType
+from core.models.sync_status import SyncStatus
+from core.services.quickstart_seed_service import (
+    compute_hourly_watermark,
+)
 
 pytestmark = [pytest.mark.django_db, pytest.mark.fast]
 
@@ -177,3 +182,76 @@ def test_apply_feature_profile_enables_and_disables_flags():
 
     again = seed_quickstart.apply_feature_profile(seed_quickstart.LIGHT_PROFILE)
     assert again == {"enabled": [], "disabled": []}
+
+
+def test_hourly_enqueues_today_with_requested_window(discovery):
+    call_command(
+        "seed_quickstart", "--hourly", "--window-minutes", "20", stdout=StringIO()
+    )
+
+    assert not discovery.discovery_called
+    assert len(_QueueRecorder.calls) == 1
+    kwargs = _QueueRecorder.calls[0]
+    assert kwargs["target_date"] == TODAY
+    assert kwargs["import_type"] == ImportJobType.HOURLY
+    assert kwargs["search_params"]["force"] is False
+    assert "window_from_estimate" in kwargs["search_params"]
+
+    # window = watermark - overlap, so for 20 min the watermark is now - 10 min
+    row = SyncStatus.objects.get(sync_type="decisions_hourly")
+    expected_watermark = timezone.now() - timedelta(minutes=10)
+    assert abs((row.last_sync_timestamp - expected_watermark).total_seconds()) < 10
+
+    window_from_estimate = datetime.fromisoformat(
+        kwargs["search_params"]["window_from_estimate"]
+    )
+    expected_window_from = timezone.now() - timedelta(minutes=20)
+    assert abs((window_from_estimate - expected_window_from).total_seconds()) < 10
+
+
+def test_hourly_dry_run_does_not_touch_watermark_or_enqueue(discovery):
+    call_command(
+        "seed_quickstart", "--hourly", "--dry-run", stdout=StringIO()
+    )
+
+    assert _QueueRecorder.calls == []
+    assert not SyncStatus.objects.filter(sync_type="decisions_hourly").exists()
+
+
+def test_hourly_rejects_date(discovery):
+    with pytest.raises(CommandError):
+        call_command(
+            "seed_quickstart",
+            "--hourly",
+            "--date",
+            "2026-11-15",
+            stdout=StringIO(),
+        )
+
+
+def test_window_minutes_requires_hourly(discovery):
+    with pytest.raises(CommandError):
+        call_command(
+            "seed_quickstart", "--window-minutes", "20", stdout=StringIO()
+        )
+
+
+def test_hourly_rejects_window_below_overlap(discovery):
+    with pytest.raises(CommandError):
+        call_command(
+            "seed_quickstart", "--hourly", "--window-minutes", "5", stdout=StringIO()
+        )
+
+
+def test_compute_hourly_watermark_places_window_exactly():
+    now = datetime(2026, 11, 21, 12, 0, tzinfo=dt_timezone.utc)
+
+    watermark, window_from = compute_hourly_watermark(30, now=now)
+
+    assert now - window_from == timedelta(minutes=30)
+    assert now - watermark == timedelta(minutes=20)
+
+
+def test_compute_hourly_watermark_rejects_below_overlap():
+    with pytest.raises(ValueError):
+        compute_hourly_watermark(5)

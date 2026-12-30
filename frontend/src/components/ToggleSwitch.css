@@ -5,6 +5,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-sm);
+  min-width: 0;
+  max-width: 100%;
   cursor: pointer;
   user-select: none;
   font-size: var(--font-sm);
@@ -65,8 +67,10 @@
 }
 
 .toggle-label {
+  min-width: 0;
   line-height: 1.2;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .toggle-switch.is-disabled {
@@ -112,7 +116,7 @@
 }
 
 .toggle-switch--chip .toggle-label {
-  white-space: nowrap;
+  line-height: 1.15;
 }
 
 /* Small size modifier for tighter toolbars */

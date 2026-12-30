@@ -1,47 +1,25 @@
-import React, { useCallback } from 'react';
+import React, { useMemo } from 'react';
 import DualRangeSlider from './DualRangeSlider';
 import Card from './Card';
 import { useTranslation } from '../contexts/TranslationContext';
+import { getActivityBounds } from '../utils/timeAxis';
 import './TimeRangeSection.css';
 
-/**
- * TimeRangeSection — a time-range slider with activity chart.
- *
- * Used across EntityDetailPage, AFMEntityDetailPage, and RelationshipDetailPage
- * to eliminate duplicated card/slider boilerplate. The static card shell is the
- * same shared shell used by CollapsibleCard.
- *
- * Props:
- *   dynamicDateUtils     – from createDynamicDateRangeUtils(dateRangeResponse)
- *   monthRange           – { startIndex, endIndex }
- *   onMonthRangeChange   – (startIndex, endIndex) => void
- *   dateRange            – { earliest, latest, span_days }  (optional; if omitted
- *                           the metadata line is hidden)
- *   activityData         – activity_chart from the date-range API
- *   summaryPrefix        – optional prefix before the metadata line
- *                           e.g. t('exploration.entityData')
- *   showDateSpanInfo     – whether to show "available: X to Y (N days)";
- *                           otherwise the line shows the short day count
- */
 const TimeRangeSection = ({
-  dynamicDateUtils,
-  monthRange,
-  onMonthRangeChange,
   dateRange,
   activityData,
+  startDate,
+  endDate,
+  onChange,
   summaryPrefix = null,
   showDateSpanInfo = false,
 }) => {
   const { t } = useTranslation();
+  const activityBounds = useMemo(() => getActivityBounds(activityData), [activityData]);
 
-  const formatSliderValue = useCallback(
-    (value) => {
-      if (!dynamicDateUtils) return '';
-      return dynamicDateUtils.formatMonth(value);
-    },
-    [dynamicDateUtils],
-  );
-
+  const bounds = dateRange?.earliest && dateRange?.latest
+    ? dateRange
+    : activityBounds;
   const hasDateRange = dateRange && dateRange.span_days != null;
   const metadataText = !hasDateRange
     ? null
@@ -62,16 +40,17 @@ const TimeRangeSection = ({
       className="time-range-container"
     >
       <div className="card__body">
-        <DualRangeSlider
-          min={0}
-          max={dynamicDateUtils.totalMonths - 1}
-          startValue={monthRange.startIndex}
-          endValue={monthRange.endIndex}
-          onChange={onMonthRangeChange}
-          label={t('entityDetail.selectTimePeriod')}
-          formatValue={formatSliderValue}
-          activityData={activityData}
-        />
+        {bounds && startDate && endDate && (
+          <DualRangeSlider
+            minDate={bounds.earliest}
+            maxDate={bounds.latest}
+            startDate={startDate}
+            endDate={endDate}
+            onChange={onChange}
+            label={t('entityDetail.selectTimePeriod')}
+            activityData={activityData}
+          />
+        )}
 
         {metadataText && (
           <p className="time-range-meta">

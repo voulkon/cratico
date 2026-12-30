@@ -16,6 +16,8 @@ const DashboardListSection = ({
   emptyMessage = 'No results',
   collapsible = false,
   defaultCollapsed = false,
+  open,
+  onToggle,
   onSeeAll,
   className = '',
   hasMore = false,
@@ -31,6 +33,8 @@ const DashboardListSection = ({
     onSeeAll={!loading && !error && !isEmpty ? onSeeAll : undefined}
     collapsible={collapsible}
     defaultCollapsed={defaultCollapsed}
+    open={open}
+    onToggle={onToggle}
     className={className}
   >
     {!loading && !error && countText && (

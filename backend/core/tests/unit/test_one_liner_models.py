@@ -299,6 +299,7 @@ class TestDecisionOneLiner:
         assert first.status == OneLinerStatus.PENDING
         assert first.extraction_id == extraction.id
         assert first.attempt == 1
+        assert first.requested_by_id == user.id
         expected_config = OneLinerConfig.get_or_create_for(
             prompt_kind="batch_one_liner",
             system_prompt="Be brief.",
@@ -313,6 +314,40 @@ class TestDecisionOneLiner:
         second = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
         assert second.pk == first.pk
         assert DecisionOneLiner.objects.filter(decision=decision).count() == 1
+
+    def test_ensure_pending_is_scoped_per_user(self, user, decision_type):
+        from conftest import DecisionFactory, DocumentExtractionFactory, UserFactory
+
+        decision = DecisionFactory(ada="ADA_ENS4", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        pipeline_def = _fake_pipeline(_cache_step_config())
+        other = UserFactory()
+
+        first = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+        second = DecisionOneLiner.ensure_pending(decision, other, pipeline_def)
+        assert second.pk != first.pk
+        assert second.requested_by_id == other.id
+        assert DecisionOneLiner.objects.filter(decision=decision).count() == 2
+
+    def test_claim_pending_only_claims_requesters_row(self, user, decision_type):
+        from conftest import DecisionFactory, DocumentExtractionFactory, UserFactory
+
+        decision = DecisionFactory(ada="ADA_CLAIM3", decision_type=decision_type)
+        extraction = DocumentExtractionFactory(decision=decision, raw_text="T.")
+        pipeline_def = _fake_pipeline(_cache_step_config())
+        other = UserFactory()
+        other_pending = DecisionOneLiner.ensure_pending(decision, other, pipeline_def)
+        own_pending = DecisionOneLiner.ensure_pending(decision, user, pipeline_def)
+
+        claimed = DecisionOneLiner.claim_pending(
+            decision=decision,
+            config=own_pending.config,
+            extraction_id=extraction.id,
+            user=user,
+        )
+        assert claimed.pk == own_pending.pk
+        other_pending.refresh_from_db()
+        assert other_pending.status == OneLinerStatus.PENDING
 
     def test_ensure_pending_returns_none_without_cache_flag(self, user, decision_type):
         from conftest import DecisionFactory

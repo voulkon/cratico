@@ -149,6 +149,8 @@ class AICallStep:
                 )
                 rendered_prompts.append(rendered_prompt)
 
+                call_provider, call_max_tokens = _provider_for_call()
+
                 # Claim/adopt the attempt row BEFORE invoking so failures are
                 # recorded on it (and concurrent workers never share one).
                 # Dict/non-numeric item ids are not cacheable — they bypass
@@ -164,7 +166,6 @@ class AICallStep:
                 if cacheable:
                     ol_stats["misses"] += 1
 
-                call_provider, call_max_tokens = _provider_for_call()
                 result = call_provider.invoke(
                     text=rendered_prompt,
                     prompt=system_prompt,
@@ -235,7 +236,7 @@ class AICallStep:
     # One-liner cache helpers (map mode + ``cache_one_liners`` flag only)
     # ------------------------------------------------------------------
     @classmethod
-    def resolve_one_liner_config(cls, user, step_config):
+    def resolve_one_liner_config(cls, user, step_config, model=None):
         """Resolve the ``OneLinerConfig`` row for a one-liner AI_CALL step
         without running a pipeline.
 
@@ -248,6 +249,8 @@ class AICallStep:
         config = step_config or {}
         helper = cls()
         context = PipelineContext(decisions=[], user=user)
+        if model:
+            context.metadata["model_override"] = model
         provider_name = config.get("provider", "OPENROUTER")
         model_name = helper._resolve_model(context, config.get("model", ""))
         prompt_template = config.get("prompt_template", "Summarize: {{ text }}")
@@ -350,11 +353,34 @@ class AICallStep:
                 OneLinerStatus.RUNNING,
             ):
                 row.status = OneLinerStatus.RUNNING
+                if row.requested_by_id is None and context.user is not None:
+                    row.requested_by = context.user
+                row.save(
+                    update_fields=["status", "requested_by", "updated_at"]
+                )
+                return row
+
+        pending_id = context.metadata.get("pending_one_liner_id")
+        if pending_id:
+            row = DecisionOneLiner.objects.filter(
+                pk=pending_id,
+                decision=decision,
+                config=ol_config,
+                extraction_id=extraction_id,
+            ).first()
+            if row is not None and row.status in (
+                OneLinerStatus.PENDING,
+                OneLinerStatus.RUNNING,
+            ):
+                row.status = OneLinerStatus.RUNNING
                 row.save(update_fields=["status", "updated_at"])
                 return row
 
         row = DecisionOneLiner.claim_pending(
-            decision=decision, config=ol_config, extraction_id=extraction_id
+            decision=decision,
+            config=ol_config,
+            extraction_id=extraction_id,
+            user=context.user,
         )
         if row is not None:
             return row
@@ -364,6 +390,7 @@ class AICallStep:
             config=ol_config,
             extraction_id=extraction_id,
             status=OneLinerStatus.RUNNING,
+            user=context.user,
         )
 
     def _one_liner_store(self, row, result, run):

@@ -194,3 +194,34 @@
     flex: 1;
   }
 }
+
+/* Bulk one-liner action */
+.decisions-bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: var(--spacing-sm);
+}
+
+.decisions-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spacing-sm);
+  width: 100%;
+}
+
+.decisions-bulk-button-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.decisions-bulk-progress {
+  flex: 1 1 100%;
+  font-size: var(--font-xs);
+  color: var(--muted-text);
+  white-space: nowrap;
+  text-align: center;
+}

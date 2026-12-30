@@ -70,9 +70,7 @@ const EntityDetailPage = () => {
   // Enhanced date range state
   const [entityDateRange, setEntityDateRange] = useState(null);
   const [dateRangeLoading, setDateRangeLoading] = useState(true);
-  const [dynamicDateUtils, setDynamicDateUtils] = useState(null);
   const [timeRange, setTimeRange] = useState(null);
-  const [monthRange, setMonthRange] = useState(null);
 
   // Decision type filtering state (via shared hook)
   const [isOrganizationsExpanded, setIsOrganizationsExpanded] = useState(true);
@@ -196,20 +194,17 @@ const EntityDetailPage = () => {
 
         if (response.data.has_data) {
           const dateUtils = createDynamicDateRangeUtils(response.data);
-          setDynamicDateUtils(dateUtils);
 
           // Window comes from the URL (a dashboard card link) when present,
           // clamped to the entity's data span; otherwise the progressive
           // default.  Shared with AFMEntityDetailPage.
-          const { monthRange: initialMonthRange, timeRange: initialTimeRange } =
-            resolveInitialDateRange(
-              dateUtils,
-              urlStartDate,
-              urlEndDate,
-              response.data.activity_chart?.data
-            );
+          const { timeRange: initialTimeRange } = resolveInitialDateRange(
+            dateUtils,
+            urlStartDate,
+            urlEndDate,
+            response.data.activity_chart
+          );
 
-          setMonthRange(initialMonthRange);
           setTimeRange(initialTimeRange);
         }
       }
@@ -323,46 +318,12 @@ const EntityDetailPage = () => {
     loadingMore,
     warming: decisionsWarming,
     loadMore,
+    refetch: refetchDecisions,
   } = useDecisionsList({
     endpoint: decisionsEndpoint,
     params: decisionsParams,
     enabled: !!timeRange,
   });
-
-  // Build a human-readable subtitle from metadata instead of showing the raw ID
-  const getEntitySubtitle = useCallback(() => {
-    const typeLabel = entityType.charAt(0).toUpperCase() + entityType.slice(1);
-
-    if (!entityData?.metadata) {
-      return `${typeLabel} • ${entityId}`;
-    }
-
-    const meta = entityData.metadata;
-
-    if (entityType === 'organization') {
-      const parts = [typeLabel];
-      if (meta.category) parts.push(meta.category);
-      if (meta.status) parts.push(meta.status);
-      return parts.join(' • ');
-    }
-
-    if (entityType === 'afm') {
-      const parts = [typeLabel];
-      if (meta.entity_type) parts.push(meta.entity_type);
-      if (meta.total_appearances != null) parts.push(`${meta.total_appearances} ${t('statistics.totalDecisions').toLowerCase()}`);
-      return parts.join(' • ');
-    }
-
-    if (entityType === 'signer') {
-      const parts = [typeLabel];
-      if (meta.total_organizations != null) {
-        parts.push(`${meta.total_organizations} ${t('statistics.organizationsCount').toLowerCase()}`);
-      }
-      return parts.join(' • ');
-    }
-
-    return `${typeLabel} • ${entityId}`;
-  }, [entityType, entityId, entityData, t]);
 
   // Enhanced page title and breadcrumbs
   const getPageInfo = () => {
@@ -376,7 +337,6 @@ const EntityDetailPage = () => {
     } else {
       return {
         title: entityData?.name || entityId,
-        subtitle: getEntitySubtitle(),
         breadcrumb: t('entityDetail.exploreArrow') + ' ' + t('entityDetail.entityArrow')
       };
     }
@@ -419,9 +379,11 @@ const EntityDetailPage = () => {
   useEffect(() => {
     if (!timeRange || !statsRequested) return;
     // Non-blocking: statistics load independently from decision list/counterparts.
+    // Statistics depend on the time window only, not on list filters, so filter
+    // changes must not reload them and flash skeleton cards.
     fetchStatistics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeRange, sortBy, debouncedSearchQuery, selectedDecisionTypes, amountFilters, organizationFilters, statsRequested]);
+  }, [timeRange, statsRequested]);
 
   // Memoize dateRange for counterpart sections to prevent duplicate fetches
   // from referentially-new inline objects on every render.
@@ -431,14 +393,8 @@ const EntityDetailPage = () => {
   }), [timeRange?.startDate, timeRange?.endDate]);
 
   // Handlers
-  const handleMonthRangeChange = (startIndex, endIndex) => {
-    if (!dynamicDateUtils) return;
-
-    setMonthRange({ startIndex, endIndex });
-    setTimeRange({
-      startDate: dynamicDateUtils.indexToDateString(startIndex),
-      endDate: dynamicDateUtils.indexToDateString(endIndex, true)
-    });
+  const handleTimeRangeChange = (nextStartDate, nextEndDate) => {
+    setTimeRange({ startDate: nextStartDate, endDate: nextEndDate });
   };
 
  // Sync the date window back into the URL
@@ -562,9 +518,6 @@ const EntityDetailPage = () => {
       </TopBarSlot>
 
       <div className="entity-header">
-        {/* Breadcrumb and title are now in the top bar; keep subtitle + metadata below */}
-        <div className="entity-subtitle">{pageInfo.subtitle}</div>
-
         {/* Signer Organizations and Positions - Collapsible */}
         {entityType === 'signer' && entityData?.metadata?.organizations && (
           <CollapsibleCard
@@ -633,13 +586,13 @@ const EntityDetailPage = () => {
         )}
 
         {/* Enhanced time range - Collapsible */}
-        {dynamicDateUtils && monthRange && (
+        {timeRange && entityDateRange?.has_data && (
           <TimeRangeSection
-            dynamicDateUtils={dynamicDateUtils}
-            monthRange={monthRange}
-            onMonthRangeChange={handleMonthRangeChange}
             dateRange={entityDateRange.date_range}
             activityData={entityDateRange.activity_chart}
+            startDate={timeRange.startDate}
+            endDate={timeRange.endDate}
+            onChange={handleTimeRangeChange}
             summaryPrefix={explorationMode === 'temporal' ? t('exploration.globalData') : t('exploration.entityData')}
             showDateSpanInfo={true}
           />
@@ -737,6 +690,7 @@ const EntityDetailPage = () => {
             warming={decisionsWarming}
             preparingMessage={t('common.preparingData')}
             getDecisionKey={(d) => d.ada}
+            onRefresh={refetchDecisions}
           />
         </DecisionsToolbar>
     </div>

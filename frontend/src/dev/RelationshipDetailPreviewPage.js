@@ -48,10 +48,6 @@ const createRelationshipHandler = (scenario) => ({ method, pathname }) => {
       },
     };
   }
-  if (pathname === '/notifications/batches/unread-count') {
-    return { data: { unread_count: 0 } };
-  }
-
   if (matchPath('/relationship/entity/:afm/org/:orgUid/date-range', pathname)) {
     if (scenario === 'loading') return pending();
     if (scenario === 'error') return failure();

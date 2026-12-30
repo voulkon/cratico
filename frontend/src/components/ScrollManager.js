@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigationType } from 'react-router-dom';
 
 const WINDOW_PREFIX = 'scroll:window:';
 const INNER_PREFIX = 'scroll:inner:';
@@ -35,7 +35,9 @@ const safeSet = (key, value) => {
  */
 const ScrollManager = () => {
   const location = useLocation();
+  const navigationType = useNavigationType();
   const currentKeyRef = useRef(location.key);
+  const previousPathnameRef = useRef(location.pathname);
   const positionsRef = useRef({});
 
   const persist = useCallback((key) => {
@@ -100,6 +102,22 @@ const ScrollManager = () => {
   // Restore scroll when the history entry changes.
   useEffect(() => {
     const previousKey = currentKeyRef.current;
+    const previousPathname = previousPathnameRef.current;
+    previousPathnameRef.current = location.pathname;
+
+    // Same-page URL replacements (filters, sort, search) must not reset the
+    // scroll position or flash the page back to the top.
+    if (navigationType === 'REPLACE' && previousPathname === location.pathname) {
+      if (previousKey !== location.key) {
+        positionsRef.current[location.key] = positionsRef.current[previousKey] || {
+          window: window.scrollY || window.pageYOffset || 0,
+          inner: {},
+        };
+      }
+      currentKeyRef.current = location.key;
+      return undefined;
+    }
+
     if (previousKey && previousKey !== location.key) {
       persist(previousKey);
     }
@@ -205,7 +223,7 @@ const ScrollManager = () => {
     timeoutId = setTimeout(cleanup, RESTORE_TIMEOUT_MS);
 
     return cleanup;
-  }, [location.key, persist]);
+  }, [location.key, location.pathname, navigationType, persist]);
 
   return null;
 };

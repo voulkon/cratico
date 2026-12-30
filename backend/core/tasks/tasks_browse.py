@@ -14,7 +14,11 @@ from django.db import connection
 from loguru import logger
 
 from api.redis_keys import BROWSE_AVAILABLE_LETTERS_PREFIX, BROWSE_CACHE_TIMEOUT
-from core.constants.search_service import BROWSABLE_ENTITIES, ENTITY_COMPANY
+from core.constants.search_service import (
+    BROWSABLE_ENTITIES,
+    ENTITY_AFM_ENTITY,
+    ENTITY_COMPANY,
+)
 
 
 @shared_task(bind=True, name="browse.warm_available_letters_cache")
@@ -77,7 +81,15 @@ def verify_browse_indexes_task(self):
         "idx_browse_signer_first_letter",
         "idx_browse_company_first_letter",
         "idx_browse_companyperson_first_letter",
-        "idx_browse_afmentity_first_letter",
+        "idx_browse_afmentity_display_letter",
+        "idx_browse_org_label_trgm",
+        "idx_browse_unit_label_trgm",
+        "idx_browse_signer_last_name_trgm",
+        "idx_browse_signer_first_name_trgm",
+        "idx_browse_company_co_name_el_trgm",
+        "idx_browse_company_co_names_en_trgm",
+        "idx_browse_companyperson_name_trgm",
+        "idx_browse_afmentity_display_trgm",
     ]
 
     statuses: dict[str, str] = {}
@@ -104,8 +116,8 @@ def verify_browse_indexes_task(self):
         "message": (
             "All browse indexes and helper function present."
             if all_present and func_exists
-            else "Some browse indexes or the helper function are missing. "
-            "Apply migration 0074_add_browse_first_letter_indexes."
+            else             "Some browse indexes or the helper function are missing. "
+            "Apply the browse first-letter migrations."
         ),
     }
 
@@ -135,6 +147,8 @@ def _compute_available_letters(cursor, entity_type: str) -> list[str]:
         config = BROWSABLE_ENTITIES[key]
         table = _get_table_name(key)
         letter_field = config.letter_field
+        if key == ENTITY_AFM_ENTITY:
+            letter_field = f"COALESCE(NULLIF({letter_field}, ''), 'AFM ' || afm)"
 
         cursor.execute(
             f"SELECT DISTINCT UPPER(immutable_unaccent(LEFT({letter_field}, 1))) "

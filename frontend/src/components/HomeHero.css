@@ -210,6 +210,39 @@
   min-width: 0;
 }
 
+/* Active search: hide the brand and browse button, hide the right controls
+   column, and let the search field and its results dropdown fill the full
+   width of the top bar. */
+#top-bar-slot .hero-section--search-expanded .hero-brand,
+#top-bar-slot .hero-section--search-expanded .homepage-browse-btn {
+  display: none;
+}
+
+#top-bar-slot .hero-section--search-expanded .hero-content {
+  gap: 0;
+}
+
+#top-bar-slot .hero-section--search-expanded .hero-action-bar {
+  gap: 0;
+  margin-bottom: 0;
+}
+
+#top-bar-slot > .hero-section.hero-section--search-expanded {
+  max-width: none;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+body .left-controls:has(.hero-section--search-expanded) {
+  left: 0;
+  right: 0;
+}
+
+body:has(.hero-section--search-expanded) .top-controls-wrapper {
+  opacity: 0;
+  pointer-events: none;
+}
+
 #top-bar-slot .super-search-input {
   padding-left: var(--hero-search-input-padding-left);
   font-size: var(--font-md);

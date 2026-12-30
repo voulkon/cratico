@@ -197,6 +197,7 @@ const DecisionCardPreviewPage = () => {
         decisions={listDecisions}
         loading={false}
         formatAmount={formatAmount}
+        onRefresh={() => {}}
       />
     );
 

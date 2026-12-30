@@ -9,7 +9,9 @@ import {
     dismissGroup
 } from '../api/notifications';
 import { NOTIFICATION_CONFIG } from '../config/notifications';
+import LoadingState from './LoadingState';
 import SubscriptionCard from './SubscriptionCard';
+import './NotificationShared.css';
 import './NotificationSidebar.css';
 import { Bell, ClipboardList, Search, Inbox, X, CheckCheck, Trash2 } from 'lucide-react';
 
@@ -56,7 +58,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
 
         if (newWidth >= minWidth && newWidth <= maxWidth) {
             setSidebarWidth(newWidth);
-            sidebarRef.current.style.width = `${newWidth}px`;
+            sidebarRef.current.style.setProperty('--notification-sidebar-width', `${newWidth}px`);
         }
     }, [isResizing]);
 
@@ -87,7 +89,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     // Apply width on mount and when it changes
     useEffect(() => {
         if (sidebarRef.current) {
-            sidebarRef.current.style.width = `${sidebarWidth}px`;
+            sidebarRef.current.style.setProperty('--notification-sidebar-width', `${sidebarWidth}px`);
         }
     }, [sidebarWidth]);
 
@@ -324,13 +326,13 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                 </div>
 
                 {/* Tabs */}
-                <div className="notification-tabs">
+                <div className={`notification-tabs ${sidebarWidth < 360 ? 'stacked' : ''}`}>
                     <button
                         className={`notification-tab ${activeTab === 'notifications' ? 'active' : ''}`}
                         onClick={() => setActiveTab('notifications')}
                     >
                         <Bell size={14} />
-                        <span>{t('notifications.notifications')}</span>
+                        <span className="notification-tab-label">{t('notifications.notifications')}</span>
                         {notifications.filter(n => !n.is_read).length > 0 && (
                             <span className="tab-badge">{notifications.filter(n => !n.is_read).length}</span>
                         )}
@@ -340,7 +342,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                         onClick={() => setActiveTab('subscriptions')}
                     >
                         <ClipboardList size={14} />
-                        <span>{t('notifications.subscriptions')}</span>
+                        <span className="notification-tab-label">{t('notifications.subscriptions')}</span>
                         <span className="tab-count">{subscriptions.length}</span>
                     </button>
                 </div>
@@ -401,10 +403,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                         {/* Subscriptions List */}
                         <div className="notification-list">
                             {isLoading ? (
-                                <div className="notification-loading">
-                                    <div className="loading-spinner"></div>
-                                    <p>{t('notifications.loadingSubscriptions')}</p>
-                                </div>
+                                <LoadingState message={t('notifications.loadingSubscriptions')} />
                             ) : filteredSubscriptions.length === 0 ? (
                                 <div className="notification-empty">
                                     {searchQuery || filters.status !== 'all' || filters.type !== 'all' ? (
@@ -481,10 +480,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
 
                         <div className="notification-list">
                             {isLoading ? (
-                                <div className="notification-loading">
-                                    <div className="loading-spinner"></div>
-                                    <p>{t('notifications.loadingNotifications')}</p>
-                                </div>
+                                <LoadingState message={t('notifications.loadingNotifications')} />
                             ) : notifications.length === 0 ? (
                                 <div className="notification-empty">
                                     <Bell size={48} className="empty-icon" />
