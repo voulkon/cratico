@@ -206,7 +206,7 @@ test('refreshes without polling when every decision is skipped', async () => {
   expect(getOneLinersBulkStatus).not.toHaveBeenCalled();
 });
 
-test('renders the bulk action last in the DecisionsToolbar, after the results summary', async () => {
+test('renders bulk actions above list meta and the list meta directly above the list', async () => {
   const DecisionsToolbar = require('../DecisionsToolbar').default;
   const { container } = render(
     <MemoryRouter>
@@ -234,8 +234,86 @@ test('renders the bulk action last in the DecisionsToolbar, after the results su
   expect(button.closest('.decisions-list')).toBeNull();
   const actions = button.closest('.decisions-toolbar-actions');
   expect(actions).not.toBeNull();
-  const summary = actions.previousElementSibling;
-  expect(summary.className).toContain('search-results-info');
-  expect(actions.nextElementSibling)
+  expect(actions.closest('.decisions-toolbar-list-section')).not.toBeNull();
+  const meta = actions.nextElementSibling;
+  expect(meta.className).toContain('decisions-toolbar-list-meta');
+  expect(meta.querySelector('.results-summary')).not.toBeNull();
+  expect(meta.querySelector('.sort-container')).not.toBeNull();
+  expect(meta.nextElementSibling)
     .toContainElement(container.querySelector('.decisions-list'));
+});
+
+test('shows a removable chip for direct-only and hides empty active filters', () => {
+  const DecisionsToolbar = require('../DecisionsToolbar').default;
+  const onDirectOnlyChange = jest.fn();
+  const { container } = render(
+    <MemoryRouter>
+      <TranslationProvider>
+        <DecisionsToolbar
+          title="Decisions"
+          totalCount={2}
+          directOnly
+          onDirectOnlyChange={onDirectOnlyChange}
+        />
+      </TranslationProvider>
+    </MemoryRouter>
+  );
+
+  const filters = container.querySelector('.active-filters');
+  expect(filters).not.toBeNull();
+  const chip = filters.querySelector('.filter-tag');
+  expect(chip.textContent).toMatch(/Direct Assignments Only/i);
+  fireEvent.click(chip.querySelector('button'));
+  expect(onDirectOnlyChange).toHaveBeenCalledWith(false);
+
+  const { container: clean } = render(
+    <MemoryRouter>
+      <TranslationProvider>
+        <DecisionsToolbar
+          title="Decisions"
+          totalCount={2}
+          directOnly={false}
+          onDirectOnlyChange={jest.fn()}
+        />
+      </TranslationProvider>
+    </MemoryRouter>
+  );
+  expect(clean.querySelector('.active-filters')).toBeNull();
+});
+
+test('renders extra bulk actions in the shared bulk actions slot', async () => {
+  const DecisionsToolbar = require('../DecisionsToolbar').default;
+  const onExport = jest.fn();
+  const onRefresh = jest.fn();
+  render(
+    <MemoryRouter>
+      <TranslationProvider>
+        <DecisionsToolbar title="Decisions" totalCount={2}>
+          <DecisionList
+            decisions={[makeDecision(1), makeDecision(2)]}
+            loading={false}
+            loadingMore={false}
+            formatAmount={(value) => String(value)}
+            onRefresh={onRefresh}
+            bulkActions={[
+              { key: 'export', label: 'Export selected', onClick: onExport },
+            ]}
+          />
+        </DecisionsToolbar>
+      </TranslationProvider>
+    </MemoryRouter>
+  );
+
+  const exportButton = await screen.findByRole('button', {
+    name: /export selected/i,
+  });
+  expect(exportButton.closest('.decisions-bulk-actions')).not.toBeNull();
+  expect(exportButton.closest('.decisions-toolbar-actions')).not.toBeNull();
+
+  fireEvent.click(exportButton);
+  expect(onExport).toHaveBeenCalledWith({
+    decisionIds: [1, 2],
+    decisions: expect.any(Array),
+    refresh: onRefresh,
+  });
 });

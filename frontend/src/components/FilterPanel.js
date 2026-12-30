@@ -129,7 +129,7 @@ const FilterPanel = ({
   const applyButton = hasPendingChanges && (
     <button
       className="clear-filters-button"
-      style={{ backgroundColor: 'var(--palette-primary)', marginRight: 'var(--spacing-xs)' }}
+      style={{ backgroundColor: 'var(--palette-primary)' }}
       onClick={(e) => { e.stopPropagation(); handleApply(); }}
     >
       {t('filterPanel.apply', 'Apply')}
@@ -144,6 +144,14 @@ const FilterPanel = ({
     >
       {t('filterPanel.reset', 'Reset')}
     </button>
+  );
+
+  const headerActions = (
+    <div className="filters-header-actions">
+      {applyButton}
+      {resetButton}
+      {clearAllButton}
+    </div>
   );
 
   const filterBody = (
@@ -222,9 +230,7 @@ const FilterPanel = ({
       <div className="filters-section">
         <div className="filters-header">
           {headerContent}
-          {applyButton}
-          {resetButton}
-          {clearAllButton}
+          {headerActions}
         </div>
         {filterBody}
       </div>
@@ -239,9 +245,7 @@ const FilterPanel = ({
         onClick={() => setOpen(!open)}
       >
         {headerContent}
-        {applyButton}
-        {resetButton}
-        {clearAllButton}
+        {headerActions}
       </div>
       {open && filterBody}
     </div>

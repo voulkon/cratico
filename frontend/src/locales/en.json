@@ -96,7 +96,8 @@
     "filterLabel": "Filter:",
     "allDecisions": "All Decisions",
     "viewedOnly": "Viewed Only",
-    "unviewedOnly": "Unviewed Only"
+    "unviewedOnly": "Unviewed Only",
+    "activeFiltersCount": "{count} {count, plural, one {filter} other {filters}}"
   },
   "errors": {
     "failedToLoad": "Failed to load data",
@@ -188,8 +189,7 @@
     "organizations": "Organizations",
     "organizationFiltersComingSoon": "Organization filters coming soon",
     "searchResultsFor": "Search results for:",
-    "resultsFound": "({count} {count, plural, one {result} other {results}} found)",
-    "activeFilters": "Active filters:",
+    "removeFilter": "Remove filter",
     "minAmountFilter": "Min: €{amount}",
     "maxAmountFilter": "Max: €{amount}",
     "noDecisionsFound": "No decisions found for the selected time period and filters.",

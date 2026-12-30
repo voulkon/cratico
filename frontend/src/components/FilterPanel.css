@@ -7,8 +7,9 @@
 }
 
 .filters-header {
+  position: relative;
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--spacing-sm);
@@ -36,6 +37,24 @@
   font-size: var(--font-sm);
   flex: 1;
   justify-content: center;
+}
+
+/* Action buttons are pinned to the right so the toggle label stays centered
+   across the full header width. */
+.filters-header-actions {
+  position: absolute;
+  right: var(--spacing-xl);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+
+.filters-header-actions:empty {
+  display: none;
 }
 
 .toggle-arrow {
@@ -67,11 +86,19 @@
 
 @media (max-width: 768px) {
   .filters-header {
+    flex-direction: column;
+    align-items: stretch;
     padding: var(--spacing-sm) var(--spacing-md);
   }
 
   .filter-toggle-content {
-    justify-content: flex-start;
+    justify-content: center;
+  }
+
+  .filters-header-actions {
+    position: static;
+    transform: none;
+    justify-content: center;
   }
 
   .filters-panel {
