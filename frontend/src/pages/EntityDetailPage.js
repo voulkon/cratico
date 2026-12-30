@@ -330,41 +330,6 @@ const EntityDetailPage = () => {
     enabled: !!timeRange,
   });
 
-  // Build a human-readable subtitle from metadata instead of showing the raw ID
-  const getEntitySubtitle = useCallback(() => {
-    const typeLabel = entityType.charAt(0).toUpperCase() + entityType.slice(1);
-
-    if (!entityData?.metadata) {
-      return `${typeLabel} • ${entityId}`;
-    }
-
-    const meta = entityData.metadata;
-
-    if (entityType === 'organization') {
-      const parts = [typeLabel];
-      if (meta.category) parts.push(meta.category);
-      if (meta.status) parts.push(meta.status);
-      return parts.join(' • ');
-    }
-
-    if (entityType === 'afm') {
-      const parts = [typeLabel];
-      if (meta.entity_type) parts.push(meta.entity_type);
-      if (meta.total_appearances != null) parts.push(`${meta.total_appearances} ${t('statistics.totalDecisions').toLowerCase()}`);
-      return parts.join(' • ');
-    }
-
-    if (entityType === 'signer') {
-      const parts = [typeLabel];
-      if (meta.total_organizations != null) {
-        parts.push(`${meta.total_organizations} ${t('statistics.organizationsCount').toLowerCase()}`);
-      }
-      return parts.join(' • ');
-    }
-
-    return `${typeLabel} • ${entityId}`;
-  }, [entityType, entityId, entityData, t]);
-
   // Enhanced page title and breadcrumbs
   const getPageInfo = () => {
     if (explorationMode === 'temporal') {
@@ -377,7 +342,6 @@ const EntityDetailPage = () => {
     } else {
       return {
         title: entityData?.name || entityId,
-        subtitle: getEntitySubtitle(),
         breadcrumb: t('entityDetail.exploreArrow') + ' ' + t('entityDetail.entityArrow')
       };
     }
@@ -565,9 +529,6 @@ const EntityDetailPage = () => {
       </TopBarSlot>
 
       <div className="entity-header">
-        {/* Breadcrumb and title are now in the top bar; keep subtitle + metadata below */}
-        <div className="entity-subtitle">{pageInfo.subtitle}</div>
-
         {/* Signer Organizations and Positions - Collapsible */}
         {entityType === 'signer' && entityData?.metadata?.organizations && (
           <CollapsibleCard
