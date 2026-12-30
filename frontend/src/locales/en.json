@@ -57,7 +57,6 @@
   "filters": {
     "decisionTypes": "Decision Types",
     "amountRange": "Amount Range",
-    "searchOrganizations": "Search organizations...",
     "directAssignmentsOnly" : "Direct assignments only"
   },
   "common": {
@@ -105,27 +104,20 @@
   },
   "organizations": {
     "title": "Organizations",
-    "description": "Explore government organization structures and hierarchies",
-    "searchOrganizations": "Search Organizations",
-    "clear": "Clear",
-    "welcomeTitle": "Crati.Co",
-    "welcomeMessage": "Explore government organization structures and hierarchies. Search for an organization by name to view its organizational chart.",
-    "searchTitle": "Search Organizations",
-    "searchDescription": "Type the name of any government organization to find and explore its structure",
-    "popularOrganizations": "Popular Organizations",
-    "popularNote": "Click any organization above to view its structure",
+    "noOrganizationSelected": "No organization selected.",
     "loadingChart": "Loading organization chart...",
-    "loadingMessage": "Please wait while we fetch the organizational structure",
-    "errorTitle": "Error Loading Chart",
+    "errorTitle": "Error loading chart",
     "retry": "Retry",
     "failedToLoad": "Failed to load organization data: {message}",
-    "unknownOrganization": "Unknown Organization",
-    "backToEntityDetails": "View Entity Details",
-    "totalSigners": "Total Signers",
-    "totalUnits": "Total Units",
-    "organizationChart": "Organization Chart",
-    "chartHelpText": "Use controls in bottom-left corner to zoom and pan",
-    "footerText": "Explore organizational structures and discover connections within government entities."
+    "unknownOrganization": "Unknown organization",
+    "expand": "Expand",
+    "collapse": "Collapse",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "expandingAll": "Expanding...",
+    "loadingChildren": "Loading...",
+    "childrenLoadFailed": "Could not load",
+    "viewDetails": "View details"
   },
   "decisionCard": {
     "issueDate": "Issue Date",

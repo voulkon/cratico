@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { BrowserRouter as Router, Routes, Route, useLocation } from "react-router-dom";
 import BrowsePage from "./pages/BrowsePage";
 import HomePage from "./pages/HomePage";
-import DevPage from "./pages/OrganizationsPage";
+import OrganizationsPage from "./pages/OrganizationsPage";
 import EntityDetailPage from "./pages/EntityDetailPage";
 import DecisionDetailPage from "./pages/DecisionDetailPage";
 import AFMEntityDetailPage from "./pages/AFMEntityDetailPage";
@@ -225,7 +225,7 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/share/bookmark/:slug" element={<SharedBookmarkPage />} />
             <Route path="/share/folder/:slug" element={<SharedFolderPage />} />
             <Route path="/browse" element={<BrowsePage />} />
-            <Route path="/organizations" element={<DevPage />} />
+            <Route path="/organizations" element={<OrganizationsPage />} />
             <Route path="/dev/*" element={<DevRoutes />} />
             <Route path="/search" element={<SearchResults />} />
             <Route path="/search-example" element={<SuperSearchExample />} />

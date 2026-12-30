@@ -1,404 +1,494 @@
-import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';  // Add this import
-import ReactFlow, {
-  MiniMap,
-  Controls,
-  Background,
-  useNodesState,
-  useEdgesState,
-  useReactFlow,
-  Panel,
-  Handle,
-  Position
-} from 'reactflow';
-import 'reactflow/dist/style.css';
-import dagre from 'dagre';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useTranslation } from '../contexts/TranslationContext';
+import organizationApi from '../api/organizationApi';
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLinkIcon,
+  LoaderIcon,
+  OrganizationIcon,
+  UnitIcon,
+  UserIcon,
+} from './Icons';
 import './org-chart.css';
 
-// Edge stroke colors reference CSS variables so they respond to theme/palette changes
-const edgeStyles = {
-  unit:    { stroke: 'var(--palette-primary)',    strokeWidth: 2 },
-  signer:  { stroke: 'var(--palette-bg-subtle)',  strokeWidth: 2 },
-  default: { stroke: 'var(--muted-text)',          strokeWidth: 2 },
+const NODE_ICONS = {
+  organization: OrganizationIcon,
+  unit: UnitIcon,
+  signer: UserIcon,
 };
 
-const SignerNode = ({ data }) => (
-  <div className="signer-node" onClick={() => data.onClick && data.onClick('signer', data.id)}>
-    <Handle type="target" position={Position.Top} className="org-chart-handle" />
-    <div className="signer-node__name">{data.name}</div>
-    <div className="signer-node__title">{data.title}</div>
-  </div>
-);
+const ROOT_PATH = 'root';
 
-const UnitNode = ({ data }) => (
-  <div className="unit-node" onClick={() => data.onClick && data.onClick('unit', data.id)}>
-    <Handle type="target" position={Position.Top} className="org-chart-handle" />
-    <div className="unit-node__name">{data.name}</div>
-    <div className="unit-node__title">{data.title}</div>
-    <Handle type="source" position={Position.Bottom} className="org-chart-handle" />
-  </div>
-);
+const getChildKey = (parentPath, child, index) =>
+  `${parentPath}/${child.type}:${child.id}:${child.position_id ?? index}`;
 
-const OrgNode = ({ data }) => (
-  <div className="org-node" onClick={() => data.onClick && data.onClick('organization', data.id)}>
-    <div className="org-node__name">{data.name}</div>
-    <div className="org-node__title">{data.title}</div>
-    <Handle type="source" position={Position.Bottom} className="org-chart-handle" />
-  </div>
-);
+const OrgChartTreeNode = ({
+  node,
+  path,
+  nodesById,
+  onToggle,
+  onRetry,
+  onViewDetails,
+}) => {
+  const { t } = useTranslation();
+  const entry = nodesById[path] || {};
+  const hasChildren = Boolean(node.has_children);
+  const expanded = Boolean(entry.expanded);
+  const childList = Array.isArray(entry.children) ? entry.children : [];
+  const loading = Boolean(entry.loading);
+  const error = entry.error;
 
-// Define node types
-const nodeTypes = {
-  organization: OrgNode,
-  unit: UnitNode,
-  signer: SignerNode,
-};
+  const Icon = NODE_ICONS[node.type] || UserIcon;
 
-// Update your main component
-const OrgChartViewer = ({ orgData, onNodeClick }) => {
-  const navigate = useNavigate();  // Add this hook
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
-  const { fitView } = useReactFlow();
-  const [maxDepth, setMaxDepth] = useState(3);
-  const [layout, setLayout] = useState('hierarchical');
-
-  // Use ref to track if layout has been applied
-  const layoutAppliedRef = useRef(false);
-
-  // Default click handler if none provided
-  const handleNodeClick = useCallback((entityType, entityId) => {
-    if (onNodeClick) {
-      onNodeClick(entityType, entityId);
-    } else {
-      // Default behavior: navigate to entity detail page
-      navigate(`/entity/${entityType}/${entityId}`);
-    }
-  }, [onNodeClick, navigate]);
-
-  // Layout configurations
-  const layoutConfigs = {
-    hierarchical: {
-      rankdir: 'TB',
-      align: 'DL',
-      ranksep: 120,
-      nodesep: 80,
-      edgesep: 10,
-    },
-    force: {
-      rankdir: 'LR',
-      ranksep: 150,
-      nodesep: 100
-    }
-  };
-
-  // Get current layout config
-  const currentLayout = layout === 'force' ? layoutConfigs.force : layoutConfigs.hierarchical;
-
-  // Dagre graph layout algorithm
-  const getLayoutedElements = useCallback((inputNodes, inputEdges) => {
-    if (!inputNodes.length) return { nodes: [], edges: [] };
-
-    const dagreGraph = new dagre.graphlib.Graph();
-    dagreGraph.setDefaultEdgeLabel(() => ({}));
-    dagreGraph.setGraph(currentLayout);
-
-    // Add nodes to dagre with different sizes based on type
-    inputNodes.forEach((node) => {
-      let width = 180;
-      let height = 60;
-
-      // Adjust size based on node type
-      if (node.type === 'organization') {
-        width = 220;
-        height = 80;
-      } else if (node.type === 'unit') {
-        width = 200;
-        height = 70;
-      }
-
-      dagreGraph.setNode(node.id, { width, height });
-    });
-
-    // Add edges to dagre
-    inputEdges.forEach((edge) => {
-      dagreGraph.setEdge(edge.source, edge.target);
-    });
-
-    // Calculate positions
-    dagre.layout(dagreGraph);
-
-    // Get positions from dagre
-    const layoutedNodes = inputNodes.map((node) => {
-      const nodeWithPosition = dagreGraph.node(node.id);
-
-      // Center the node based on its width and height
-      const xOffset = node.type === 'organization' ? 110 :
-                      node.type === 'unit' ? 100 : 90;
-      const yOffset = node.type === 'organization' ? 40 :
-                      node.type === 'unit' ? 35 : 30;
-
-      return {
-        ...node,
-        position: {
-          x: nodeWithPosition.x - xOffset,
-          y: nodeWithPosition.y - yOffset
-        }
-      };
-    });
-
-    return { nodes: layoutedNodes, edges: inputEdges };
-  }, [currentLayout]);
-
-  // Process the org data into nodes and edges - only depends on orgData and maxDepth
-  const processOrgData = useCallback((data) => {
-    if (!data) return { nodes: [], edges: [] };
-
-    const nodes = [];
-    const edges = [];
-    const nodeMap = new Map(); // Track nodes we've created
-
-    // First create the organization node
-    nodes.push({
-      id: data.id,
-      data: {
-        name: data.name,  // Changed from label to name
-        title: data.title,  // Changed from subLabel to title
-        id: data.id,  // Pass ID to data
-        onClick: handleNodeClick  // Pass click handler
-      },
-      type: 'organization',
-      position: { x: 0, y: 0 },
-    });
-    nodeMap.set(data.id, true);
-
-    // Process children based on type (unit or signer)
-    if (data.children && data.children.length > 0) {
-      // First process units to ensure they appear first
-      const units = data.children.filter(child => child.title === 'Unit');
-      const signers = data.children.filter(child => child.title === 'Signer' || child.className === 'signer-node');
-
-      // Process all units
-      units.forEach(unit => {
-        // Add unit node if not already added
-        if (!nodeMap.has(unit.id)) {
-          nodes.push({
-            id: unit.id,
-            data: {
-              name: unit.name,  // Changed from label to name
-              title: unit.title,  // Changed from subLabel to title
-              id: unit.id,  // Pass ID to data
-              onClick: handleNodeClick  // Pass click handler
-            },
-            type: 'unit',
-            position: { x: 0, y: 0 },
-          });
-          nodeMap.set(unit.id, true);
-
-          // Connect unit to organization
-          edges.push({
-            id: `org-${data.id}-to-unit-${unit.id}`,
-            source: data.id,
-            target: unit.id,
-            type: 'smoothstep',
-            animated: false,
-            style: edgeStyles.unit,
-          });
-
-          // Process unit's children (signers or sub-units)
-          if (unit.children && unit.children.length > 0) {
-            unit.children.forEach((child, index) => {
-              if (!nodeMap.has(child.id)) {
-                // Determine if child is a signer or unit
-                const isSubUnit = child.title === 'Unit';
-
-                nodes.push({
-                  id: child.id,
-                  data: {
-                    name: child.name,  // Changed from label to name
-                    title: child.title,  // Changed from subLabel to title
-                    id: child.id,  // Pass ID to data
-                    onClick: handleNodeClick  // Pass click handler
-                  },
-                  type: isSubUnit ? 'unit' : 'signer',
-                  position: { x: 0, y: 0 },
-                });
-                nodeMap.set(child.id, true);
-
-                // Create edge with unique ID
-                edges.push({
-                  id: `unit-${unit.id}-to-${isSubUnit ? 'unit' : 'signer'}-${child.id}`,
-                  source: unit.id,
-                  target: child.id,
-                  type: 'smoothstep',
-                  animated: false,
-                  style: isSubUnit ? edgeStyles.unit : edgeStyles.signer,
-                });
-              }
-            });
+  return (
+    <li className={`org-tree-node org-tree-node--${node.type}`}>
+      <div className="org-node-card">
+        <button
+          type="button"
+          className="org-node-main"
+          onClick={() => {
+            if (hasChildren) {
+              onToggle(path, node);
+            } else {
+              onViewDetails(node);
+            }
+          }}
+          aria-expanded={hasChildren ? expanded : undefined}
+          title={
+            hasChildren
+              ? expanded
+                ? t('organizations.collapse')
+                : t('organizations.expand')
+              : t('organizations.viewDetails')
           }
-        }
-      });
+        >
+          <span className="org-node-icon" aria-hidden="true">
+            <Icon size={16} />
+          </span>
+          <span className="org-node-text">
+            <span className="org-node-name">
+              {node.name || t('organizations.unknownOrganization')}
+            </span>
+            {node.title && <span className="org-node-title">{node.title}</span>}
+          </span>
+          {hasChildren && (
+            <span className="org-node-chevron" aria-hidden="true">
+              {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          className="org-node-details"
+          onClick={() => onViewDetails(node)}
+          aria-label={t('organizations.viewDetails')}
+          title={t('organizations.viewDetails')}
+        >
+          <ExternalLinkIcon size={14} aria-hidden="true" />
+        </button>
+      </div>
 
-      // Then process direct signers
-      signers.forEach(signer => {
-        if (!nodeMap.has(signer.id)) {
-          nodes.push({
-            id: signer.id,
-            data: {
-              name: signer.name,  // Changed from label to name
-              title: signer.title,  // Changed from subLabel to title
-              id: signer.id,  // Pass ID to data
-              onClick: handleNodeClick  // Pass click handler
-            },
-            type: 'signer',
-            position: { x: 0, y: 0 },
-          });
-          nodeMap.set(signer.id, true);
+      {expanded && (
+        <div className="org-tree-children">
+          {loading && (
+            <div className="org-tree-status" role="status">
+              <LoaderIcon
+                className="org-tree-spinner"
+                size={14}
+                aria-hidden="true"
+              />
+              <span>{t('organizations.loadingChildren')}</span>
+            </div>
+          )}
+          {error && (
+            <div className="org-tree-status org-tree-status--error" role="alert">
+              <span>{error}</span>
+              <button
+                type="button"
+                className="org-tree-retry"
+                onClick={() => onRetry(path, node)}
+              >
+                {t('organizations.retry')}
+              </button>
+            </div>
+          )}
+          {!loading && !error && childList.length > 0 && (
+            <ul className="org-tree-list">
+              {childList.map((child, index) => {
+                const childPath = getChildKey(path, child, index);
+                return (
+                  <OrgChartTreeNode
+                    key={childPath}
+                    node={child}
+                    path={childPath}
+                    nodesById={nodesById}
+                    onToggle={onToggle}
+                    onRetry={onRetry}
+                    onViewDetails={onViewDetails}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
+    </li>
+  );
+};
 
-          // Create edge with unique ID
-          edges.push({
-            id: `org-${data.id}-to-signer-${signer.id}`,
-            source: data.id,
-            target: signer.id,
-            type: 'smoothstep',
-            animated: false,
-            style: edgeStyles.signer,
-          });
-        }
-      });
+const OrgChartViewer = ({ orgUid, onNodeClick }) => {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const [chart, setChart] = useState(null);
+  const [nodesById, setNodesById] = useState({});
+  const [loading, setLoading] = useState(Boolean(orgUid));
+  const [error, setError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [expandingAll, setExpandingAll] = useState(false);
+  const expandRunRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    if (!orgUid) {
+      setChart(null);
+      setNodesById({});
+      setLoading(false);
+      setError(null);
+      return undefined;
     }
 
-    // Validate edges - ensure all source/target nodes exist
-    const validEdges = edges.filter(edge => {
-      const sourceExists = nodeMap.has(edge.source);
-      const targetExists = nodeMap.has(edge.target);
-      if (!sourceExists || !targetExists) {
-        console.warn(`Invalid edge: ${edge.id}, source exists: ${sourceExists}, target exists: ${targetExists}`);
+    expandRunRef.current += 1;
+    setLoading(true);
+    setError(null);
+    setExpandingAll(false);
+    setNodesById({});
+
+    organizationApi
+      .getOrgChart(orgUid)
+      .then((data) => {
+        if (cancelled) return;
+        setChart(data);
+        setNodesById({
+          [ROOT_PATH]: {
+            expanded: Boolean(data?.node?.has_children),
+            children: data?.children || [],
+            loading: false,
+            error: null,
+          },
+        });
+      })
+      .catch((err) => {
+        console.error('Failed to load organization chart:', err);
+        if (!cancelled) {
+          setChart(null);
+          setError(err.message || t('organizations.errorTitle'));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [orgUid, reloadKey, t]);
+
+  const handleViewDetails = useCallback(
+    (node) => {
+      if (onNodeClick) {
+        onNodeClick(node.type, node.id);
+        return;
       }
-      return sourceExists && targetExists;
-    });
-
-    console.log(`Created ${nodes.length} nodes and ${validEdges.length} valid edges`);
-
-    return { nodes, edges: validEdges };
-  }, [maxDepth, handleNodeClick]);  // Add handleNodeClick to dependencies
-
-  // Use memoized values for processed data - only recalculate when orgData or processing function changes
-  const { nodes: processedNodes, edges: processedEdges } = useMemo(
-    () => processOrgData(orgData),
-    [orgData, processOrgData]
+      navigate(`/entity/${node.type}/${node.id}`);
+    },
+    [navigate, onNodeClick]
   );
 
-  // Handle layout changes separately from data processing
-  useEffect(() => {
-    layoutAppliedRef.current = false;
-  }, [layout, maxDepth]); // Reset layout applied flag when these change
+  const requestChildren = useCallback(
+    (path, node) => {
+      setNodesById((prev) => ({
+        ...prev,
+        [path]: {
+          ...(prev[path] || {}),
+          expanded: true,
+          loading: true,
+          error: null,
+        },
+      }));
 
-  // Apply layout in an effect, but only once per data/layout change
-  useEffect(() => {
-    if (processedNodes.length > 0 && !layoutAppliedRef.current) {
-      layoutAppliedRef.current = true;
+      organizationApi
+        .getOrgChartChildren(orgUid, node.type, node.id)
+        .then((data) => {
+          setNodesById((prev) => {
+            const current = prev[path] || {};
+            return {
+              ...prev,
+              [path]: {
+                ...current,
+                children: data.children || [],
+                loading: false,
+                error: null,
+              },
+            };
+          });
+        })
+        .catch((err) => {
+          console.error('Failed to load organization chart children:', err);
+          setNodesById((prev) => {
+            const current = prev[path] || {};
+            return {
+              ...prev,
+              [path]: {
+                ...current,
+                children: null,
+                loading: false,
+                error: err.message || t('organizations.childrenLoadFailed'),
+              },
+            };
+          });
+        });
+    },
+    [orgUid, t]
+  );
 
-      const { nodes: layoutedNodes, edges: layoutedEdges } =
-        getLayoutedElements(processedNodes, processedEdges);
+  const handleToggle = useCallback(
+    (path, node) => {
+      const current = nodesById[path] || {};
+      if (current.expanded) {
+        setNodesById((prev) => ({
+          ...prev,
+          [path]: {
+            ...(prev[path] || {}),
+            expanded: false,
+          },
+        }));
+        return;
+      }
 
-      // Debug logging to see what we're working with
-      console.log('Setting nodes:', layoutedNodes.map(n => ({ id: n.id, type: n.type })));
-      console.log('Setting edges:', layoutedEdges.map(e => ({ id: e.id, source: e.source, target: e.target })));
+      if (Array.isArray(current.children)) {
+        setNodesById((prev) => ({
+          ...prev,
+          [path]: {
+            ...(prev[path] || {}),
+            expanded: true,
+            error: null,
+          },
+        }));
+        return;
+      }
 
-      // Set nodes first, then edges after a brief delay to ensure nodes are rendered
-      setNodes(layoutedNodes);
+      requestChildren(path, node);
+    },
+    [nodesById, requestChildren]
+  );
 
-      // Small delay to ensure nodes are set before edges
-      setTimeout(() => {
-        setEdges(layoutedEdges);
+  const handleRetry = useCallback(
+    (path, node) => {
+      requestChildren(path, node);
+    },
+    [requestChildren]
+  );
 
-        // Fit view after everything is rendered
-        setTimeout(() => {
-          if (fitView) fitView({ padding: 0.2 });
-        }, 100);
-      }, 50);
+  const handleCollapseAll = useCallback(() => {
+    expandRunRef.current += 1;
+    setExpandingAll(false);
+    setNodesById((prev) => {
+      const next = {};
+      Object.entries(prev).forEach(([path, entry]) => {
+        next[path] = {
+          ...entry,
+          expanded: false,
+          loading: false,
+        };
+      });
+      return next;
+    });
+  }, []);
+
+  const handleExpandAll = useCallback(async () => {
+    if (!chart?.node?.has_children) return;
+
+    const runId = expandRunRef.current + 1;
+    expandRunRef.current = runId;
+    setExpandingAll(true);
+
+    const currentState = nodesById;
+    const nextState = {};
+    Object.entries(currentState).forEach(([path, entry]) => {
+      nextState[path] = {
+        ...entry,
+        expanded: true,
+        loading: false,
+        error: null,
+      };
+    });
+    nextState[ROOT_PATH] = {
+      ...(nextState[ROOT_PATH] || {}),
+      expanded: true,
+      children: chart.children || [],
+      loading: false,
+      error: null,
+    };
+    setNodesById({ ...nextState });
+
+    const queue = [];
+    const scheduled = new Set();
+
+    const scheduleChildren = (parentPath, children) => {
+      (children || []).forEach((child, index) => {
+        if (!child.has_children) return;
+        const childPath = getChildKey(parentPath, child, index);
+        if (scheduled.has(childPath)) return;
+        scheduled.add(childPath);
+        queue.push({ path: childPath, node: child });
+      });
+    };
+
+    const scheduleLoadedTree = (parentPath, children) => {
+      (children || []).forEach((child, index) => {
+        if (!child.has_children) return;
+        const childPath = getChildKey(parentPath, child, index);
+        if (!scheduled.has(childPath)) {
+          scheduled.add(childPath);
+          queue.push({ path: childPath, node: child });
+        }
+        const entry = currentState[childPath];
+        if (entry && Array.isArray(entry.children)) {
+          scheduleLoadedTree(childPath, entry.children);
+        }
+      });
+    };
+
+    scheduleLoadedTree(ROOT_PATH, chart.children || []);
+
+    while (queue.length > 0) {
+      if (expandRunRef.current !== runId) return;
+
+      const batch = queue.splice(0, queue.length);
+      const results = await Promise.all(
+        batch.map(async ({ path, node }) => {
+          const existing = currentState[path];
+          if (existing && Array.isArray(existing.children)) {
+            return { path, node, children: existing.children, error: null };
+          }
+          try {
+            const data = await organizationApi.getOrgChartChildren(
+              orgUid,
+              node.type,
+              node.id
+            );
+            return { path, node, children: data.children || [], error: null };
+          } catch (err) {
+            console.error(
+              'Failed to load organization chart children:',
+              err
+            );
+            return {
+              path,
+              node,
+              children: null,
+              error: err.message || t('organizations.childrenLoadFailed'),
+            };
+          }
+        })
+      );
+
+      if (expandRunRef.current !== runId) return;
+
+      results.forEach(({ path, children, error: childError }) => {
+        nextState[path] = {
+          expanded: true,
+          children,
+          loading: false,
+          error: childError,
+        };
+        if (!childError) {
+          scheduleChildren(path, children);
+        }
+      });
+
+      setNodesById({ ...nextState });
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    processedNodes,
-    processedEdges
-  ]);
 
-  // Render the flow diagram
+    if (expandRunRef.current === runId) {
+      setExpandingAll(false);
+    }
+  }, [chart, nodesById, orgUid, t]);
+
+  if (loading) {
+    return (
+      <div className="org-chart-state" role="status">
+        <LoaderIcon
+          className="org-chart-spinner"
+          size={24}
+          aria-hidden="true"
+        />
+        <p>{t('organizations.loadingChart')}</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="org-chart-state org-chart-state--error" role="alert">
+        <h2>{t('organizations.errorTitle')}</h2>
+        <p>{t('organizations.failedToLoad', { message: error })}</p>
+        <button
+          type="button"
+          className="org-chart-retry"
+          onClick={() => setReloadKey((key) => key + 1)}
+        >
+          {t('organizations.retry')}
+        </button>
+      </div>
+    );
+  }
+
+  if (!chart?.node) {
+    return (
+      <div className="org-chart-state">
+        <p>{t('organizations.unknownOrganization')}</p>
+      </div>
+    );
+  }
+
+  const hasChildren = Boolean(chart.node.has_children);
+
   return (
     <div className="org-chart-container">
-      <ReactFlow
-        nodes={nodes}
-        edges={edges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        nodeTypes={nodeTypes}
-        fitView
-        attributionPosition="bottom-right"
-        minZoom={0.15}
-        maxZoom={1.5}
-        nodesDraggable={true}
-        elementsSelectable={true}
-        defaultEdgeOptions={{
-          type: 'smoothstep',
-          style: edgeStyles.default,
-          markerEnd: {
-            type: 'arrowclosed',
-          },
-        }}
-      >
-        <Controls />
-        <MiniMap
-          nodeStrokeColor={(node) => {
-            if (node.type === 'organization') return 'var(--palette-secondary)';
-            if (node.type === 'unit') return 'var(--palette-primary)';
-            return 'var(--palette-bg-subtle)';
-          }}
-          nodeColor={(node) => {
-            if (node.type === 'organization') return 'var(--palette-secondary)';
-            if (node.type === 'unit') return 'var(--palette-primary)';
-            return 'var(--palette-bg-subtle)';
-          }}
-          maskColor="rgba(0, 0, 0, 0.1)"
+      <div className="org-chart-toolbar">
+        <button
+          type="button"
+          className="org-chart-action"
+          onClick={handleExpandAll}
+          disabled={!hasChildren || expandingAll}
+        >
+          {expandingAll
+            ? t('organizations.expandingAll')
+            : t('organizations.expandAll')}
+        </button>
+        <button
+          type="button"
+          className="org-chart-action"
+          onClick={handleCollapseAll}
+          disabled={!hasChildren}
+        >
+          {t('organizations.collapseAll')}
+        </button>
+      </div>
+      <ul className="org-tree-list org-tree-list--root">
+        <OrgChartTreeNode
+          node={chart.node}
+          path={ROOT_PATH}
+          nodesById={nodesById}
+          onToggle={handleToggle}
+          onRetry={handleRetry}
+          onViewDetails={handleViewDetails}
         />
-        <Background variant="dots" gap={12} size={1} />
-
-        <Panel position="top-right">
-          <div className="org-chart-panel">
-            <h3 className="org-chart-panel__title">Layout Options</h3>
-            <div className="org-chart-panel__buttons">
-              <button
-                onClick={() => setLayout('hierarchical')}
-                className={`org-chart-panel__button org-chart-panel__button--${layout === 'hierarchical' ? 'active' : 'inactive'}`}
-              >
-                Hierarchical
-              </button>
-              <button
-                onClick={() => setLayout('force')}
-                className={`org-chart-panel__button org-chart-panel__button--${layout === 'force' ? 'active' : 'inactive'}`}
-              >
-                Horizontal
-              </button>
-            </div>
-            <div className="org-chart-panel__select-container">
-              <label className="org-chart-panel__label">Max Levels:</label>
-              <select
-                value={maxDepth}
-                onChange={(e) => setMaxDepth(Number(e.target.value))}
-                className="org-chart-panel__select"
-              >
-                <option value={1}>1 Level</option>
-                <option value={2}>2 Levels</option>
-                <option value={3}>3 Levels</option>
-                <option value={4}>4 Levels</option>
-                <option value={999}>All Levels</option>
-              </select>
-            </div>
-          </div>
-        </Panel>
-      </ReactFlow>
+      </ul>
     </div>
   );
 };
