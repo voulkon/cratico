@@ -239,6 +239,107 @@ class TestInteractionsDetail:
 
 
 # ============================================================================
+# trigger_target resolution
+# ============================================================================
+
+
+@pytest.mark.django_db
+class TestTriggerTargets:
+    def test_decision_trigger_resolves_ada(self, authenticated_client, user):
+        from conftest import DecisionFactory
+
+        decision = DecisionFactory(ada="ΡΧΒΞ7ΛΗ-ΧΝΟ")
+        _create_log(
+            user,
+            trigger="decision_one_liner",
+            trigger_ref=f"decision:{decision.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "decision",
+            "id": decision.id,
+            "ada": "ΡΧΒΞ7ΛΗ-ΧΝΟ",
+            "label": "ΡΧΒΞ7ΛΗ-ΧΝΟ",
+        }
+
+    def test_batch_trigger_resolves_group(self, authenticated_client, user):
+        from conftest import NotificationBatchFactory
+        from notifications.models.notification_batch_group import (
+            NotificationBatchGroup,
+        )
+
+        batch = NotificationBatchFactory(
+            user=user, subscription__alias="My Alert"
+        )
+        now = timezone.now()
+        group = NotificationBatchGroup.objects.create(
+            user=user,
+            subscription=batch.subscription,
+            period_start=now,
+            period_end=now,
+            local_date=now.date(),
+        )
+        batch.group = group
+        batch.save(update_fields=["group"])
+        _create_log(
+            user,
+            trigger="notification_batch_summary",
+            trigger_ref=f"batch:{batch.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "group",
+            "id": group.id,
+            "label": "My Alert",
+        }
+
+    def test_batch_without_group_falls_back_to_batch(
+        self, authenticated_client, user
+    ):
+        from conftest import NotificationBatchFactory
+
+        batch = NotificationBatchFactory(user=user)
+        _create_log(
+            user,
+            trigger="notification_batch_summary",
+            trigger_ref=f"batch:{batch.id}",
+        )
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        target = resp.json()["results"][0]["trigger_target"]
+        assert target == {
+            "type": "batch",
+            "id": batch.id,
+            "label": f"Batch #{batch.id}",
+        }
+
+    def test_unknown_ref_has_no_target(self, authenticated_client, user):
+        _create_log(user, trigger_ref="ref-unknown")
+
+        resp = authenticated_client.get(_url("interactions_list"))
+        assert resp.json()["results"][0]["trigger_target"] is None
+
+    def test_detail_includes_trigger_target(self, authenticated_client, user):
+        from conftest import DecisionFactory
+
+        decision = DecisionFactory(ada="ADA123")
+        log = _create_log(
+            user,
+            trigger="decision_one_liner",
+            trigger_ref=f"decision:{decision.id}",
+        )
+
+        resp = authenticated_client.get(_url("interaction_detail", pk=log.id))
+        target = resp.json()["trigger_target"]
+        assert target["type"] == "decision"
+        assert target["ada"] == "ADA123"
+
+
+# ============================================================================
 # GET /api/ai/interactions/system-report/  (admin only)
 # ============================================================================
 

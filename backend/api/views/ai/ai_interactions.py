@@ -19,16 +19,86 @@ from rest_framework.response import Response
 
 from api.utils.request_bounds import parse_page, parse_page_size
 from core.models.ai_interaction_log import AIInteractionLog
+from core.models.decisions import Decision
 from core.services.cost_ledger_service import CostLedgerService
 
 
-def _serialize_log(log: AIInteractionLog) -> dict:
+def _parse_trigger_ref(trigger_ref: str | None) -> tuple[str | None, int | None]:
+    if not trigger_ref or ":" not in trigger_ref:
+        return None, None
+    kind, raw_id = trigger_ref.split(":", 1)
+    try:
+        return kind, int(raw_id)
+    except (TypeError, ValueError):
+        return kind, None
+
+
+def _resolve_trigger_targets(logs) -> dict:
+    """Resolve trigger refs to user-facing targets (decision ADA / group)."""
+    from notifications.models.notification_batch import NotificationBatch
+    from notifications.serializers.notification_batch import (
+        NotificationBatchListSerializer,
+    )
+
+    decision_ids = set()
+    batch_ids = set()
+    for log in logs:
+        kind, ref_id = _parse_trigger_ref(log.trigger_ref)
+        if ref_id is None:
+            continue
+        if kind == "decision":
+            decision_ids.add(ref_id)
+        elif kind == "batch":
+            batch_ids.add(ref_id)
+
+    targets = {}
+    if decision_ids:
+        for decision_id, ada in Decision.objects.filter(
+            id__in=decision_ids
+        ).values_list("id", "ada"):
+            targets[f"decision:{decision_id}"] = {
+                "type": "decision",
+                "id": decision_id,
+                "ada": ada,
+                "label": ada,
+            }
+
+    if batch_ids:
+        batches = NotificationBatch.objects.filter(id__in=batch_ids).select_related(
+            "group",
+            "subscription",
+            "subscription__organization",
+            "subscription__entity",
+            "subscription__relationship_org",
+            "subscription__relationship_entity",
+        )
+        for batch in batches:
+            if batch.group_id:
+                targets[f"batch:{batch.id}"] = {
+                    "type": "group",
+                    "id": batch.group_id,
+                    "label": NotificationBatchListSerializer._get_target_name(
+                        batch.subscription
+                    ),
+                }
+            else:
+                targets[f"batch:{batch.id}"] = {
+                    "type": "batch",
+                    "id": batch.id,
+                    "label": f"Batch #{batch.id}",
+                }
+
+    return targets
+
+
+def _serialize_log(log: AIInteractionLog, targets: dict | None = None) -> dict:
     return {
         "id": log.id,
         "user": log.user_id,
         "billed_to": log.billed_to,
         "trigger": log.trigger,
         "trigger_ref": log.trigger_ref,
+        "trigger_target": (targets or {}).get(log.trigger_ref),
         "provider": log.provider,
         "model_name": log.model_name,
         "input_tokens": log.input_tokens,
@@ -71,13 +141,14 @@ def interactions_list(request):
     offset = (page - 1) * page_size
     total = qs.count()
     items = list(qs[offset : offset + page_size])
+    targets = _resolve_trigger_targets(items)
 
     return Response(
         {
             "count": total,
             "page": page,
             "page_size": page_size,
-            "results": [_serialize_log(l) for l in items],
+            "results": [_serialize_log(l, targets) for l in items],
         }
     )
 
@@ -108,7 +179,7 @@ def interactions_summary(request):
 
 def _serialize_log_detailed(log: AIInteractionLog) -> dict:
     """Serialize a log with input/output from the linked pipeline step run."""
-    data = _serialize_log(log)
+    data = _serialize_log(log, _resolve_trigger_targets([log]))
 
     # Pull prompt/response from the linked PipelineStepRun, if any
     step_run = log.pipeline_step_run
