@@ -659,15 +659,12 @@ const KeyForm = ({ form, setForm, models, defaultModel, testResult, testing, onT
         <small className="ai-settings-hint">{t('aiSettings.budgetHint')}</small>
       </div>
 
-      <div className="ai-key-form-row ai-key-form-toggle">
-        <label>
-          <input
-            type="checkbox"
-            checked={form.is_active}
-            onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
-          />
-          {t('aiSettings.active')}
-        </label>
+      <div className="ai-key-form-toggle">
+        <ToggleSwitch
+          checked={form.is_active}
+          onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
+          label={t('aiSettings.active')}
+        />
       </div>
 
       <div className="ai-key-form-actions">

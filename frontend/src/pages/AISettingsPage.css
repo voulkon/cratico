@@ -432,19 +432,10 @@
   color: var(--text-secondary);
 }
 
-.ai-key-form-toggle label {
+.ai-key-form-toggle {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  cursor: pointer;
-  font-weight: 400;
-}
-
-.ai-key-form-toggle input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
-  cursor: pointer;
 }
 
 .ai-key-form-actions {

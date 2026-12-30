@@ -10,6 +10,7 @@ import {
 } from '../api/aiApi';
 import AppDialog from './AppDialog';
 import ModelDropdown from './ModelDropdown';
+import ToggleSwitch from './ToggleSwitch';
 import './DecisionAICards.css';
 
 const OneLinerRequestDialog = ({
@@ -182,18 +183,15 @@ const OneLinerRequestDialog = ({
         />
       </div>
       {isBulk && resolvedExistingCount > 0 && (
-        <label className="ai-one-liner-force-toggle">
-          <input
-            type="checkbox"
+        <div className="ai-one-liner-force-toggle">
+          <ToggleSwitch
             checked={forceRegenerate}
             onChange={(event) => setForceRegenerate(event.target.checked)}
-          />
-          <span>
-            {t('decisionDetail.bulkRegenerateExisting', {
+            label={t('decisionDetail.bulkRegenerateExisting', {
               count: resolvedExistingCount,
             })}
-          </span>
-        </label>
+          />
+        </div>
       )}
       <div className="ai-one-liner-estimate-row">
         <button
