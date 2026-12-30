@@ -114,7 +114,6 @@ const useDecisionsList = ({
 
     if (!changed && decisions.length > 0) return; // not a fresh mount
 
-    setDecisions([]);
     fetchPage(1, false);
   }, [enabled, paramsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -125,7 +124,6 @@ const useDecisionsList = ({
   }, [pagination, loadingMore, fetchPage]);
 
   const refetch = useCallback(() => {
-    setDecisions([]);
     fetchPage(1, false);
   }, [fetchPage]);
 

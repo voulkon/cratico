@@ -420,9 +420,11 @@ const EntityDetailPage = () => {
   useEffect(() => {
     if (!timeRange || !statsRequested) return;
     // Non-blocking: statistics load independently from decision list/counterparts.
+    // Statistics depend on the time window only, not on list filters, so filter
+    // changes must not reload them and flash skeleton cards.
     fetchStatistics();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeRange, sortBy, debouncedSearchQuery, selectedDecisionTypes, amountFilters, organizationFilters, statsRequested]);
+  }, [timeRange, statsRequested]);
 
   // Memoize dateRange for counterpart sections to prevent duplicate fetches
   // from referentially-new inline objects on every render.

@@ -1,6 +1,6 @@
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { MemoryRouter, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import ScrollManager from '../ScrollManager';
 
 let scrollY = 0;
@@ -80,4 +80,34 @@ test('navigating to a new entry scrolls to the top', async () => {
 
   await waitFor(() => expect(screen.getByText('B')).toBeInTheDocument());
   await waitFor(() => expect(scrollY).toBe(0));
+});
+
+const FilterPage = () => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <div>
+      <h1>Filters {location.search}</h1>
+      <button onClick={() => navigate('/filters?type=1', { replace: true })}>
+        apply
+      </button>
+    </div>
+  );
+};
+
+test('same-page replace navigation keeps the scroll position', async () => {
+  render(
+    <MemoryRouter initialEntries={['/filters']}>
+      <ScrollManager />
+      <Routes>
+        <Route path="/filters" element={<FilterPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+
+  setWindowScroll(320);
+  fireEvent.click(screen.getByText('apply'));
+
+  await waitFor(() => expect(screen.getByText('Filters ?type=1')).toBeInTheDocument());
+  expect(scrollY).toBe(320);
 });
