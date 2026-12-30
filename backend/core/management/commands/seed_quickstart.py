@@ -10,6 +10,10 @@ stages instead.
 The import uses the normal distributed pipeline: Celery fetch, Redis chunks,
 DecisionImporter, DecisionPipelineOrchestrator, then post-import.  It does not
 use the shallow ``seed_data --decisions`` path, which skips the pipeline.
+
+Use ``--hourly`` to seed today instead: it moves the hourly watermark back by
+``--window-minutes`` and queues a small HOURLY import, so developers get fresh
+today data and the hourly post-import tail without waiting for a full day.
 """
 
 from datetime import date, timedelta
@@ -18,7 +22,12 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from loguru import logger
 
+from core.constants.decision_import_constants import (
+    HOURLY_IMPORT_MAX_WINDOW_HOURS,
+    HOURLY_IMPORT_OVERLAP_MINUTES,
+)
 from core.models.import_jobs import ImportJobStatus, ImportJobType
+from core.services import quickstart_seed_service
 from core.services.decision_fetch_reconcile_service import (
     DecisionFetchReconcileService,
 )
@@ -26,42 +35,12 @@ from core.services.import_job_queue import ImportJobQueue
 from core.services.public_holiday_detection_service import (
     PublicHolidayDetectionService,
 )
-
-# The default profile keeps the import fast: decisions and organizations are
-# imported and analytics caches are warmed, while the per-decision work that
-# downloads/extracts PDFs, queues GEMI lookups, and verifies amounts is off.
-# Those stages fan out to every imported decision, so a full run on a fresh
-# stack can leave the UI waiting several minutes for the warmup.
-LIGHT_PROFILE = {
-    "POST_IMPORT_ORCHESTRATOR_ENABLED": True,
-    "ANALYTICS_WARMUP_ENABLED": True,
-    "POST_IMPORT_AMOUNT_VERIFICATION_ENABLED": False,
-    "EXTRACT_THE_DOCS_FROM_PDFS": False,
-    "HAVE_AFM_FETCH_JOB": False,
-    "COUNTERPART_RECOVERY_ENABLED": False,
-}
-
-FULL_PROFILE = {key: True for key in LIGHT_PROFILE}
-
-
-def apply_feature_profile(profile: dict[str, bool]) -> dict[str, list[str]]:
-    """Apply flag values and return the keys that changed, split by value."""
-    from core.models.feature_flags import FeatureFlag
-    from core.services.feature_flag_service import feature_flags
-
-    feature_flags.initialize_flags_in_db()
-
-    changed: dict[str, list[str]] = {"enabled": [], "disabled": []}
-    for key, desired in profile.items():
-        flag = FeatureFlag.objects.filter(key=key).first()
-        if flag is None or flag.enabled == desired:
-            continue
-        flag.enabled = desired
-        flag.save(update_fields=["enabled"])
-        changed["enabled" if desired else "disabled"].append(key)
-
-    feature_flags.clear_cache()
-    return changed
+from core.services.quickstart_seed_service import (
+    DEFAULT_HOURLY_WINDOW_MINUTES,
+    FULL_PROFILE,
+    LIGHT_PROFILE,
+    apply_feature_profile,
+)
 
 
 def _pick_recent_low_volume_date(
@@ -98,8 +77,9 @@ def _pick_recent_low_volume_date(
 
 class Command(BaseCommand):
     help = (
-        "Import a recent low-volume day through the real pipeline so a fresh "
-        "development database has decisions, organizations, and warm caches."
+        "Import a recent low-volume day (or today's last N minutes with "
+        "--hourly) through the real pipeline so a fresh development database "
+        "has decisions, organizations, and warm caches."
     )
 
     def add_arguments(self, parser):
@@ -108,6 +88,20 @@ class Command(BaseCommand):
             type=lambda s: date.fromisoformat(s),
             help="Import this day instead of discovering a recent low-volume one "
             "(YYYY-MM-DD)",
+        )
+        parser.add_argument(
+            "--hourly",
+            action="store_true",
+            help="Seed today through a small HOURLY import (rolling submission "
+            "window) instead of importing a whole low-volume day",
+        )
+        parser.add_argument(
+            "--window-minutes",
+            type=int,
+            default=None,
+            help=f"Length of the --hourly fetch window in minutes "
+            f"(default: {DEFAULT_HOURLY_WINDOW_MINUTES}; minimum: "
+            f"{HOURLY_IMPORT_OVERLAP_MINUTES})",
         )
         parser.add_argument(
             "--min-count",
@@ -143,11 +137,31 @@ class Command(BaseCommand):
         max_count = options["max_count"]
         dry_run = options["dry_run"]
         no_post_import = options["no_post_import"]
+        hourly = options["hourly"]
+        window_minutes = options["window_minutes"]
 
         if min_count < 0 or max_count < min_count:
             raise CommandError("Require 0 <= --min-count <= --max-count")
         if no_post_import and options["full"]:
             raise CommandError("--no-post-import cannot be combined with --full")
+        if window_minutes is not None and not hourly:
+            raise CommandError("--window-minutes requires --hourly")
+        if hourly and options["date"]:
+            raise CommandError("--hourly cannot be combined with --date")
+        if hourly:
+            if window_minutes is None:
+                window_minutes = DEFAULT_HOURLY_WINDOW_MINUTES
+            if window_minutes < HOURLY_IMPORT_OVERLAP_MINUTES:
+                raise CommandError(
+                    f"--window-minutes must be at least "
+                    f"{HOURLY_IMPORT_OVERLAP_MINUTES} (the hourly import overlap)"
+                )
+            max_minutes = HOURLY_IMPORT_MAX_WINDOW_HOURS * 60
+            if window_minutes > max_minutes:
+                raise CommandError(
+                    f"--window-minutes must not exceed {max_minutes} "
+                    f"({HOURLY_IMPORT_MAX_WINDOW_HOURS}h hourly cap)"
+                )
 
         if no_post_import:
             profile = None
@@ -160,8 +174,19 @@ class Command(BaseCommand):
             profile_name = "light"
 
         today = timezone.localdate()
+        now = timezone.now()
+        watermark = None
+        window_from = None
 
-        if options["date"]:
+        if hourly:
+            target_date = today
+            official_count = None
+            watermark, window_from = (
+                quickstart_seed_service.compute_hourly_watermark(
+                    window_minutes, now=now
+                )
+            )
+        elif options["date"]:
             target_date = options["date"]
             official_count = None
             if target_date > today:
@@ -179,9 +204,15 @@ class Command(BaseCommand):
             else ""
         )
         self.stdout.write(f"Target date: {target_date} ({day_label}{count_label})")
+        if hourly:
+            self.stdout.write(
+                f"Hourly window: {window_from.isoformat(timespec='seconds')} → "
+                f"{now.isoformat(timespec='seconds')} ({window_minutes} minutes)"
+            )
         logger.info(
             f"seed_quickstart: target date {target_date}, "
-            f"official_count={official_count}, dry_run={dry_run}"
+            f"official_count={official_count}, hourly={hourly}, "
+            f"window_minutes={window_minutes}, dry_run={dry_run}"
         )
 
         if profile is None:
@@ -210,24 +241,40 @@ class Command(BaseCommand):
                     )
 
         if dry_run:
+            if hourly:
+                self.stdout.write(
+                    f"Would set hourly watermark to "
+                    f"{watermark.isoformat(timespec='seconds')}."
+                )
             self.stdout.write(self.style.WARNING("Dry run: no ImportJob was queued."))
             return
 
         queue = ImportJobQueue()
-        job = queue.enqueue_job(
-            target_date=target_date,
-            search_params={"force": False},
-            created_by=None,
-            auto_dispatch=True,
-            skip_duplicates=True,
-            import_type=ImportJobType.DAILY,
-        )
-        # dispatch_next_job updates a different instance, so read the status
-        # that was actually persisted before reporting it.
-        job.refresh_from_db()
+        if hourly:
+            job = quickstart_seed_service.enqueue_hourly_import(
+                window_minutes=window_minutes,
+                created_by=None,
+                now=now,
+                queue=queue,
+            )
+        else:
+            job = queue.enqueue_job(
+                target_date=target_date,
+                search_params={"force": False},
+                created_by=None,
+                auto_dispatch=True,
+                skip_duplicates=True,
+                import_type=ImportJobType.DAILY,
+            )
+            # dispatch_next_job updates a different instance, so read the status
+            # that was actually persisted before reporting it.
+            job.refresh_from_db()
 
+        kind_label = "HOURLY " if hourly else ""
         self.stdout.write(
-            self.style.SUCCESS(f"Queued ImportJob #{job.id} for {target_date}")
+            self.style.SUCCESS(
+                f"Queued {kind_label}ImportJob #{job.id} for {target_date}"
+            )
         )
         self.stdout.write(f"  Status: {job.status}")
 
@@ -240,8 +287,19 @@ class Command(BaseCommand):
             )
 
         self.stdout.write("")
-        self.stdout.write("The worker fetches the day and imports decisions and")
-        self.stdout.write("organizations. Decisions appear as the chunks finish.")
+        if hourly:
+            self.stdout.write("The worker fetches the hourly window and imports")
+            self.stdout.write("decisions and organizations. Decisions appear as the")
+            self.stdout.write("chunks finish.")
+            if profile is not None:
+                self.stdout.write(
+                    "Post-import runs after the job completes (5-minute "
+                    "countdown): it warms today's analytics cache and checks "
+                    "notifications."
+                )
+        else:
+            self.stdout.write("The worker fetches the day and imports decisions and")
+            self.stdout.write("organizations. Decisions appear as the chunks finish.")
         if profile is LIGHT_PROFILE:
             self.stdout.write(
                 "Light profile: PDF extraction, GEMI enrichment, and amount "
