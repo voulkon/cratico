@@ -1,34 +1,42 @@
 import React from 'react';
+import { useTranslation } from '../contexts/TranslationContext';
+
+const TOOLTIP_EDGE = 90;
 
 const SliderTooltip = ({
   isVisible,
   position,
-  hoverValue,
-  activityHoverData,
-  activityGranularity,
-  formatValue,
+  dateLabel,
+  activityHover,
   formatAmount,
-  formatPeriod
 }) => {
+  const { t } = useTranslation();
   if (!isVisible) return null;
+
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const left = viewportWidth > 0
+    ? Math.min(Math.max(position.x, TOOLTIP_EDGE), viewportWidth - TOOLTIP_EDGE)
+    : position.x;
+
+  const countLabel = activityHover
+    ? (activityHover.count === 1
+      ? t('exploration.decisionCountOne')
+      : t('exploration.decisionCountMany', { count: activityHover.count }))
+    : null;
 
   return (
     <div
-      className="slider-tooltip enhanced"
-      style={{
-        left: position.x + 10,
-        top: position.y - 80,
-      }}
+      className="slider-tooltip"
+      style={{ left, top: position.y - 14 }}
+      aria-hidden="true"
     >
-      <div className="tooltip-time">{formatValue(hoverValue)}</div>
-      {activityHoverData && (
+      <div className="tooltip-time">{dateLabel}</div>
+      {activityHover && (
         <div className="tooltip-activity">
-          <div className="activity-period">
-            {formatPeriod(activityHoverData.period, activityGranularity)}
-          </div>
+          <div className="activity-period">{activityHover.label}</div>
           <div className="activity-stats">
-            <span className="activity-count">{activityHoverData.count} decisions</span>
-            <span className="activity-amount">{formatAmount(activityHoverData.amount)}</span>
+            <span className="activity-count">{countLabel}</span>
+            <span className="activity-amount">{formatAmount(activityHover.amount)}</span>
           </div>
         </div>
       )}

@@ -13,19 +13,62 @@ export const PREVIEW_DATE_RANGE = {
 };
 
 export const PREVIEW_ACTIVITY_CHART = {
-  stats: { max_amount: 420000 },
+  granularity: 'month',
+  stats: { max_amount: 420000, max_count: 4 },
   data: [
-    { month: '2026-01', count: 1, amount: 45000 },
-    { month: '2026-02', count: 0, amount: 0 },
-    { month: '2026-03', count: 2, amount: 120000 },
-    { month: '2026-04', count: 1, amount: 60000 },
-    { month: '2026-05', count: 3, amount: 210000 },
-    { month: '2026-06', count: 2, amount: 145000 },
-    { month: '2026-07', count: 3, amount: 220000 },
-    { month: '2026-08', count: 1, amount: 60000 },
-    { month: '2026-09', count: 4, amount: 420000 },
-    { month: '2026-10', count: 2, amount: 160000 },
-    { month: '2026-11', count: 3, amount: 275000 },
+    { period: '2026-01-01', count: 1, amount: 45000 },
+    { period: '2026-02-01', count: 0, amount: 0 },
+    { period: '2026-03-01', count: 2, amount: 120000 },
+    { period: '2026-04-01', count: 1, amount: 60000 },
+    { period: '2026-05-01', count: 3, amount: 210000 },
+    { period: '2026-06-01', count: 2, amount: 145000 },
+    { period: '2026-07-01', count: 3, amount: 220000 },
+    { period: '2026-08-01', count: 1, amount: 60000 },
+    { period: '2026-09-01', count: 4, amount: 420000 },
+    { period: '2026-10-01', count: 2, amount: 160000 },
+    { period: '2026-11-01', count: 3, amount: 275000 },
+  ],
+};
+
+export const PREVIEW_SHORT_DATE_RANGE = {
+  earliest: '2026-12-24',
+  latest: '2026-12-30',
+  span_days: 6,
+};
+
+export const PREVIEW_SHORT_ACTIVITY_CHART = {
+  granularity: 'day',
+  stats: { max_amount: 702324.19, max_count: 25 },
+  data: [
+    { period: '2026-12-24', count: 1, amount: 0 },
+    { period: '2026-12-27', count: 1, amount: 3000 },
+    { period: '2026-12-28', count: 20, amount: 702324.19 },
+    { period: '2026-12-29', count: 25, amount: 0 },
+    { period: '2026-12-30', count: 1, amount: 365611.2 },
+  ],
+};
+
+export const PREVIEW_MULTI_YEAR_DATE_RANGE = {
+  earliest: '2016-01-15',
+  latest: '2026-11-30',
+  span_days: 3972,
+};
+
+export const PREVIEW_MULTI_YEAR_ACTIVITY_CHART = {
+  granularity: 'year',
+  stats: { max_amount: 520000, max_count: 14 },
+  data: [
+    { period: '2016', count: 2, amount: 75000 },
+    { period: '2017', count: 4, amount: 180000 },
+    { period: '2018', count: 3, amount: 120000 },
+    { period: '2019', count: 6, amount: 260000 },
+    { period: '2020', count: 5, amount: 210000 },
+    { period: '2021', count: 7, amount: 340000 },
+    { period: '2022', count: 4, amount: 150000 },
+    { period: '2023', count: 9, amount: 410000 },
+    { period: '2024', count: 11, amount: 480000 },
+    { period: '2025', count: 14, amount: 520000 },
+    { period: '2026', count: 8, amount: 390000 },
   ],
 };
 
@@ -76,12 +119,18 @@ export const PREVIEW_SIGNER_ENTITY = {
   },
 };
 
-export const buildDateRangePayload = ({ entity, hasData = true, message } = {}) => ({
+export const buildDateRangePayload = ({
+  entity,
+  hasData = true,
+  message,
+  dateRange = PREVIEW_DATE_RANGE,
+  activityChart = PREVIEW_ACTIVITY_CHART,
+} = {}) => ({
   has_data: hasData,
   ...(message ? { message } : {}),
   ...(entity ? { entity } : {}),
-  date_range: hasData ? PREVIEW_DATE_RANGE : null,
-  activity_chart: hasData ? PREVIEW_ACTIVITY_CHART : null,
+  date_range: hasData ? dateRange : null,
+  activity_chart: hasData ? activityChart : null,
 });
 
 const AI_ANALYSES = [

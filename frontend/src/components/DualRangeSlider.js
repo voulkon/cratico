@@ -1,340 +1,106 @@
-import React, { useState, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import SliderTooltip from './SliderTooltip';
 import ActivityChart from './ActivityChart';
 import { useSliderFormatters } from '../hooks/useSliderFormatters';
+import { useTranslation } from '../contexts/TranslationContext';
+import {
+  buildActivityBuckets,
+  buildTicks,
+  dayNumberFromISO,
+  formatDayNumber,
+  formatRangeDays,
+  formatValueForSpan,
+  isoFromDayNumber,
+} from '../utils/timeAxis';
 import './DualRangeSlider.css';
 
-const ANNOTATION_GAP = 8;
-const AXIS_LABEL_MIN_WIDTH = 480;
+const MIN_ZOOM_DAYS = 7;
+const ZOOM_MIN_TOTAL_DAYS = 90;
+const HANDLE_JOIN_GAP_PX = 26;
+const HANDLE_CLOSE_PX = 44;
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 
-// Pure utility — no component state needed
-const getClientX = (e) => (e.touches ? e.touches[0].clientX : e.clientX);
-
 const DualRangeSlider = ({
-  min,
-  max,
-  startValue,
-  endValue,
+  minDate,
+  maxDate,
+  startDate,
+  endDate,
   onChange,
   label,
-  formatValue,
-  activityData = null
+  activityData = null,
 }) => {
-  const [isDragging, setIsDragging] = useState(null);
-  const [hoverValue, setHoverValue] = useState(null);
-  const [hoverPosition, setHoverPosition] = useState({ x: 0, y: 0 });
-  const [showActivityTooltip, setShowActivityTooltip] = useState(false);
-  const [activityHoverData, setActivityHoverData] = useState(null);
-  // Local state for drag values (only update parent on drag complete)
-  const [localStartValue, setLocalStartValue] = useState(startValue);
-  const [localEndValue, setLocalEndValue] = useState(endValue);
-  // Zoom state: viewMin/viewMax define the visible window into the full range
-  const [viewMin, setViewMin] = useState(min);
-  const [viewMax, setViewMax] = useState(max);
-  const sliderRef = useRef(null);
-  const containerRef = useRef(null);
-  const startAnnotationRef = useRef(null);
-  const endAnnotationRef = useRef(null);
-  const mergedAnnotationRef = useRef(null);
-  const minBoundRef = useRef(null);
-  const maxBoundRef = useRef(null);
-  const [containerWidth, setContainerWidth] = useState(0);
-  const [measureTick, setMeasureTick] = useState(0);
-  const [annotationWidths, setAnnotationWidths] = useState({
-    start: 0,
-    end: 0,
-    merged: 0,
-    min: 0,
-    max: 0,
-  });
+  const { t } = useTranslation();
+  const { formatAmount } = useSliderFormatters();
+
+  const minDay = dayNumberFromISO(minDate);
+  const maxDay = dayNumberFromISO(maxDate);
+  const hasRange = minDay != null && maxDay != null && maxDay >= minDay;
+  const rangeMinDay = hasRange ? minDay : 0;
+  const totalDays = hasRange ? maxDay - minDay + 1 : 1;
+  const lastOffset = totalDays - 1;
+
+  const toOffset = useCallback((iso, fallback) => {
+    const day = dayNumberFromISO(iso);
+    if (day == null) return fallback;
+    return clamp(day - rangeMinDay, 0, lastOffset);
+  }, [rangeMinDay, lastOffset]);
+
+  const startProp = toOffset(startDate, 0);
+  const endProp = Math.max(startProp, toOffset(endDate, lastOffset));
+
+  const [range, setRange] = useState({ start: startProp, end: endProp });
+  const [dragging, setDragging] = useState(null);
+  const [hover, setHover] = useState(null);
+  const [view, setView] = useState({ start: 0, end: totalDays });
+  const [width, setWidth] = useState(0);
+
+  const plotRef = useRef(null);
+  const trackRef = useRef(null);
+  const dragRef = useRef(null);
+  const rangeRef = useRef(range);
+  const viewRef = useRef(view);
   const onChangeRef = useRef(onChange);
-  useEffect(() => { onChangeRef.current = onChange; });
-  const { formatAmount, formatPeriod } = useSliderFormatters();
 
-  // Keep zoom window in sync when the overall min/max changes
   useEffect(() => {
-    setViewMin(min);
-    setViewMax(max);
-  }, [min, max]);
+    onChangeRef.current = onChange;
+  }, [onChange]);
 
-  const isZoomed = viewMin !== min || viewMax !== max;
-  const zoomSpan = viewMax - viewMin;
-
-  // Gradual zoom: each step halves/doubles the visible span around the current
-  // view center. This avoids the jarring jump from 1× to 12.6× that happened when
-  // zoom-in targeted the (possibly tiny) selected range directly.
-  const zoomIn = useCallback(() => {
-    const center = (viewMin + viewMax) / 2;
-    const halfSpan = Math.max(1, (viewMax - viewMin) / 4); // halve the visible span
-    const newMin = Math.max(min, Math.round(center - halfSpan));
-    const newMax = Math.min(max, Math.round(center + halfSpan));
-    if (newMax - newMin < 2) return; // Don't zoom in too far
-    setViewMin(newMin);
-    setViewMax(newMax);
-  }, [viewMin, viewMax, min, max]);
-
-  const zoomOut = useCallback(() => {
-    if (!isZoomed) return;
-    const center = (viewMin + viewMax) / 2;
-    const halfSpan = (viewMax - viewMin); // double the visible span
-    const newMin = Math.max(min, Math.round(center - halfSpan));
-    const newMax = Math.min(max, Math.round(center + halfSpan));
-    setViewMin(newMin);
-    setViewMax(newMax);
-    // Snap to full range if we've returned to (roughly) the full span
-    if (newMin <= min && newMax >= max) {
-      setViewMin(min);
-      setViewMax(max);
-    }
-  }, [isZoomed, viewMin, viewMax, min, max]);
-
-  const resetZoom = useCallback(() => {
-    setViewMin(min);
-    setViewMax(max);
-  }, [min, max]);
-
-  // Update local values when props change (but not during drag)
   useEffect(() => {
-    if (!isDragging) {
-      setLocalStartValue(startValue);
-      setLocalEndValue(endValue);
-    }
-  }, [startValue, endValue, isDragging]);
+    if (dragRef.current) return;
+    const next = { start: startProp, end: endProp };
+    rangeRef.current = next;
+    setRange(next);
+  }, [startProp, endProp]);
 
-  const getValueFromPosition = useCallback((clientX) => {
-    if (!sliderRef.current) return viewMin;
-
-    const rect = sliderRef.current.getBoundingClientRect();
-    const percentage = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    return Math.round(viewMin + percentage * (viewMax - viewMin));
-  }, [viewMin, viewMax]);
-
-  const handleMouseDown = useCallback((type) => (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragging(type);
+  const setViewState = useCallback((nextView) => {
+    viewRef.current = nextView;
+    setView(nextView);
   }, []);
 
-  const handleTouchStart = useCallback((type) => (e) => {
-    e.stopPropagation();
-    setIsDragging(type);
-  }, []);
-  const handleMouseMove = useCallback((e) => {
-    if (!sliderRef.current) return;
-
-    const clientX = getClientX(e);
-    const rect = sliderRef.current.getBoundingClientRect();
-    const percentage = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-    const value = Math.round(viewMin + percentage * (viewMax - viewMin));
-
-    // Always update hover value when not dragging
-    if (!isDragging) {
-      setHoverValue(value);
-      setHoverPosition({ x: clientX, y: e.clientY || e.touches?.[0]?.clientY || 0 });
-
-      // Handle activity data hover
-      if (activityData && activityData.data) {
-        const dataIndex = Math.floor(percentage * activityData.data.length);
-        const hoveredDataPoint = activityData.data[Math.min(dataIndex, activityData.data.length - 1)];
-        if (hoveredDataPoint) {
-          setActivityHoverData(hoveredDataPoint);
-          setShowActivityTooltip(true);
-        }
-      }
-    }
-  }, [isDragging, viewMin, viewMax, activityData]);
-
-  const handleTrackClick = useCallback((e) => {
-    if (isDragging) return; // Don't handle track clicks while dragging
-    if (e.touches) return; // Don't handle touch as click
-
-    const clickValue = getValueFromPosition(getClientX(e));
-    const startDistance = Math.abs(clickValue - localStartValue);
-    const endDistance = Math.abs(clickValue - localEndValue);
-
-    if (startDistance < endDistance) {
-      const newEndValue = localEndValue;
-      const newStartValue = Math.min(clickValue, newEndValue);
-      setLocalStartValue(newStartValue);
-      onChange(newStartValue, newEndValue);
-    } else {
-      const newStartValue = localStartValue;
-      const newEndValue = Math.max(clickValue, newStartValue);
-      setLocalEndValue(newEndValue);
-      onChange(newStartValue, newEndValue);
-    }
-  }, [isDragging, getValueFromPosition, localStartValue, localEndValue, onChange]);
-
-  const handleTrackMouseLeave = useCallback(() => {
-    if (!isDragging) {
-      setHoverValue(null);
-      setShowActivityTooltip(false);
-      setActivityHoverData(null);
-    }
-  }, [isDragging]);
-
-  // Keyboard navigation
-  const handleKeyDown = useCallback((type) => (e) => {
-    const step = e.shiftKey ? Math.ceil((viewMax - viewMin) / 10) : 1; // Shift for bigger steps
-
-    switch (e.key) {
-      case 'ArrowLeft':
-      case 'ArrowDown':
-        e.preventDefault();
-        if (type === 'start') {
-          const newValue = Math.max(min, localStartValue - step);
-          setLocalStartValue(newValue);
-          onChange(newValue, localEndValue);
-        } else {
-          const newValue = Math.max(localStartValue, localEndValue - step);
-          setLocalEndValue(newValue);
-          onChange(localStartValue, newValue);
-        }
-        break;
-      case 'ArrowRight':
-      case 'ArrowUp':
-        e.preventDefault();
-        if (type === 'start') {
-          const newValue = Math.min(localEndValue, localStartValue + step);
-          setLocalStartValue(newValue);
-          onChange(newValue, localEndValue);
-        } else {
-          const newValue = Math.min(max, localEndValue + step);
-          setLocalEndValue(newValue);
-          onChange(localStartValue, newValue);
-        }
-        break;
-      case 'Home':
-        e.preventDefault();
-        if (type === 'start') {
-          setLocalStartValue(min);
-          onChange(min, localEndValue);
-        } else {
-          setLocalEndValue(localStartValue);
-          onChange(localStartValue, localStartValue);
-        }
-        break;
-      case 'End':
-        e.preventDefault();
-        if (type === 'start') {
-          setLocalStartValue(localEndValue);
-          onChange(localEndValue, localEndValue);
-        } else {
-          setLocalEndValue(max);
-          onChange(localStartValue, max);
-        }
-        break;
-      case 'PageUp':
-        e.preventDefault();
-        {
-          const bigStep = Math.ceil((viewMax - viewMin) / 5);
-          if (type === 'start') {
-            const newValue = Math.min(localEndValue, localStartValue + bigStep);
-            setLocalStartValue(newValue);
-            onChange(newValue, localEndValue);
-          } else {
-            const newValue = Math.min(max, localEndValue + bigStep);
-            setLocalEndValue(newValue);
-            onChange(localStartValue, newValue);
-          }
-        }
-        break;
-      case 'PageDown':
-        e.preventDefault();
-        {
-          const bigStep = Math.ceil((viewMax - viewMin) / 5);
-          if (type === 'start') {
-            const newValue = Math.max(min, localStartValue - bigStep);
-            setLocalStartValue(newValue);
-            onChange(newValue, localEndValue);
-          } else {
-            const newValue = Math.max(localStartValue, localEndValue - bigStep);
-            setLocalEndValue(newValue);
-            onChange(localStartValue, newValue);
-          }
-        }
-        break;
-      default:
-        break;
-    }
-  }, [min, max, viewMin, viewMax, localStartValue, localEndValue, onChange]);
-
-  // Global mouse event handlers for dragging
   useEffect(() => {
-    if (isDragging) {
-      const handleGlobalMouseMove = (e) => {
-        if (!sliderRef.current) return;
-
-        const clientX = getClientX(e);
-        const rect = sliderRef.current.getBoundingClientRect();
-        const percentage = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
-        const value = Math.round(viewMin + percentage * (viewMax - viewMin));
-
-        // Update local state during drag (don't call onChange yet)
-        if (isDragging === 'start') {
-          const newStartValue = Math.min(value, localEndValue);
-          setLocalStartValue(newStartValue);
-        } else if (isDragging === 'end') {
-          const newEndValue = Math.max(value, localStartValue);
-          setLocalEndValue(newEndValue);
-        }
-      };
-
-      const handleGlobalMouseUp = () => {
-        // Call onChange only when drag completes
-        onChangeRef.current(localStartValue, localEndValue);
-        setIsDragging(null);
-      };
-
-      // Add both mouse and touch event listeners
-      document.addEventListener('mousemove', handleGlobalMouseMove, { passive: false });
-      document.addEventListener('mouseup', handleGlobalMouseUp);
-      document.addEventListener('touchmove', handleGlobalMouseMove, { passive: false });
-      document.addEventListener('touchend', handleGlobalMouseUp);
-      document.addEventListener('touchcancel', handleGlobalMouseUp);
-      document.body.style.userSelect = 'none';
-      document.body.style.cursor = 'grabbing';
-
-      return () => {
-        document.removeEventListener('mousemove', handleGlobalMouseMove);
-        document.removeEventListener('mouseup', handleGlobalMouseUp);
-        document.removeEventListener('touchmove', handleGlobalMouseMove);
-        document.removeEventListener('touchend', handleGlobalMouseUp);
-        document.removeEventListener('touchcancel', handleGlobalMouseUp);
-        document.body.style.userSelect = '';
-        document.body.style.cursor = '';
-      };
-    }
-  }, [isDragging, viewMin, viewMax, localStartValue, localEndValue]);
-
-  // Use local values for rendering during drag, prop values otherwise
-  const displayStartValue = isDragging ? localStartValue : startValue;
-  const displayEndValue = isDragging ? localEndValue : endValue;
-
-  // Percentages are computed against the *visible* (zoomed) window, not the full range.
-  const span = Math.max(1, viewMax - viewMin);
-  const startPercentage = Math.max(0, Math.min(100, ((displayStartValue - viewMin) / span) * 100));
-  const endPercentage = Math.max(0, Math.min(100, ((displayEndValue - viewMin) / span) * 100));
-
-  const startLabel = formatValue(displayStartValue);
-  const endLabel = formatValue(displayEndValue);
-  const minLabel = formatValue(viewMin);
-  const maxLabel = formatValue(viewMax);
-  const mergedLabel = startLabel === endLabel
-    ? startLabel
-    : `${startLabel} – ${endLabel}`;
+    const nextView = { start: 0, end: totalDays };
+    viewRef.current = nextView;
+    setView(nextView);
+  }, [totalDays, rangeMinDay]);
 
   useLayoutEffect(() => {
-    const el = containerRef.current;
+    const el = plotRef.current;
     if (!el) return;
-    setContainerWidth(el.getBoundingClientRect().width);
+    setWidth(el.getBoundingClientRect().width);
   }, []);
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = plotRef.current;
     if (!el) return undefined;
-    const updateWidth = () => setContainerWidth(el.getBoundingClientRect().width);
+    const updateWidth = () => setWidth(el.getBoundingClientRect().width);
     if (typeof ResizeObserver === 'undefined') {
       window.addEventListener('resize', updateWidth);
       return () => window.removeEventListener('resize', updateWidth);
@@ -344,287 +110,504 @@ const DualRangeSlider = ({
     return () => observer.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (typeof document === 'undefined' || !document.fonts?.ready) {
-      return undefined;
+  const { buckets, maxAmount, maxCount } = useMemo(
+    () => buildActivityBuckets(activityData, rangeMinDay, rangeMinDay + totalDays),
+    [activityData, rangeMinDay, totalDays],
+  );
+  const valueKey = maxCount > 0 ? 'count' : 'amount';
+  const maxValue = maxCount > 0 ? maxCount : maxAmount;
+
+  const viewSpan = Math.max(1, view.end - view.start);
+  const isZoomed = view.start > 0 || view.end < totalDays;
+  const showZoomControls = totalDays > ZOOM_MIN_TOTAL_DAYS;
+
+  const toPercent = (boundaryOffset) => clamp(
+    ((boundaryOffset - view.start) / viewSpan) * 100,
+    0,
+    100,
+  );
+  const startPercent = toPercent(range.start);
+  const endPercent = toPercent(range.end + 1);
+  const startRawPx = (startPercent / 100) * width;
+  const endRawPx = (endPercent / 100) * width;
+  const isClose = width > 0 && (endRawPx - startRawPx) < HANDLE_CLOSE_PX;
+  const isJoined = isClose && (endRawPx - startRawPx) < HANDLE_JOIN_GAP_PX;
+
+  let startPx = startRawPx;
+  let endPx = endRawPx;
+  if (isJoined) {
+    const mid = (startRawPx + endRawPx) / 2;
+    startPx = mid - HANDLE_JOIN_GAP_PX / 2;
+    endPx = mid + HANDLE_JOIN_GAP_PX / 2;
+    if (startPx < 0) {
+      endPx -= startPx;
+      startPx = 0;
     }
-    let cancelled = false;
-    document.fonts.ready.then(() => {
-      if (!cancelled) setMeasureTick((tick) => tick + 1);
-    });
-    return () => {
-      cancelled = true;
-    };
+    if (endPx > width) {
+      startPx -= endPx - width;
+      endPx = width;
+      if (startPx < 0) startPx = 0;
+    }
+  }
+  const handleStyle = (percent, px) => (
+    width > 0 ? { left: `${px}px` } : { left: `${percent}%` }
+  );
+
+  const ticks = useMemo(() => buildTicks(
+    rangeMinDay + view.start,
+    rangeMinDay + view.end,
+    width,
+  ), [rangeMinDay, view.start, view.end, width]);
+
+  const selectedStartDay = rangeMinDay + range.start;
+  const selectedEndDay = rangeMinDay + range.end;
+  const selectedDays = range.end - range.start + 1;
+  const durationText = selectedDays === 1
+    ? t('exploration.dayCountOne')
+    : t('exploration.dayCountMany', { days: selectedDays });
+  const summaryText = t('exploration.selectionSummary', {
+    range: formatRangeDays(selectedStartDay, selectedEndDay),
+    duration: durationText,
+  });
+  const viewRangeText = formatRangeDays(rangeMinDay + view.start, rangeMinDay + view.end - 1);
+  const viewSpanDays = view.end - view.start;
+
+  const applyRange = useCallback((next, notify = false) => {
+    rangeRef.current = next;
+    setRange(next);
+
+    const currentView = viewRef.current;
+    const span = currentView.end - currentView.start;
+    let nextViewStart = currentView.start;
+    let nextViewEnd = currentView.end;
+    if (next.start < nextViewStart) {
+      nextViewStart = next.start;
+      nextViewEnd = nextViewStart + span;
+    } else if (next.end + 1 > nextViewEnd) {
+      nextViewEnd = next.end + 1;
+      nextViewStart = nextViewEnd - span;
+    }
+    if (nextViewStart < 0) {
+      nextViewStart = 0;
+      nextViewEnd = Math.min(totalDays, span);
+    }
+    if (nextViewEnd > totalDays) {
+      nextViewEnd = totalDays;
+      nextViewStart = Math.max(0, nextViewEnd - span);
+    }
+    if (nextViewStart !== currentView.start || nextViewEnd !== currentView.end) {
+      setViewState({ start: nextViewStart, end: nextViewEnd });
+    }
+
+    if (notify && onChangeRef.current) {
+      onChangeRef.current(
+        isoFromDayNumber(rangeMinDay + next.start),
+        isoFromDayNumber(rangeMinDay + next.end),
+      );
+    }
+  }, [rangeMinDay, totalDays, setViewState]);
+
+  const commitRange = useCallback((next) => {
+    if (next.start === rangeRef.current.start && next.end === rangeRef.current.end) return;
+    applyRange(next, true);
+  }, [applyRange]);
+
+  const getViewCoord = useCallback((clientX) => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return null;
+    const fraction = clamp((clientX - rect.left) / rect.width, 0, 1);
+    return viewRef.current.start + fraction * (viewRef.current.end - viewRef.current.start);
   }, []);
 
-  useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const annotationRefs = [
-      startAnnotationRef,
-      endAnnotationRef,
-      mergedAnnotationRef,
-      minBoundRef,
-      maxBoundRef,
-    ];
-    const observer = new ResizeObserver(() => {
-      setMeasureTick((tick) => tick + 1);
-    });
-    annotationRefs.forEach((ref) => {
-      if (ref.current) observer.observe(ref.current);
-    });
-    return () => observer.disconnect();
-  }, []);
-
-  useLayoutEffect(() => {
-    const readWidth = (ref) => (
-      ref.current ? ref.current.getBoundingClientRect().width : 0
-    );
-    const next = {
-      start: readWidth(startAnnotationRef),
-      end: readWidth(endAnnotationRef),
-      merged: readWidth(mergedAnnotationRef),
-      min: readWidth(minBoundRef),
-      max: readWidth(maxBoundRef),
+  const startDrag = (which) => (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const coord = getViewCoord(e.clientX);
+    if (coord == null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const current = rangeRef.current;
+    const boundary = which === 'start' ? current.start : current.end + 1;
+    dragRef.current = {
+      which,
+      pointerId: e.pointerId,
+      grabOffset: coord - boundary,
+      start: current.start,
+      end: current.end,
     };
-    setAnnotationWidths((prev) => (
-      prev.start === next.start
-      && prev.end === next.end
-      && prev.merged === next.merged
-      && prev.min === next.min
-      && prev.max === next.max
-        ? prev
-        : next
-    ));
-  }, [startLabel, endLabel, minLabel, maxLabel, containerWidth, measureTick]);
+    if (typeof e.currentTarget.setPointerCapture === 'function') {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    }
+    setDragging(which);
+    setHover(null);
+  };
 
-  const annotationLayout = (() => {
-    if (containerWidth <= 0) {
-      return {
-        merged: false,
-        showMin: false,
-        showMax: false,
-        startStyle: { left: `${startPercentage}%`, transform: 'translateX(-50%)' },
-        endStyle: { left: `${endPercentage}%`, transform: 'translateX(-50%)' },
-        mergedStyle: null,
-        minStyle: null,
-        maxStyle: null,
+  const handleDragMove = (e) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const coord = getViewCoord(e.clientX);
+    if (coord == null) return;
+    if (e.cancelable) e.preventDefault();
+    const boundary = coord - drag.grabOffset;
+    let next;
+    if (drag.which === 'start') {
+      next = {
+        start: clamp(Math.round(boundary), 0, drag.end),
+        end: drag.end,
+      };
+    } else {
+      next = {
+        start: drag.start,
+        end: clamp(Math.round(boundary) - 1, drag.start, lastOffset),
       };
     }
+    if (next.start !== rangeRef.current.start || next.end !== rangeRef.current.end) {
+      applyRange(next);
+    }
+  };
 
-    const fitLeft = (percentage, width) => clamp(
-      (percentage / 100) * containerWidth - width / 2,
-      0,
-      containerWidth - width,
-    );
+  const endDrag = (e) => {
+    const drag = dragRef.current;
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    dragRef.current = null;
+    if (typeof e.currentTarget.releasePointerCapture === 'function') {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch (err) {
+        // Pointer capture may already be released.
+      }
+    }
+    setDragging(null);
+    const next = rangeRef.current;
+    if (next.start !== startProp || next.end !== endProp) {
+      applyRange(next, true);
+    }
+  };
 
-    const startLeft = fitLeft(startPercentage, annotationWidths.start);
-    const endLeft = fitLeft(endPercentage, annotationWidths.end);
-    const merged = startLeft + annotationWidths.start + ANNOTATION_GAP > endLeft;
-    const mergedLeft = fitLeft(
-      (startPercentage + endPercentage) / 2,
-      annotationWidths.merged,
-    );
+  const handlePlotClick = (e) => {
+    if (dragRef.current) return;
+    const coord = getViewCoord(e.clientX);
+    if (coord == null) return;
+    const current = rangeRef.current;
+    const dayCell = clamp(Math.floor(coord), 0, lastOffset);
+    const startBoundary = current.start;
+    const endBoundary = current.end + 1;
+    const clickBoundary = clamp(coord, 0, totalDays);
+    const moveStart = Math.abs(clickBoundary - startBoundary)
+      < Math.abs(clickBoundary - endBoundary);
+    const next = moveStart
+      ? { start: Math.min(dayCell, current.end), end: current.end }
+      : { start: current.start, end: Math.max(dayCell, current.start) };
+    commitRange(next);
+  };
 
-    const shownRects = merged
-      ? [{ left: mergedLeft, right: mergedLeft + annotationWidths.merged }]
-      : [
-          { left: startLeft, right: startLeft + annotationWidths.start },
-          { left: endLeft, right: endLeft + annotationWidths.end },
-        ];
+  const handlePlotPointerMove = (e) => {
+    if (dragRef.current) return;
+    if (e.pointerType === 'touch') return;
+    if (
+      typeof Element !== 'undefined'
+      && e.target instanceof Element
+      && e.target.closest('.slider-handle')
+    ) {
+      return;
+    }
+    const coord = getViewCoord(e.clientX);
+    if (coord == null) return;
+    const dayOffset = clamp(Math.floor(coord), 0, lastOffset);
+    const bucket = buckets.find(
+      (item) => dayOffset >= item.startOffset && dayOffset < item.endOffset,
+    ) || null;
+    setHover({
+      x: e.clientX,
+      y: e.clientY,
+      dateLabel: formatDayNumber(rangeMinDay + dayOffset, 'dayYear'),
+      activityHover: bucket && (bucket.count > 0 || bucket.amount > 0)
+        ? { label: bucket.label, count: bucket.count, amount: bucket.amount }
+        : null,
+    });
+  };
 
-    const overlapsShown = (left, width) => shownRects.some(
-      (rect) => (
-        left < rect.right + ANNOTATION_GAP
-        && left + width + ANNOTATION_GAP > rect.left
-      ),
-    );
+  const handlePlotPointerLeave = () => {
+    if (!dragRef.current) setHover(null);
+  };
 
-    const minLeft = 0;
-    const maxLeft = containerWidth - annotationWidths.max;
-    const boundsFit = (
-      annotationWidths.min + annotationWidths.max + ANNOTATION_GAP <= containerWidth
-    );
-    const showMin = containerWidth >= AXIS_LABEL_MIN_WIDTH
-      && boundsFit
-      && !overlapsShown(minLeft, annotationWidths.min);
-    const showMax = containerWidth >= AXIS_LABEL_MIN_WIDTH
-      && boundsFit
-      && !overlapsShown(maxLeft, annotationWidths.max);
+  const handleKeyDown = (which) => (e) => {
+    const current = rangeRef.current;
+    const step = e.shiftKey ? 7 : 1;
+    const bigStep = Math.max(1, Math.round(viewSpanDays / 5));
+    let next = null;
+    switch (e.key) {
+      case 'ArrowLeft':
+      case 'ArrowDown':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: clamp(current.start - step, 0, current.end), end: current.end }
+          : { start: current.start, end: clamp(current.end - step, current.start, lastOffset) };
+        break;
+      case 'ArrowRight':
+      case 'ArrowUp':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: clamp(current.start + step, 0, current.end), end: current.end }
+          : { start: current.start, end: clamp(current.end + step, current.start, lastOffset) };
+        break;
+      case 'PageUp':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: clamp(current.start + bigStep, 0, current.end), end: current.end }
+          : { start: current.start, end: clamp(current.end + bigStep, current.start, lastOffset) };
+        break;
+      case 'PageDown':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: clamp(current.start - bigStep, 0, current.end), end: current.end }
+          : { start: current.start, end: clamp(current.end - bigStep, current.start, lastOffset) };
+        break;
+      case 'Home':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: 0, end: current.end }
+          : { start: current.start, end: current.start };
+        break;
+      case 'End':
+        e.preventDefault();
+        next = which === 'start'
+          ? { start: current.end, end: current.end }
+          : { start: current.start, end: lastOffset };
+        break;
+      default:
+        return;
+    }
+    if (next) commitRange(next);
+  };
 
-    return {
-      merged,
-      showMin,
-      showMax,
-      startStyle: { left: `${startLeft}px` },
-      endStyle: { left: `${endLeft}px` },
-      mergedStyle: { left: `${mergedLeft}px` },
-      minStyle: { left: `${minLeft}px` },
-      maxStyle: { left: `${maxLeft}px` },
-    };
-  })();
+  const clampView = useCallback((start, span) => {
+    const safeSpan = clamp(Math.round(span), 1, totalDays);
+    const maxStart = totalDays - safeSpan;
+    const safeStart = clamp(Math.round(start), 0, Math.max(0, maxStart));
+    return { start: safeStart, end: safeStart + safeSpan };
+  }, [totalDays]);
 
-  // Proximity detection: when handles are within a few units, offset them visually
-  // so they don't overlap and remain individually grabbable. Previously this only
-  // triggered when the values were exactly equal, which left a dead zone where the
-  // two handles sat on top of each other but got no separation.
-  const proximityThreshold = Math.max(1, Math.ceil(span / 40)); // ~2.5% of visible span
-  const valueGap = displayEndValue - displayStartValue;
-  const isOverlapping = valueGap === 0;
-  const isClose = !isOverlapping && valueGap <= proximityThreshold;
+  const selectionCenter = (range.start + range.end + 1) / 2;
+  const minZoomSpan = Math.min(MIN_ZOOM_DAYS, totalDays);
+  const canFocus = showZoomControls && viewSpan > minZoomSpan;
 
-  const handleStyle = (percentage) => ({
-    left: `${percentage}%`,
-    ...(isOverlapping ? { '--handle-position': `${percentage}%` } : {}),
-  });
+  const focusSelection = () => {
+    if (!canFocus) return;
+    const selectedSpan = range.end - range.start + 1;
+    const paddedSpan = Math.max(selectedSpan * 2, minZoomSpan);
+    let targetSpan = paddedSpan < viewSpan ? paddedSpan : Math.round(viewSpan / 2);
+    targetSpan = clamp(targetSpan, minZoomSpan, viewSpan - 1);
+    setViewState(clampView(selectionCenter - targetSpan / 2, targetSpan));
+  };
+
+  const zoomOut = () => {
+    if (!isZoomed) return;
+    const targetSpan = Math.min(totalDays, Math.round(viewSpan * 2));
+    setViewState(clampView(selectionCenter - targetSpan / 2, targetSpan));
+  };
+
+  const showAll = () => {
+    if (!isZoomed) return;
+    setViewState({ start: 0, end: totalDays });
+  };
+
+  if (!hasRange) return null;
+
+  const activeDay = rangeMinDay + (dragging === 'start' ? range.start : range.end);
+  const activePercent = dragging === 'start' ? startPercent : endPercent;
+  const overviewSelectionLeft = clamp((range.start / totalDays) * 100, 0, 100);
+  const overviewSelectionWidth = clamp(selectedDays / totalDays * 100, 0, 100);
+  const overviewViewLeft = clamp((view.start / totalDays) * 100, 0, 100);
+  const overviewViewWidth = clamp((viewSpan / totalDays) * 100, 0, 100);
+
+  const startClassName = [
+    'slider-handle',
+    'slider-handle--start',
+    dragging === 'start' ? 'is-dragging' : '',
+    isClose ? 'is-close' : '',
+    isJoined ? 'is-joined' : '',
+  ].filter(Boolean).join(' ');
+  const endClassName = [
+    'slider-handle',
+    'slider-handle--end',
+    dragging === 'end' ? 'is-dragging' : '',
+    isClose ? 'is-close' : '',
+    isJoined ? 'is-joined' : '',
+  ].filter(Boolean).join(' ');
 
   return (
     <div className="dual-range-slider" role="group" aria-label={label}>
-      <div ref={containerRef} className="slider-container">
-        <div
-          ref={sliderRef}
-          className="slider-track"
-          onClick={handleTrackClick}
-          onMouseMove={handleMouseMove}
-          onTouchMove={handleMouseMove}
-          onMouseLeave={handleTrackMouseLeave}
-          onTouchEnd={handleTrackMouseLeave}
-        >
-          <ActivityChart activityData={activityData} />
+      <div className="slider-summary">{summaryText}</div>
+
+      <div
+        ref={plotRef}
+        className="slider-plot"
+        onClick={handlePlotClick}
+        onPointerMove={handlePlotPointerMove}
+        onPointerLeave={handlePlotPointerLeave}
+      >
+        <ActivityChart
+          buckets={buckets}
+          valueKey={valueKey}
+          maxValue={maxValue}
+          viewStart={view.start}
+          viewEnd={view.end}
+          selectionStart={range.start}
+          selectionEnd={range.end}
+          highlightSelection
+          className="activity-chart--main"
+        />
+
+        <div className="slider-range" aria-hidden="true" style={{
+          left: `${startPercent}%`,
+          width: `${Math.max(0, endPercent - startPercent)}%`,
+        }} />
+
+        <div ref={trackRef} className="slider-track" aria-hidden="true" />
+
+        <div className="slider-ticks" aria-hidden="true">
+          {ticks.map((tick) => {
+            const left = ((tick.day - (rangeMinDay + view.start)) / viewSpan) * 100;
+            return (
+              <span
+                key={tick.day}
+                className="slider-tick"
+                style={{ left: `${left}%` }}
+              >
+                {tick.label}
+              </span>
+            );
+          })}
         </div>
 
         <div
-          className="slider-range"
-          style={{
-            left: `${startPercentage}%`,
-            width: `${endPercentage - startPercentage}%`,
-          }}
-        />
-
-        <div
-          className={`slider-handle start${isDragging === 'start' ? ' dragging' : ''}${isOverlapping ? ' overlap start' : ''}${isClose ? ' close start' : ''}`}
-          style={handleStyle(startPercentage)}
-          onMouseDown={handleMouseDown('start')}
-          onTouchStart={handleTouchStart('start')}
+          className={startClassName}
+          style={handleStyle(startPercent, startPx)}
+          onPointerDown={startDrag('start')}
+          onPointerMove={handleDragMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+          onPointerEnter={() => { if (!dragRef.current) setHover(null); }}
+          onClick={(e) => e.stopPropagation()}
           onKeyDown={handleKeyDown('start')}
           tabIndex={0}
           role="slider"
-          aria-label="Start value"
-          aria-valuemin={min}
-          aria-valuemax={displayEndValue}
-          aria-valuenow={displayStartValue}
-          aria-valuetext={startLabel}
+          aria-label={t('exploration.startValue')}
+          aria-orientation="horizontal"
+          aria-valuemin={0}
+          aria-valuemax={range.end}
+          aria-valuenow={range.start}
+          aria-valuetext={formatDayNumber(selectedStartDay, 'dayYear')}
         />
+
         <div
-          className={`slider-handle end${isDragging === 'end' ? ' dragging' : ''}${isOverlapping ? ' overlap end' : ''}${isClose ? ' close end' : ''}`}
-          style={handleStyle(endPercentage)}
-          onMouseDown={handleMouseDown('end')}
-          onTouchStart={handleTouchStart('end')}
+          className={endClassName}
+          style={handleStyle(endPercent, endPx)}
+          onPointerDown={startDrag('end')}
+          onPointerMove={handleDragMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onLostPointerCapture={endDrag}
+          onPointerEnter={() => { if (!dragRef.current) setHover(null); }}
+          onClick={(e) => e.stopPropagation()}
           onKeyDown={handleKeyDown('end')}
           tabIndex={0}
           role="slider"
-          aria-label="End value"
-          aria-valuemin={displayStartValue}
-          aria-valuemax={max}
-          aria-valuenow={displayEndValue}
-          aria-valuetext={endLabel}
+          aria-label={t('exploration.endValue')}
+          aria-orientation="horizontal"
+          aria-valuemin={range.start}
+          aria-valuemax={lastOffset}
+          aria-valuenow={range.end}
+          aria-valuetext={formatDayNumber(selectedEndDay, 'dayYear')}
         />
 
-        <div className="slider-annotations" aria-hidden="true">
-          <span
-            ref={minBoundRef}
-            className={`slider-annotation slider-axis-label${annotationLayout.showMin ? '' : ' slider-annotation--hidden'}`}
-            style={annotationLayout.minStyle || undefined}
-          >
-            {minLabel}
-          </span>
-
-          <span
-            ref={startAnnotationRef}
-            className={`slider-annotation slider-annotation--start${annotationLayout.merged ? ' slider-annotation--hidden' : ''}`}
-            style={annotationLayout.startStyle}
-          >
-            {startLabel}
-          </span>
-
-          <span
-            ref={mergedAnnotationRef}
-            className={`slider-annotation slider-annotation--merged${annotationLayout.merged ? '' : ' slider-annotation--hidden'}`}
-            style={annotationLayout.mergedStyle || undefined}
-          >
-            {mergedLabel}
-          </span>
-
-          <span
-            ref={endAnnotationRef}
-            className={`slider-annotation slider-annotation--end${annotationLayout.merged ? ' slider-annotation--hidden' : ''}`}
-            style={annotationLayout.endStyle}
-          >
-            {endLabel}
-          </span>
-
-          <span
-            ref={maxBoundRef}
-            className={`slider-annotation slider-axis-label${annotationLayout.showMax ? '' : ' slider-annotation--hidden'}`}
-            style={annotationLayout.maxStyle || undefined}
-          >
-            {maxLabel}
-          </span>
-        </div>
-
-        <SliderTooltip
-          isVisible={(hoverValue !== null || showActivityTooltip) && !isDragging}
-          position={hoverPosition}
-          hoverValue={hoverValue}
-          activityHoverData={activityHoverData}
-          activityGranularity={activityData?.granularity}
-          formatValue={formatValue}
-          formatAmount={formatAmount}
-          formatPeriod={formatPeriod}
-        />
-
-        {isDragging && (
+        {dragging && (
           <div
             className="drag-feedback-tooltip"
-            style={{ left: `${isDragging === 'start' ? startPercentage : endPercentage}%` }}
+            style={{ left: `${activePercent}%` }}
+            aria-hidden="true"
           >
-            {isDragging === 'start' ? startLabel : endLabel}
+            {formatValueForSpan(activeDay, viewSpanDays)}
           </div>
         )}
       </div>
 
-      <div className="slider-zoom-controls" role="group" aria-label="Zoom controls">
-        <button
-          type="button"
-          className="zoom-button"
-          onClick={zoomOut}
-          disabled={!isZoomed}
-          title="Zoom out"
-          aria-label="Zoom out"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          className="zoom-button"
-          onClick={zoomIn}
-          disabled={zoomSpan <= 2}
-          title="Zoom in"
-          aria-label="Zoom in"
-        >
-          +
-        </button>
-        {isZoomed && (
-          <button
-            type="button"
-            className="zoom-button zoom-reset"
-            onClick={resetZoom}
-            title="Reset to full range"
-            aria-label="Reset zoom"
+      {showZoomControls && (
+        <div className="slider-zoom">
+          <div className="slider-overview" aria-hidden="true">
+            <ActivityChart
+              buckets={buckets}
+              valueKey={valueKey}
+              maxValue={maxValue}
+              viewStart={0}
+              viewEnd={totalDays}
+              selectionStart={range.start}
+              selectionEnd={range.end}
+              highlightSelection
+              className="activity-chart--overview"
+            />
+            <span
+              className="slider-overview__selection"
+              style={{
+                left: `${overviewSelectionLeft}%`,
+                width: `${overviewSelectionWidth}%`,
+              }}
+            />
+            <span
+              className="slider-overview__window"
+              style={{
+                left: `${overviewViewLeft}%`,
+                width: `${overviewViewWidth}%`,
+              }}
+            />
+          </div>
+
+          <div
+            className="slider-zoom-controls"
+            role="group"
+            aria-label={t('exploration.zoomControls')}
           >
-            ⤢
-          </button>
-        )}
-      </div>
+            {isZoomed && (
+              <span className="slider-view-status">
+                {t('exploration.viewWindow', { range: viewRangeText })}
+              </span>
+            )}
+            <button
+              type="button"
+              className="slider-control-button"
+              onClick={focusSelection}
+              disabled={!canFocus}
+            >
+              {t('exploration.focusSelection')}
+            </button>
+            <button
+              type="button"
+              className="slider-control-button"
+              onClick={zoomOut}
+              disabled={!isZoomed}
+            >
+              {t('exploration.zoomOut')}
+            </button>
+            <button
+              type="button"
+              className="slider-control-button"
+              onClick={showAll}
+              disabled={!isZoomed}
+            >
+              {t('exploration.showAll')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      <SliderTooltip
+        isVisible={hover !== null && !dragging}
+        position={hover || { x: 0, y: 0 }}
+        dateLabel={hover?.dateLabel || ''}
+        activityHover={hover?.activityHover || null}
+        formatAmount={formatAmount}
+      />
     </div>
   );
 };

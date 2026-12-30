@@ -195,13 +195,23 @@ describe('dev preview pages', () => {
       document.querySelector('.collapsible-card__summary')
     ).not.toBeInTheDocument();
     expect(
-      document.querySelector('.slider-annotation--start')
-    ).toHaveTextContent('Sep 2026');
-    expect(
-      document.querySelector('.slider-annotation--end')
-    ).toHaveTextContent('Nov 2026');
+      document.querySelector('.slider-summary')
+    ).toHaveTextContent('1 Aug \u2013 30 Nov 2026');
 
-    fireEvent.click(screen.getByRole('button', { name: 'No date range' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Short range (6 days)' }));
+    expect(
+      document.querySelector('.slider-summary')
+    ).toHaveTextContent('24 \u2013 30 Dec 2026');
+    expect(screen.queryByRole('button', { name: 'Focus selection' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Multi-year (10 years)' }));
+    expect(
+      document.querySelector('.slider-summary')
+    ).toHaveTextContent('1 Jan 2024 \u2013 30 Nov 2026');
+    expect(screen.getByRole('button', { name: 'Focus selection' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show all' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'No date range metadata' }));
     expect(screen.queryByText(/available:/)).not.toBeInTheDocument();
   });
 });

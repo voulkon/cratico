@@ -41,7 +41,19 @@
     "amountAsc": "Ποσό (Από Χαμηλό σε Υψηλό)",
     "loadMore": "Φόρτωση Περισσότερων",
     "noResults": "Δεν βρέθηκαν αποφάσεις",
-    "availableDataShort": "{days} ημέρες δεδομένων"
+    "availableDataShort": "{days} ημέρες δεδομένων",
+    "selectionSummary": "{range} · {duration}",
+    "dayCountOne": "1 ημέρα",
+    "dayCountMany": "{days} ημέρες",
+    "viewWindow": "Προβολή: {range}",
+    "focusSelection": "Εστίαση επιλογής",
+    "zoomOut": "Σμίκρυνση",
+    "showAll": "Εμφάνιση όλων",
+    "zoomControls": "Χειριστήρια χρονικής κλίμακας",
+    "startValue": "Ημερομηνία έναρξης",
+    "endValue": "Ημερομηνία λήξης",
+    "decisionCountOne": "1 απόφαση",
+    "decisionCountMany": "{count} αποφάσεις"
   },
   "statistics": {
     "totalDecisions": "Συνολικές Αποφάσεις",

@@ -41,7 +41,19 @@
     "amountAsc": "Amount (Low to High)",
     "loadMore": "Load More",
     "noResults": "No decisions found",
-    "availableDataShort": "{days} days of data"
+    "availableDataShort": "{days} days of data",
+    "selectionSummary": "{range} · {duration}",
+    "dayCountOne": "1 day",
+    "dayCountMany": "{days} days",
+    "viewWindow": "Viewing: {range}",
+    "focusSelection": "Focus selection",
+    "zoomOut": "Zoom out",
+    "showAll": "Show all",
+    "zoomControls": "Timeline zoom controls",
+    "startValue": "Start date",
+    "endValue": "End date",
+    "decisionCountOne": "1 decision",
+    "decisionCountMany": "{count} decisions"
   },
   "statistics": {
     "totalDecisions": "Total Decisions",
