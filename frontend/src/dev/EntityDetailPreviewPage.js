@@ -65,10 +65,6 @@ const createEntityHandler = (scenario) => ({ method, pathname, query }) => {
       },
     };
   }
-  if (pathname === '/notifications/batches/unread-count') {
-    return { data: { unread_count: 0 } };
-  }
-
   if (pathname === '/decisions/unified') {
     const view = query.get('view');
 

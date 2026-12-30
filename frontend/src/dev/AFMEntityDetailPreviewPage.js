@@ -48,10 +48,6 @@ const createAfmHandler = (scenario) => ({ method, pathname, query }) => {
       },
     };
   }
-  if (pathname === '/notifications/batches/unread-count') {
-    return { data: { unread_count: 0 } };
-  }
-
   if (method === 'POST' && matchPath('/entity/afm/:afm/request-fetch', pathname)) {
     if (scenario === 'gemi-error') return failure();
     return { data: { status: 'queued' } };
