@@ -131,6 +131,28 @@
   justify-content: center;
 }
 
+/* Narrow screens with expanded controls leave very little inline space.
+   Drop the symmetric padding reserved for the pinned icon button and put
+   the button in flow, so the text only loses the button's own width. */
+@media (max-width: 480px) {
+  .ai-summary-item {
+    padding: var(--spacing-xs) var(--spacing-sm);
+  }
+
+  .ai-one-liner-current {
+    gap: var(--spacing-xs);
+  }
+
+  .ai-one-liner-current .ai-summary-text {
+    padding-inline: 0;
+  }
+
+  .ai-one-liner-current .ai-action-btn--icon {
+    position: static;
+    transform: none;
+  }
+}
+
 .app-dialog.ai-regenerate-dialog {
   max-width: var(--dialog-width-lg);
 }

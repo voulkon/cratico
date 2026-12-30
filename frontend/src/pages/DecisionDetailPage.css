@@ -1178,3 +1178,9 @@
     grid-template-columns: 1fr;
   }
 }
+
+@media (max-width: 480px) {
+  .decision-detail-page {
+    padding: var(--spacing-sm);
+  }
+}
