@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import DecisionCard from './DecisionCard';
 import OneLinerRequestDialog from './OneLinerRequestDialog';
 import DecisionsToolbarActionsContext from './DecisionsToolbarActionsContext';
+import { SquareSparkles } from './Icons';
 import useInfiniteScroll from '../hooks/useInfiniteScroll';
 import { useAuth } from '../contexts/AuthContext';
 import { useTranslation } from '../contexts/TranslationContext';
@@ -32,6 +33,12 @@ const DecisionList = ({
   warming = false,
   preparingMessage = 'Preparing data...',
   onRefresh,
+  /**
+   * Extra bulk actions shown beside the built-in one-liner action.
+   * Each item: { key, label, icon?, onClick({ decisionIds, decisions, refresh }),
+   *              disabled?, title?, ariaLabel?, className? }
+   */
+  bulkActions = [],
 }) => {
   const { t } = useTranslation();
   const { isLoaded, isSignedIn } = useAuth();
@@ -198,21 +205,53 @@ const DecisionList = ({
   ) : (
     <button
       type="button"
-      className="decisions-bulk-button"
+      className="ai-action-btn ai-action-btn--bulk decisions-bulk-button"
       onClick={handleBulkAction}
       disabled={loading || loadingMore}
+      title={t('decisionDetail.bulkOneLinerAction', 'Summarize all')}
       aria-label={t('decisionDetail.bulkOneLinerActionLabel', {
         count: decisionIds.length,
       })}
     >
-      {t('decisionDetail.bulkOneLinerAction', 'Summarize all')}
+      <SquareSparkles size={18} className="decisions-bulk-button-icon" />
+      <span className="decisions-bulk-button-label">
+        {t('decisionDetail.bulkOneLinerAction', 'Summarize all')}
+      </span>
     </button>
+  );
+
+  const bulkActionsContent = (
+    <div className="decisions-bulk-actions">
+      {bulkAction}
+      {bulkActions.map((action) => (
+        <button
+          key={action.key || action.label}
+          type="button"
+          className={`ai-action-btn ai-action-btn--bulk decisions-bulk-button${action.className ? ` ${action.className}` : ''}`}
+          onClick={() => action.onClick?.({
+            decisionIds,
+            decisions,
+            refresh: onRefresh,
+          })}
+          disabled={loading || loadingMore || action.disabled}
+          title={action.title}
+          aria-label={action.ariaLabel || action.label}
+        >
+          {action.icon && (
+            <span className="decisions-bulk-button-icon" aria-hidden="true">
+              {action.icon}
+            </span>
+          )}
+          <span className="decisions-bulk-button-label">{action.label}</span>
+        </button>
+      ))}
+    </div>
   );
 
   const listContent = (
     <>
       {!actionsSlot && (
-        <div className="decisions-bulk-bar">{bulkAction}</div>
+        <div className="decisions-bulk-bar">{bulkActionsContent}</div>
       )}
 
       {showCount && (
@@ -291,7 +330,7 @@ const DecisionList = ({
         >
           {listContent}
         </div>
-        {actionsSlot && createPortal(bulkAction, actionsSlot)}
+        {actionsSlot && createPortal(bulkActionsContent, actionsSlot)}
         {bulkDialog}
       </>
     );
@@ -300,7 +339,7 @@ const DecisionList = ({
   return (
     <>
       <div className="decisions-list">{listContent}</div>
-      {actionsSlot && createPortal(bulkAction, actionsSlot)}
+      {actionsSlot && createPortal(bulkActionsContent, actionsSlot)}
       {bulkDialog}
     </>
   );
