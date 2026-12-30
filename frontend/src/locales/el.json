@@ -812,6 +812,18 @@
     "outputResponse": "Έξοδος (Απάντηση που Λήφθηκε)",
     "errorMessage": "Μήνυμα Σφάλματος",
     "noContent": "Δεν υπάρχει διαθέσιμο περιεχόμενο prompt ή απάντησης για αυτή την αλληλεπίδραση.",
-    "loadError": "Αδυναμία φόρτωσης λεπτομερειών αλληλεπίδρασης."
+    "loadError": "Αδυναμία φόρτωσης λεπτομερειών αλληλεπίδρασης.",
+    "triggers": {
+      "decisionOneLiner": "Σύνοψη απόφασης",
+      "decisionAiSummary": "Ανάλυση απόφασης",
+      "notificationBatchSummary": "Σύνοψη ειδοποιήσεων",
+      "counterpartRecovery": "Αντιστοίχιση αντισυμβαλλομένων",
+      "amountVerification": "Επαλήθευση ποσού",
+      "highValueAnalysis": "Ανάλυση υψηλής αξίας",
+      "dailySummary": "Ημερήσια σύνοψη",
+      "promptIteration": "Επανάληψη prompt",
+      "manual": "Χειροκίνητο",
+      "import": "Εισαγωγή"
+    }
   }
 }

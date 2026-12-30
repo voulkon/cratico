@@ -1,10 +1,45 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import TopBarSlot from '../components/TopBarSlot';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { getAIInteractions, getAIInteractionsSummary, getAIInteractionDetail } from '../api/aiApi';
 import { ChevronRight, ChevronDown, X as XIcon } from 'lucide-react';
 import './AIInteractionsPage.css';
+
+const TRIGGER_LABEL_KEYS = {
+  decision_one_liner: 'decisionOneLiner',
+  decision_ai_summary: 'decisionAiSummary',
+  notification_batch_summary: 'notificationBatchSummary',
+  counterpart_recovery: 'counterpartRecovery',
+  amount_verification: 'amountVerification',
+  high_value_analysis: 'highValueAnalysis',
+  daily_summary: 'dailySummary',
+  prompt_iteration: 'promptIteration',
+  manual: 'manual',
+  import: 'import',
+};
+
+const getTriggerLabel = (trigger, t) => {
+  if (!trigger) return '';
+  const key = TRIGGER_LABEL_KEYS[trigger];
+  if (key) {
+    const translated = t(`aiInteractions.triggers.${key}`);
+    if (translated !== `aiInteractions.triggers.${key}`) return translated;
+  }
+  const words = trigger.replace(/_/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const getTriggerTargetPath = (target) => {
+  if (!target) return null;
+  if (target.type === 'decision') {
+    return `/decision/${target.ada || target.id}`;
+  }
+  if (target.type === 'group') return `/group/${target.id}`;
+  if (target.type === 'batch') return `/batch/${target.id}`;
+  return null;
+};
 
 const AIInteractionsPage = () => {
   const { t } = useTranslation();
@@ -186,15 +221,35 @@ const AIInteractionsPage = () => {
                     className="ai-interaction-row"
                     onClick={() => handleRowClick(log)}
                   >
-                    <td>{new Date(log.created_at).toLocaleString()}</td>
-                    <td>{log.trigger}</td>
-                    <td>{log.provider}</td>
-                    <td className="ai-model-cell">{log.model_name}</td>
-                    <td>{log.input_tokens}</td>
-                    <td>{log.output_tokens}</td>
-                    <td>${parseFloat(log.cost_usd).toFixed(6)}</td>
-                    <td>{log.billed_to}</td>
-                    <td>
+                    <td data-label={t('aiInteractions.date')}>
+                      {new Date(log.created_at).toLocaleString()}
+                    </td>
+                    <td data-label={t('aiInteractions.trigger')}>
+                      <div className="ai-trigger-cell">
+                        <span>{getTriggerLabel(log.trigger, t)}</span>
+                        {log.trigger_target &&
+                          getTriggerTargetPath(log.trigger_target) && (
+                            <Link
+                              className="ai-trigger-link"
+                              to={getTriggerTargetPath(log.trigger_target)}
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {log.trigger_target.label}
+                            </Link>
+                          )}
+                      </div>
+                    </td>
+                    <td data-label={t('aiInteractions.provider')}>{log.provider}</td>
+                    <td className="ai-model-cell" data-label={t('aiInteractions.model')}>
+                      {log.model_name}
+                    </td>
+                    <td data-label={t('aiInteractions.tokensIn')}>{log.input_tokens}</td>
+                    <td data-label={t('aiInteractions.tokensOut')}>{log.output_tokens}</td>
+                    <td data-label={t('aiInteractions.cost')}>
+                      ${parseFloat(log.cost_usd).toFixed(6)}
+                    </td>
+                    <td data-label={t('aiInteractions.billed')}>{log.billed_to}</td>
+                    <td data-label={t('aiInteractions.status')}>
                       <span
                         className={`ai-status-badge ${log.status.toLowerCase()}`}
                       >
@@ -242,7 +297,26 @@ const AIInteractionsPage = () => {
                     </div>
                     <div className="ai-detail-meta-row">
                       <span className="ai-detail-label">{t('aiInteractions.trigger')}:</span>
-                      <span>{selectedDetail.trigger}{selectedDetail.trigger_ref ? ` (${selectedDetail.trigger_ref})` : ''}</span>
+                      <span>
+                        {getTriggerLabel(selectedDetail.trigger, t)}
+                        {selectedDetail.trigger_target &&
+                        getTriggerTargetPath(selectedDetail.trigger_target) ? (
+                          <>
+                            {' · '}
+                            <Link
+                              className="ai-trigger-link"
+                              to={getTriggerTargetPath(selectedDetail.trigger_target)}
+                              onClick={handleCloseModal}
+                            >
+                              {selectedDetail.trigger_target.label}
+                            </Link>
+                          </>
+                        ) : selectedDetail.trigger_ref ? (
+                          ` (${selectedDetail.trigger_ref})`
+                        ) : (
+                          ''
+                        )}
+                      </span>
                     </div>
                     <div className="ai-detail-meta-row">
                       <span className="ai-detail-label">{t('aiInteractions.tokensIn')}:</span>

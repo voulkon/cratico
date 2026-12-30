@@ -160,6 +160,23 @@
   color: var(--error-text);
 }
 
+.ai-trigger-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.ai-trigger-link {
+  color: var(--accent-text, var(--palette-primary));
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.ai-trigger-link:hover {
+  color: var(--palette-secondary);
+}
+
 .ai-interactions-pagination {
   display: flex;
   align-items: center;
@@ -180,6 +197,109 @@
 .ai-interactions-pagination button:disabled {
   opacity: 0.4;
   cursor: not-allowed;
+}
+
+/* Narrow screens: reflow rows into cards so all fields stay readable. */
+@media (max-width: 820px) {
+  .ai-interactions-page {
+    padding: 1rem;
+  }
+
+  .ai-interactions-summary-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+    margin-bottom: 1.25rem;
+  }
+
+  .ai-summary-card {
+    padding: 0.75rem;
+    min-width: 0;
+  }
+
+  .ai-summary-value {
+    font-size: 1.15rem;
+  }
+
+  .ai-interactions-filters {
+    gap: 0.4rem;
+  }
+
+  .ai-interactions-filters input,
+  .ai-interactions-filters button {
+    flex: 1 1 140px;
+    min-width: 0;
+    min-height: 44px;
+  }
+
+  .ai-interactions-table-wrapper {
+    overflow-x: visible;
+  }
+
+  .ai-interactions-table,
+  .ai-interactions-table tbody {
+    display: block;
+  }
+
+  .ai-interactions-table thead {
+    display: none;
+  }
+
+  .ai-interactions-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .ai-interaction-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem 0.75rem;
+    padding: 0.75rem;
+    background: var(--card-bg);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+  }
+
+  .ai-interactions-table td {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0;
+    border: none;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ai-interactions-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.65rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-secondary);
+  }
+
+  .ai-interactions-table td:first-child,
+  .ai-model-cell {
+    grid-column: 1 / -1;
+  }
+
+  .ai-model-cell {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .ai-interactions-table .ai-status-badge {
+    display: inline-block;
+    width: fit-content;
+    align-self: flex-start;
+  }
+
+  .ai-trigger-link {
+    align-self: flex-start;
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -352,4 +472,18 @@
   padding: 2rem;
   color: var(--text-secondary);
   font-size: 0.85rem;
+}
+
+@media (max-width: 600px) {
+  .ai-detail-overlay {
+    padding: 0.75rem;
+  }
+
+  .ai-detail-body {
+    padding: 1rem;
+  }
+
+  .ai-detail-meta {
+    grid-template-columns: 1fr;
+  }
 }

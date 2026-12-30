@@ -811,6 +811,18 @@
     "outputResponse": "Output (Response Received)",
     "errorMessage": "Error Message",
     "noContent": "No prompt or response content available for this interaction.",
-    "loadError": "Could not load interaction details."
+    "loadError": "Could not load interaction details.",
+    "triggers": {
+      "decisionOneLiner": "Decision summary",
+      "decisionAiSummary": "Decision analysis",
+      "notificationBatchSummary": "Notification summary",
+      "counterpartRecovery": "Counterpart matching",
+      "amountVerification": "Amount verification",
+      "highValueAnalysis": "High-value analysis",
+      "dailySummary": "Daily summary",
+      "promptIteration": "Prompt iteration",
+      "manual": "Manual",
+      "import": "Import"
+    }
   }
 }
