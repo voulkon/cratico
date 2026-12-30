@@ -10,6 +10,9 @@
     <a href="{% url 'admin:import_job_monitor' %}" class="button" style="margin-left: 10px;">
         Queue Monitor
     </a>
+    <a href="{% url 'admin:import_job_seed_hourly' %}" class="button" title="Queue a small HOURLY import for today">
+        Seed Today (Hourly)
+    </a>
     {{ block.super }}
 </div>
 {% endblock %}
