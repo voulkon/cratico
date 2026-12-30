@@ -9,7 +9,9 @@ import {
     dismissGroup
 } from '../api/notifications';
 import { NOTIFICATION_CONFIG } from '../config/notifications';
+import LoadingState from './LoadingState';
 import SubscriptionCard from './SubscriptionCard';
+import './NotificationShared.css';
 import './NotificationSidebar.css';
 import { Bell, ClipboardList, Search, Inbox, X, CheckCheck, Trash2 } from 'lucide-react';
 
@@ -401,10 +403,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                         {/* Subscriptions List */}
                         <div className="notification-list">
                             {isLoading ? (
-                                <div className="notification-loading">
-                                    <div className="loading-spinner"></div>
-                                    <p>{t('notifications.loadingSubscriptions')}</p>
-                                </div>
+                                <LoadingState message={t('notifications.loadingSubscriptions')} />
                             ) : filteredSubscriptions.length === 0 ? (
                                 <div className="notification-empty">
                                     {searchQuery || filters.status !== 'all' || filters.type !== 'all' ? (
@@ -481,10 +480,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
 
                         <div className="notification-list">
                             {isLoading ? (
-                                <div className="notification-loading">
-                                    <div className="loading-spinner"></div>
-                                    <p>{t('notifications.loadingNotifications')}</p>
-                                </div>
+                                <LoadingState message={t('notifications.loadingNotifications')} />
                             ) : notifications.length === 0 ? (
                                 <div className="notification-empty">
                                     <Bell size={48} className="empty-icon" />
