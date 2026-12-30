@@ -4,9 +4,12 @@ import { useTranslation } from '../contexts/TranslationContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
     getSubscriptions,
-    getNotificationGroups,
+    getNotificationGroupsPage,
+    getUnreadGroupCount,
     markGroupRead,
-    dismissGroup
+    dismissGroup,
+    markAllGroupsRead,
+    dismissAllGroups,
 } from '../api/notifications';
 import { NOTIFICATION_CONFIG } from '../config/notifications';
 import LoadingState from './LoadingState';
@@ -30,6 +33,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     const [activeTab, setActiveTab] = useState('subscriptions'); // 'notifications' or 'subscriptions'
     const [subscriptions, setSubscriptions] = useState([]);
     const [notifications, setNotifications] = useState([]);
+    const [unreadCount, setUnreadCount] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [filters, setFilters] = useState({
@@ -110,17 +114,22 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
 
         setIsLoading(true);
         try {
-            const [subsData, groupsData] = await Promise.all([
+            const [subsData, groupsPage, countData] = await Promise.all([
                 getSubscriptions(),
-                getNotificationGroups()
+                getNotificationGroupsPage({
+                    page: 1,
+                    page_size: 50,
+                    is_dismissed: false,
+                }),
+                getUnreadGroupCount(),
             ]);
 
             setSubscriptions(subsData);
-            setNotifications(groupsData);
+            setNotifications(groupsPage.results || []);
 
-            // Update unread count
-            const unreadCount = groupsData.filter(n => !n.is_read).length;
-            onUnreadCountChange?.(unreadCount);
+            const unread = countData.unread_count || 0;
+            setUnreadCount(unread);
+            onUnreadCountChange?.(unread);
         } catch (error) {
             console.error('Failed to load notification data:', error);
         } finally {
@@ -149,24 +158,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     }, [isOpen, loadData, isSignedIn]);
 
     async function handleRefresh() {
-        setIsLoading(true);
-        try {
-            const [subsData, groupsData] = await Promise.all([
-                getSubscriptions(),
-                getNotificationGroups()
-            ]);
-
-            setSubscriptions(subsData);
-            setNotifications(groupsData);
-
-            // Update unread count
-            const unreadCount = groupsData.filter(n => !n.is_read).length;
-            onUnreadCountChange?.(unreadCount);
-        } catch (error) {
-            console.error('Failed to load notification data:', error);
-        } finally {
-            setIsLoading(false);
-        }
+        await loadData();
     }
 
     // Filter and sort subscriptions
@@ -240,12 +232,14 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     const handleDismissNotification = async (groupId, event) => {
         event.stopPropagation(); // Prevent navigation when clicking X
         try {
+            const target = notifications.find(n => n.id === groupId);
             await dismissGroup(groupId);
             setNotifications(prev => prev.filter(n => n.id !== groupId));
-            const unreadCount = notifications.filter(
-                n => !n.is_read && n.id !== groupId
-            ).length;
-            onUnreadCountChange?.(unreadCount);
+            if (target && !target.is_read) {
+                const next = Math.max(0, unreadCount - 1);
+                setUnreadCount(next);
+                onUnreadCountChange?.(next);
+            }
         } catch (error) {
             console.error('Failed to dismiss notification group:', error);
         }
@@ -259,10 +253,9 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                 setNotifications(prev => prev.map(n =>
                     n.id === group.id ? { ...n, is_read: true } : n
                 ));
-                const unreadCount = notifications.filter(
-                    n => !n.is_read && n.id !== group.id
-                ).length;
-                onUnreadCountChange?.(unreadCount);
+                const next = Math.max(0, unreadCount - 1);
+                setUnreadCount(next);
+                onUnreadCountChange?.(next);
             }
 
             navigate(`/group/${group.id}`);
@@ -275,12 +268,9 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     // Handle mark all groups as read
     const handleMarkAllRead = async () => {
         try {
-            await Promise.all(
-                notifications
-                    .filter(n => !n.is_read)
-                    .map(n => markGroupRead(n.id))
-            );
+            await markAllGroupsRead();
             setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+            setUnreadCount(0);
             onUnreadCountChange?.(0);
         } catch (error) {
             console.error('Failed to mark all as read:', error);
@@ -293,8 +283,9 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
             return;
         }
         try {
-            await Promise.all(notifications.map(n => dismissGroup(n.id)));
+            await dismissAllGroups();
             setNotifications([]);
+            setUnreadCount(0);
             onUnreadCountChange?.(0);
         } catch (error) {
             console.error('Failed to dismiss all:', error);
@@ -333,8 +324,8 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                     >
                         <Bell size={14} />
                         <span className="notification-tab-label">{t('notifications.notifications')}</span>
-                        {notifications.filter(n => !n.is_read).length > 0 && (
-                            <span className="tab-badge">{notifications.filter(n => !n.is_read).length}</span>
+                        {unreadCount > 0 && (
+                            <span className="tab-badge">{unreadCount}</span>
                         )}
                     </button>
                     <button
@@ -461,7 +452,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                                 <button
                                     className="notification-bulk-btn"
                                     onClick={handleMarkAllRead}
-                                    disabled={notifications.filter(n => !n.is_read).length === 0}
+                                    disabled={unreadCount === 0}
                                     title="Mark all as read"
                                 >
                                     <CheckCheck size={14} />

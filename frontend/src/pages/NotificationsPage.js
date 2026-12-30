@@ -11,7 +11,7 @@ import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
   getNotificationGroupPeriods,
-  getNotificationGroups,
+  getAllNotificationGroups,
 } from '../api/notifications';
 import LoadingState from '../components/LoadingState';
 import '../components/NotificationShared.css';
@@ -86,7 +86,7 @@ const NotificationsPage = () => {
       try {
         setLoadingGroups(true);
         setError(null);
-        const data = await getNotificationGroups({
+        const data = await getAllNotificationGroups({
           period_end: period.period_end,
         });
         if (!cancelled) {
