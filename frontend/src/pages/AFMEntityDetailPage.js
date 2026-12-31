@@ -463,22 +463,8 @@ const AFMEntityDetailPage = () => {
 
       {/* Header Section */}
       <div className="entity-header">
-        <div className="breadcrumb">
-          <button onClick={() => navigate(-1)} className="breadcrumb-link">
-            {t('navigation.back')}
-          </button>
-          <span className="breadcrumb-separator">•</span>
-          <span>{t('afmEntityDetail.entityDetails')}</span>
-        </div>
-
-        <div className="entity-metadata">
-          <span className="afm-badge">AFM: {entity.afm}</span>
-          <span className="appearances-badge">
-            {t('afmEntityDetail.totalAppearances', { count: entity.total_appearances })}
-          </span>
-        </div>
-
         <div className="entity-activity-period">
+          <span className="entity-afm">AFM: {entity.afm}</span>
           <span className="activity-label">{t('afmEntityDetail.activeFrom')}</span>
           <span className="activity-date">
             {new Date(entity.first_seen).toLocaleDateString('en-GB', {
