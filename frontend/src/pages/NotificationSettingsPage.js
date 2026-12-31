@@ -10,6 +10,7 @@ import {
 } from '../api/notifications';
 import LoadingState from '../components/LoadingState';
 import ToggleSwitch from '../components/ToggleSwitch';
+import { useAutoTour } from '../tour/TourContext';
 import '../components/NotificationShared.css';
 import './NotificationSettingsPage.css';
 
@@ -35,6 +36,7 @@ const NotificationSettingsPage = () => {
   const [saved, setSaved] = useState(false);
 
   useDocumentTitle(t('notificationSettings.title'));
+  useAutoTour('notificationSettings', !loading && Boolean(preference));
 
   useEffect(() => {
     let cancelled = false;
@@ -158,7 +160,7 @@ const NotificationSettingsPage = () => {
       </header>
 
       <section className="notification-settings-card">
-        <div className="notification-settings-row">
+        <div className="notification-settings-row" data-tour="ns-email-toggle">
           <div>
             <h2>{t('notificationSettings.emailEnabled')}</h2>
             <p>{t('notificationSettings.emailEnabledHelp')}</p>
@@ -176,7 +178,7 @@ const NotificationSettingsPage = () => {
           />
         </div>
 
-        <div className="notification-settings-field">
+        <div className="notification-settings-field" data-tour="ns-email-mode">
           <label htmlFor="email-mode">
             {t('notificationSettings.emailMode')}
           </label>
@@ -201,7 +203,7 @@ const NotificationSettingsPage = () => {
         </div>
 
         {showTimes && (
-          <div className="notification-settings-field">
+          <div className="notification-settings-field" data-tour="ns-digest-times">
             <label>{t('notificationSettings.digestTimes')}</label>
             <p className="notification-settings-help">
               {form.email_mode === 'weekly_digest'
@@ -241,7 +243,7 @@ const NotificationSettingsPage = () => {
           </p>
         )}
 
-        <div className="notification-settings-row">
+        <div className="notification-settings-row" data-tour="ns-ai-summary">
           <div>
             <h2>{t('notificationSettings.aiSummaryEnabled')}</h2>
             <p>{t('notificationSettings.aiSummaryEnabledHelp')}</p>
@@ -270,7 +272,7 @@ const NotificationSettingsPage = () => {
           </p>
         )}
 
-        <div className="notification-settings-actions">
+        <div className="notification-settings-actions" data-tour="ns-save">
           <button
             type="button"
             className="notification-btn-primary notification-settings-save"

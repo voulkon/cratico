@@ -16,6 +16,7 @@ const HomeHero = () => {
       className={
         'hero-section' + (searchExpanded ? ' hero-section--search-expanded' : '')
       }
+      data-tour="home-hero"
     >
       <div className="hero-content">
         <div className="hero-brand">

@@ -35,7 +35,14 @@ const DashboardData = () => {
   useDocumentTitle('Home');
 
   return (
-    <DashboardGrid columns={2} header={<DateRangeSelector />}>
+    <DashboardGrid
+      columns={2}
+      header={
+        <div data-tour="home-date-range">
+          <DateRangeSelector />
+        </div>
+      }
+    >
       {/* Featured — Top Org×Entity Relationship Pairs (spans full width) */}
       <DashboardGrid.Featured>
         <TopRelationshipPairs

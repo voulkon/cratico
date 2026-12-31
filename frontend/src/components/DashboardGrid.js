@@ -106,6 +106,7 @@ const DashboardGrid = ({
                   'dashboard-grid-section' +
                   (isFeatured ? ' dashboard-grid-section--featured' : '')
                 }
+                data-tour={isFeatured ? 'home-featured' : undefined}
               >
                 {child}
               </div>

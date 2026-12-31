@@ -1,10 +1,14 @@
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import Logo from './Logo';
 import UserMenu from './UserMenu';
 import BookmarkButton from './BookmarkButton';
 import NotificationButton from './NotificationButton';
 import FontSizeControl from './FontSizeControl';
-import { ChevronRight, ChevronLeft } from './Icons';
+import { ChevronRight, ChevronLeft, InfoIcon } from './Icons';
+import { useTranslation } from '../contexts/TranslationContext';
+import { useTour } from '../tour/TourContext';
+import { findTourForPath } from '../tour/tours';
 import './TopControls.css';
 
 /**
@@ -33,6 +37,11 @@ const TopControls = ({
   isCollapsed = false,
   onToggleCollapse
 }) => {
+  const { t } = useTranslation();
+  const location = useLocation();
+  const { startTour } = useTour();
+  const pageTour = findTourForPath(location.pathname);
+
   const toggleCollapse = () => {
     onToggleCollapse();
   };
@@ -66,7 +75,7 @@ const TopControls = ({
         {/* Collapsible section: slides right and hides when collapsed */}
         <div className={`top-controls-collapsible ${isCollapsed ? 'collapsed' : 'expanded'}`}>
           {/* User Menu, Bookmark button, then Notification button */}
-          <div className={`top-controls ${layout}`}>
+          <div className={`top-controls ${layout}`} data-tour="top-controls">
             <UserMenu
               isOpen={isUserMenuOpen}
               onToggle={onUserMenuToggle}
@@ -81,6 +90,18 @@ const TopControls = ({
               isSidebarOpen={isNotificationSidebarOpen}
             />
             <FontSizeControl />
+            {pageTour && (
+              <button
+                type="button"
+                className="controls-help-btn"
+                data-tour="help-button"
+                onClick={() => startTour(pageTour.id)}
+                title={t('tour.helpButton')}
+                aria-label={t('tour.helpButton')}
+              >
+                <InfoIcon size={20} />
+              </button>
+            )}
           </div>
         </div>
       </div>
