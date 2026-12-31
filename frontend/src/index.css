@@ -117,12 +117,12 @@
   --logo-stroke-column: var(--palette-primary);
 
   /* Guide binder mascot — fixed illustration colors, same in all themes */
-  --guide-binder-wire-light: #e5e7eb;
-  --guide-binder-wire-dark: #6b7280;
-  --guide-binder-eye-bg: #ffffff;
+  --guide-binder-wire-light: #d1d5db;
+  --guide-binder-wire-dark: #9ca3af;
+  --guide-binder-eye-bg: #f3f4f6;
   --guide-binder-eye-outline: #9ca3af;
-  --guide-binder-pupil: #1f2937;
-  --guide-binder-line-edge: #ffffff;
+  --guide-binder-pupil: #4b5563;
+  --guide-binder-line-edge: #e5e7eb;
 }
 
 /* Typography presets — ids and Google links live in constants/theme.json.
