@@ -9,6 +9,7 @@ import { ChevronRight, ChevronLeft, InfoIcon } from './Icons';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useTour } from '../tour/TourContext';
 import { findTourForPath } from '../tour/tours';
+import { readBinderDismissed, restoreBinder } from '../tour/guideBinderState';
 import './TopControls.css';
 
 /**
@@ -44,6 +45,14 @@ const TopControls = ({
 
   const toggleCollapse = () => {
     onToggleCollapse();
+  };
+
+  const handleHelpClick = () => {
+    if (readBinderDismissed()) {
+      restoreBinder();
+      return;
+    }
+    startTour(pageTour.id);
   };
 
   return (
@@ -96,7 +105,7 @@ const TopControls = ({
                 type="button"
                 className="controls-help-btn"
                 data-tour="help-button"
-                onClick={() => startTour(pageTour.id)}
+                onClick={handleHelpClick}
                 title={t('tour.helpButton')}
                 aria-label={t('tour.helpButton')}
               >

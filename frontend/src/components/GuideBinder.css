@@ -41,8 +41,51 @@
   border: none;
   background: none;
   color: inherit;
-  cursor: pointer;
+  cursor: grab;
   border-radius: var(--radius-lg);
+  touch-action: none;
+  user-select: none;
+}
+
+.guide-binder--dragging .guide-binder__button {
+  cursor: grabbing;
+}
+
+.guide-binder__dismiss {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 50%;
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  box-shadow: 0 2px 6px var(--shadow);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.75;
+  transition:
+    opacity var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.guide-binder__dismiss:hover,
+.guide-binder__dismiss:focus-visible {
+  opacity: 1;
+  border-color: var(--palette-primary);
+}
+
+.guide-binder__dismiss:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
 }
 
 .guide-binder__button:focus-visible {
@@ -244,22 +287,31 @@
   .guide-binder {
     right: var(--spacing-sm);
     bottom: var(--spacing-sm);
+    width: clamp(38px, 10vw, 44px);
   }
 
   .guide-binder--hero {
     right: 50%;
     bottom: 20vh;
+    width: clamp(60px, 16vw, 88px);
     transform: translateX(50%);
   }
 
   .guide-binder--docked {
     right: var(--spacing-sm);
     bottom: var(--spacing-sm);
+    width: clamp(38px, 10vw, 44px);
   }
 
   .guide-binder__bubble {
-    max-width: 190px;
+    max-width: 170px;
     font-size: var(--font-xs);
+  }
+
+  .guide-binder__dismiss {
+    width: 20px;
+    height: 20px;
+    font-size: 13px;
   }
 }
 
