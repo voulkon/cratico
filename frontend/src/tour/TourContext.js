@@ -137,10 +137,10 @@ export const TourProvider = ({ children }) => {
 
   const startTourForPath = useCallback(
     (pathname) => {
-      const tour = findTourForPath(pathname);
+      const tour = findTourForPath(pathname, t);
       return tour ? startTour(tour.id) : false;
     },
-    [startTour]
+    [startTour, t]
   );
 
   const replayTour = useCallback(

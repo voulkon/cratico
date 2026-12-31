@@ -69,7 +69,7 @@ const GuideBinder = ({ autoDockDelay = 6000, forceHero = false, tourId = null })
   const { t } = useTranslation();
   const location = useLocation();
   const { startTour, activeTourId } = useTour();
-  const pageTour = tourId ? { id: tourId } : findTourForPath(location.pathname);
+  const pageTour = tourId ? { id: tourId } : findTourForPath(location.pathname, t);
   const binderRef = useRef(null);
   const dragRef = useRef(null);
   const dragEndedAtRef = useRef(0);

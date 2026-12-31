@@ -1,3 +1,17 @@
+const matchesEntityDetail = (pathname) =>
+  /^\/entity\/(?!afm\/)[^/]+\/[^/]+$/.test(pathname) ||
+  /^\/explore\/(?:temporal|month|week)\//.test(pathname);
+
+const matchesAfmEntity = (pathname) => /^\/entity\/afm\/[^/]+$/.test(pathname);
+const matchesDecisionDetail = (pathname) => /^\/decision\/[^/]+$/.test(pathname);
+const matchesPerson = (pathname) => /^\/person\/[^/]+$/.test(pathname);
+const matchesRelationship = (pathname) =>
+  /^\/relationship\/entity\/[^/]+\/org\/[^/]+$/.test(pathname);
+const matchesNotificationBatch = (pathname) => /^\/batch\/[^/]+$/.test(pathname);
+const matchesNotificationGroup = (pathname) => /^\/group\/[^/]+$/.test(pathname);
+const matchesSubscriptionHistory = (pathname) =>
+  /^\/notifications\/subscriptions\/[^/]+\/history$/.test(pathname);
+
 export const TOURS = {
   home: {
     id: 'home',
@@ -73,6 +87,96 @@ export const TOURS = {
 
       return steps;
     },
+  },
+  entityDetail: {
+    id: 'entityDetail',
+    version: 1,
+    matches: matchesEntityDetail,
+    getSteps: () => [],
+  },
+  afmEntity: {
+    id: 'afmEntity',
+    version: 1,
+    matches: matchesAfmEntity,
+    getSteps: () => [],
+  },
+  decisionDetail: {
+    id: 'decisionDetail',
+    version: 1,
+    matches: matchesDecisionDetail,
+    getSteps: () => [],
+  },
+  browse: {
+    id: 'browse',
+    version: 1,
+    matches: (pathname) => pathname === '/browse',
+    getSteps: () => [],
+  },
+  organizations: {
+    id: 'organizations',
+    version: 1,
+    matches: (pathname) => pathname === '/organizations',
+    getSteps: () => [],
+  },
+  search: {
+    id: 'search',
+    version: 1,
+    matches: (pathname) => pathname === '/search',
+    getSteps: () => [],
+  },
+  person: {
+    id: 'person',
+    version: 1,
+    matches: matchesPerson,
+    getSteps: () => [],
+  },
+  relationship: {
+    id: 'relationship',
+    version: 1,
+    matches: matchesRelationship,
+    getSteps: () => [],
+  },
+  libraryPage: {
+    id: 'libraryPage',
+    version: 1,
+    matches: (pathname) => pathname === '/library',
+    getSteps: () => [],
+  },
+  notificationsPage: {
+    id: 'notificationsPage',
+    version: 1,
+    matches: (pathname) => pathname === '/notifications',
+    getSteps: () => [],
+  },
+  notificationBatch: {
+    id: 'notificationBatch',
+    version: 1,
+    matches: matchesNotificationBatch,
+    getSteps: () => [],
+  },
+  notificationGroup: {
+    id: 'notificationGroup',
+    version: 1,
+    matches: matchesNotificationGroup,
+    getSteps: () => [],
+  },
+  subscriptionHistory: {
+    id: 'subscriptionHistory',
+    version: 1,
+    matches: matchesSubscriptionHistory,
+    getSteps: () => [],
+  },
+  aiSettings: {
+    id: 'aiSettings',
+    version: 1,
+    matches: (pathname) => pathname === '/ai/settings',
+    getSteps: () => [],
+  },
+  aiInteractions: {
+    id: 'aiInteractions',
+    version: 1,
+    matches: (pathname) => pathname === '/ai/interactions',
+    getSteps: () => [],
   },
   library: {
     id: 'library',
@@ -158,5 +262,12 @@ export const TOURS = {
   },
 };
 
-export const findTourForPath = (pathname) =>
-  Object.values(TOURS).find((tour) => tour.path === pathname) || null;
+const tourMatchesPath = (tour, pathname) =>
+  typeof tour.matches === 'function' ? tour.matches(pathname) : tour.path === pathname;
+
+export const findTourForPath = (pathname, t) =>
+  Object.values(TOURS).find((tour) => {
+    if (!tourMatchesPath(tour, pathname)) return false;
+    if (t && tour.getSteps && tour.getSteps(t).length === 0) return false;
+    return true;
+  }) || null;

@@ -41,7 +41,7 @@ const TopControls = ({
   const { t } = useTranslation();
   const location = useLocation();
   const { startTour } = useTour();
-  const pageTour = findTourForPath(location.pathname);
+  const pageTour = findTourForPath(location.pathname, t);
 
   const toggleCollapse = () => {
     onToggleCollapse();
