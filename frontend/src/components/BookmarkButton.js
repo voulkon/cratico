@@ -89,6 +89,7 @@ export default function BookmarkButton({ onLibraryToggle, isLibraryOpen, bookmar
         isOpen={isLibraryOpen}
         onMainClick={handleToggleBookmark}
         onChevronClick={handleLibraryToggle}
+        dataTour="bookmark-button"
         mainActive={isBookmarked}
         mainClassName={`bookmark-button ${isLoading ? 'loading' : ''} ${!isSignedIn ? 'auth-required' : ''}`}
         chevronClassName={`bookmark-chevron ${!isSignedIn ? 'auth-required' : ''}`}

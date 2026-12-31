@@ -43,6 +43,7 @@ const UserMenu = ({ isOpen, onToggle }) => {
             isOpen={isOpen}
             onMainClick={handleToggleMenu}
             onChevronClick={handleToggleMenu}
+            dataTour="user-menu"
             mainClassName="user-menu-trigger"
             chevronClassName="user-menu-chevron"
             mainTitle={isOpen ? 'Close menu' : 'Open menu'}

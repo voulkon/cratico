@@ -636,7 +636,8 @@
     "done": "Done",
     "binder": {
       "intro": "Hi! I can show you around. Click me.",
-      "label": "Show me around"
+      "label": "Show me around",
+      "dismiss": "Hide guide"
     },
     "home": {
       "search": {
@@ -651,17 +652,33 @@
         "title": "Your dashboard",
         "body": "This dashboard shows key numbers for the selected period. Use the date selector at the top to change the period. Every section updates to match."
       },
+      "explore": {
+        "title": "Explore the period",
+        "body": "Click Explore to go deeper into the selected period. The data is large, so it can take time to load."
+      },
       "controlsOpen": {
         "title": "Open the controls",
         "body": "Click this arrow to open your control buttons."
       },
-      "controls": {
-        "title": "Your controls",
-        "body": "From here you can open your profile, bookmarks, notifications, text size, and this guide."
+      "userMenu": {
+        "title": "Your menu",
+        "body": "Open the menu to change the theme, colors, font, and language. You can also open notification settings and AI settings here."
       },
-      "featured": {
-        "title": "Start with top pairs",
-        "body": "The featured card shows the most active organization and entity pairs for the selected period."
+      "bookmarks": {
+        "title": "Bookmarks",
+        "body": "Click the star to save this page. Click the arrow to open your Library. Sign in first to keep bookmarks."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "body": "Click the bell to follow this page. Click the arrow to open your notifications. Sign in first to use them."
+      },
+      "fontSize": {
+        "title": "Text size",
+        "body": "Use the − and + buttons to make text smaller or larger."
+      },
+      "help": {
+        "title": "Show the guide",
+        "body": "Click the info button to start this guide again. If you hide the paperclip, click here to bring it back."
       }
     },
     "library": {

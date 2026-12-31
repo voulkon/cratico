@@ -492,6 +492,7 @@ const DateRangeSelector = ({ className = '' }) => {
         )}
         <button
           className="explore-button"
+          data-tour="home-explore"
           onClick={handleExploreClick}
           disabled={!dateRange}
           title={t('dateRange.exploreInDetail') || 'Explore this period in detail'}

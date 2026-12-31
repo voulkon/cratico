@@ -20,6 +20,11 @@ export const TOURS = {
           title: t('tour.home.dashboard.title'),
           body: t('tour.home.dashboard.body'),
         },
+        {
+          target: '[data-tour="home-explore"]',
+          title: t('tour.home.explore.title'),
+          body: t('tour.home.explore.body'),
+        },
       ];
 
       const controlsCollapsed = Boolean(
@@ -40,14 +45,29 @@ export const TOURS = {
 
       steps.push(
         {
-          target: '[data-tour="top-controls"]',
-          title: t('tour.home.controls.title'),
-          body: t('tour.home.controls.body'),
+          target: '[data-tour="user-menu"]',
+          title: t('tour.home.userMenu.title'),
+          body: t('tour.home.userMenu.body'),
         },
         {
-          target: '[data-tour="home-featured"]',
-          title: t('tour.home.featured.title'),
-          body: t('tour.home.featured.body'),
+          target: '[data-tour="bookmark-button"]',
+          title: t('tour.home.bookmarks.title'),
+          body: t('tour.home.bookmarks.body'),
+        },
+        {
+          target: '[data-tour="notification-button"]',
+          title: t('tour.home.notifications.title'),
+          body: t('tour.home.notifications.body'),
+        },
+        {
+          target: '[data-tour="font-size-control"]',
+          title: t('tour.home.fontSize.title'),
+          body: t('tour.home.fontSize.body'),
+        },
+        {
+          target: '[data-tour="help-button"]',
+          title: t('tour.home.help.title'),
+          body: t('tour.home.help.body'),
         }
       );
 

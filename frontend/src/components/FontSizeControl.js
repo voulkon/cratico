@@ -31,6 +31,7 @@ const FontSizeControl = () => {
   return (
     <div
       className="split-button font-size-control"
+      data-tour="font-size-control"
       title={`Font size: ${Math.round(scale * 100)}%`}
     >
       <button
