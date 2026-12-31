@@ -1,0 +1,103 @@
+.driver-popover.crat-tour {
+  background-color: var(--card-bg);
+  color: var(--text-color);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 8px 24px var(--shadow-hover);
+  font-family: var(--font-sans);
+  min-width: 250px;
+  max-width: min(340px, calc(100vw - 32px));
+  padding: var(--spacing-lg);
+}
+
+.driver-popover.crat-tour .driver-popover-title {
+  font-family: var(--font-sans);
+  font-size: var(--font-lg);
+  font-weight: var(--font-semibold);
+  color: var(--text-color);
+  line-height: var(--line-height-tight);
+}
+
+.driver-popover.crat-tour .driver-popover-description {
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  color: var(--muted-text);
+  line-height: var(--line-height-normal);
+}
+
+.driver-popover.crat-tour .driver-popover-progress-text {
+  color: var(--muted-text);
+  font-size: var(--font-xs);
+}
+
+.driver-popover.crat-tour .driver-popover-close-btn {
+  color: var(--muted-text);
+}
+
+.driver-popover.crat-tour .driver-popover-close-btn:hover,
+.driver-popover.crat-tour .driver-popover-close-btn:focus-visible {
+  color: var(--text-color);
+}
+
+.driver-popover.crat-tour .driver-popover-footer-btn {
+  font-family: var(--font-sans);
+  font-size: var(--font-sm);
+  font-weight: var(--font-medium);
+  background-color: var(--palette-primary);
+  color: var(--palette-primary-contrast);
+  border: 1px solid var(--palette-primary);
+  border-radius: var(--radius-sm);
+  padding: var(--spacing-xs) var(--spacing-md);
+}
+
+.driver-popover.crat-tour .driver-popover-footer-btn:hover,
+.driver-popover.crat-tour .driver-popover-footer-btn:focus-visible {
+  background-color: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.driver-popover.crat-tour .driver-popover-prev-btn {
+  background-color: transparent;
+  color: var(--text-color);
+  border-color: var(--border-color);
+}
+
+.driver-popover.crat-tour .driver-popover-prev-btn:hover,
+.driver-popover.crat-tour .driver-popover-prev-btn:focus-visible {
+  background-color: var(--hover-bg);
+  border-color: var(--border-color);
+}
+
+.driver-popover.crat-tour .driver-popover-footer-btn.driver-popover-btn-disabled {
+  background-color: transparent;
+  color: var(--muted-text);
+  border-color: var(--border-color);
+}
+
+.driver-popover.crat-tour .driver-popover-arrow {
+  border-color: var(--card-bg);
+}
+
+.driver-popover.crat-tour .driver-popover-arrow-side-left {
+  border-right-color: transparent;
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+
+.driver-popover.crat-tour .driver-popover-arrow-side-right {
+  border-left-color: transparent;
+  border-top-color: transparent;
+  border-bottom-color: transparent;
+}
+
+.driver-popover.crat-tour .driver-popover-arrow-side-top {
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+  border-left-color: transparent;
+}
+
+.driver-popover.crat-tour .driver-popover-arrow-side-bottom {
+  border-left-color: transparent;
+  border-right-color: transparent;
+  border-top-color: transparent;
+}

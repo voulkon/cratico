@@ -43,10 +43,12 @@ import './index.css';
 import RateLimitModal from './components/RateLimitModal';
 import AuthPromptModal from './components/AuthPromptModal';
 import AlertModal from './components/AlertModal';
+import GuideBinder from './components/GuideBinder';
 import { setTokenGetter } from './api/client';
 import { useTranslation } from './contexts/TranslationContext';
 import { useAuth } from './contexts/AuthContext';
 import PasswordResetPage from './pages/PasswordResetPage';
+import { TourProvider } from './tour/TourContext';
 
 // Separate component to access auth context
 function AuthenticatedApp({ controlsLayout }) {
@@ -274,6 +276,8 @@ function AuthenticatedApp({ controlsLayout }) {
         />
       )}
 
+      {!isAuthPage && <GuideBinder />}
+
       {/* The rate-limit quota lives in the user-menu dropdown
           (components/RateLimitIndicator.js), fed by api/client.js events. */}
       <RateLimitModal />
@@ -326,28 +330,30 @@ function AppContent({ controlsLayout }) {
 
   return (
     <Router>
-      <div className="App" style={{
-        backgroundColor: 'var(--bg-color)',
-        color: 'var(--text-color)',
-        minHeight: '100vh',
-        transition: 'background-color 0.3s ease, color 0.3s ease'
-      }}>
-        {stealthMode ? (
-          // Stealth mode ON - require authentication. Plain conditional
-          // rendering against the combined auth state: LoginPage offers every
-          // active method (Clerk and/or Django). Clerk's
-          // SignedIn/SignedOut/RedirectToSignIn wrappers only make sense in a
-          // Clerk-only app and block dual-mode rendering, so they're gone.
-          isSignedIn ? (
-            <AuthenticatedApp controlsLayout={controlsLayout} />
+      <TourProvider>
+        <div className="App" style={{
+          backgroundColor: 'var(--bg-color)',
+          color: 'var(--text-color)',
+          minHeight: '100vh',
+          transition: 'background-color 0.3s ease, color 0.3s ease'
+        }}>
+          {stealthMode ? (
+            // Stealth mode ON - require authentication. Plain conditional
+            // rendering against the combined auth state: LoginPage offers every
+            // active method (Clerk and/or Django). Clerk's
+            // SignedIn/SignedOut/RedirectToSignIn wrappers only make sense in a
+            // Clerk-only app and block dual-mode rendering, so they're gone.
+            isSignedIn ? (
+              <AuthenticatedApp controlsLayout={controlsLayout} />
+            ) : (
+              <LoginPage />
+            )
           ) : (
-            <LoginPage />
-          )
-        ) : (
-          // Stealth mode OFF - public access
-          <AuthenticatedApp controlsLayout={controlsLayout} />
-        )}
-      </div>
+            // Stealth mode OFF - public access
+            <AuthenticatedApp controlsLayout={controlsLayout} />
+          )}
+        </div>
+      </TourProvider>
     </Router>
   );
 }

@@ -11,6 +11,7 @@ import CounterpartsPreviewPage from './CounterpartsPreviewPage';
 import EntityDetailPreviewPage from './EntityDetailPreviewPage';
 import AFMEntityDetailPreviewPage from './AFMEntityDetailPreviewPage';
 import RelationshipDetailPreviewPage from './RelationshipDetailPreviewPage';
+import GuideBinderPreviewPage from './GuideBinderPreviewPage';
 import DevFontInspector from './DevFontInspector';
 
 const DEV_ROUTES = [
@@ -73,6 +74,12 @@ const DEV_ROUTES = [
     label: 'Relationship details',
     description: 'RelationshipDetailPage at desktop and mobile widths, including the inline mobile header and sticky compact bar.',
     element: <RelationshipDetailPreviewPage />,
+  },
+  {
+    path: 'guide-binder',
+    label: 'Guide binder',
+    description: 'Paperclip guide assistant with the large intro state, docking transition, and docked corner state.',
+    element: <GuideBinderPreviewPage />,
   },
 ];
 

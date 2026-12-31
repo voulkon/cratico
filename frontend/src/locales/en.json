@@ -628,6 +628,75 @@
     "atLeastOneTime": "Select at least one digest time.",
     "back": "Back to notifications"
   },
+  "tour": {
+    "helpButton": "Show page guide",
+    "replay": "Show guide again",
+    "next": "Next",
+    "back": "Back",
+    "done": "Done",
+    "binder": {
+      "intro": "Hi! I can show you around. Click me.",
+      "label": "Show me around"
+    },
+    "home": {
+      "hero": {
+        "title": "Search and browse",
+        "body": "Use the search bar to find decisions, organizations, and people. The Browse button opens the full list."
+      },
+      "period": {
+        "title": "Choose the date period",
+        "body": "Change the period to update every dashboard section. You can also select a custom date range."
+      },
+      "controls": {
+        "title": "Your controls",
+        "body": "Open your Library, notifications, display settings, and this guide from here."
+      },
+      "featured": {
+        "title": "Start with top pairs",
+        "body": "The featured card shows the most active organization and entity pairs for the selected period."
+      }
+    },
+    "library": {
+      "tabs": {
+        "title": "All, favorites, and recent",
+        "body": "Switch tabs to filter your bookmarks by favorites or by recent visits."
+      },
+      "search": {
+        "title": "Search your library",
+        "body": "Type to filter bookmarks by title or notes."
+      },
+      "folders": {
+        "title": "Organize with folders",
+        "body": "Create folders here. Drag bookmarks into folders to keep them in order."
+      },
+      "footer": {
+        "title": "Open the full library",
+        "body": "Open the full library page for more space, or use the info button to see this guide again."
+      }
+    },
+    "notificationSettings": {
+      "email": {
+        "title": "Email notifications",
+        "body": "Turn email notifications on or off. In-app notifications stay on when this is off."
+      },
+      "mode": {
+        "title": "Email cadence",
+        "body": "Choose how often email arrives: every run, one daily digest, or one weekly digest."
+      },
+      "times": {
+        "title": "Digest times",
+        "body": "Select one or more hours. Each selected hour starts a new digest."
+      },
+      "ai": {
+        "title": "AI summaries",
+        "body": "Add an AI summary to each new notification batch."
+      },
+      "save": {
+        "title": "Save your changes",
+        "body": "Click Save settings to apply the new preferences."
+      }
+    }
+  },
   "dateRange": {
     "today": "Today",
     "yesterday": "Yesterday",

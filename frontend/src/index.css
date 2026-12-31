@@ -115,6 +115,14 @@
   --search-max-width: var(--content-max-width);
   --logo-stroke-surrounding: var(--text-color);
   --logo-stroke-column: var(--palette-primary);
+
+  /* Guide binder mascot — fixed illustration colors, same in all themes */
+  --guide-binder-wire-light: #e5e7eb;
+  --guide-binder-wire-dark: #6b7280;
+  --guide-binder-eye-bg: #ffffff;
+  --guide-binder-eye-outline: #9ca3af;
+  --guide-binder-pupil: #1f2937;
+  --guide-binder-line-edge: #ffffff;
 }
 
 /* Typography presets — ids and Google links live in constants/theme.json.
