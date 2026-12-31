@@ -65,6 +65,7 @@ const TopControls = ({
         {/* Collapse/Expand Toggle — always visible, right below the logo */}
         <button
           className="controls-collapse-toggle"
+          data-tour="controls-toggle"
           onClick={toggleCollapse}
           aria-label={isCollapsed ? 'Expand controls' : 'Collapse controls'}
           title={isCollapsed ? 'Expand controls' : 'Collapse controls'}

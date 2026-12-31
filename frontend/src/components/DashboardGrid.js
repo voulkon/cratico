@@ -79,6 +79,7 @@ const DashboardGrid = ({
         ` dashboard-grid--cols-${columns}` +
         (className ? ` ${className}` : '')
       }
+      data-tour="home-dashboard"
     >
       {header && (
         <div className="dashboard-grid-header">

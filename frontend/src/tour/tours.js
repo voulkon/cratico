@@ -2,29 +2,57 @@ export const TOURS = {
   home: {
     id: 'home',
     path: '/',
-    version: 1,
-    getSteps: (t) => [
-      {
-        target: '[data-tour="home-hero"]',
-        title: t('tour.home.hero.title'),
-        body: t('tour.home.hero.body'),
-      },
-      {
-        target: '[data-tour="home-date-range"]',
-        title: t('tour.home.period.title'),
-        body: t('tour.home.period.body'),
-      },
-      {
-        target: '[data-tour="top-controls"]',
-        title: t('tour.home.controls.title'),
-        body: t('tour.home.controls.body'),
-      },
-      {
-        target: '[data-tour="home-featured"]',
-        title: t('tour.home.featured.title'),
-        body: t('tour.home.featured.body'),
-      },
-    ],
+    version: 2,
+    getSteps: (t) => {
+      const steps = [
+        {
+          target: '[data-tour="home-search"]',
+          title: t('tour.home.search.title'),
+          body: t('tour.home.search.body'),
+        },
+        {
+          target: '[data-tour="home-browse"]',
+          title: t('tour.home.browse.title'),
+          body: t('tour.home.browse.body'),
+        },
+        {
+          target: '[data-tour="home-dashboard"]',
+          title: t('tour.home.dashboard.title'),
+          body: t('tour.home.dashboard.body'),
+        },
+      ];
+
+      const controlsCollapsed = Boolean(
+        document.querySelector('.top-controls-collapsible.collapsed')
+      );
+      if (controlsCollapsed) {
+        steps.push({
+          target: '[data-tour="controls-toggle"]',
+          title: t('tour.home.controlsOpen.title'),
+          body: t('tour.home.controlsOpen.body'),
+          advanceOn: 'click',
+          advanceDelay: 300,
+          popover: {
+            showButtons: ['previous', 'close'],
+          },
+        });
+      }
+
+      steps.push(
+        {
+          target: '[data-tour="top-controls"]',
+          title: t('tour.home.controls.title'),
+          body: t('tour.home.controls.body'),
+        },
+        {
+          target: '[data-tour="home-featured"]',
+          title: t('tour.home.featured.title'),
+          body: t('tour.home.featured.body'),
+        }
+      );
+
+      return steps;
+    },
   },
   library: {
     id: 'library',
@@ -50,6 +78,28 @@ export const TOURS = {
         target: '[data-tour="library-footer"]',
         title: t('tour.library.footer.title'),
         body: t('tour.library.footer.body'),
+      },
+    ],
+  },
+  notifications: {
+    id: 'notifications',
+    version: 1,
+    autoStart: true,
+    getSteps: (t) => [
+      {
+        target: '[data-tour="notifications-tabs"]',
+        title: t('tour.notifications.tabs.title'),
+        body: t('tour.notifications.tabs.body'),
+      },
+      {
+        target: '[data-tour="notifications-filters"]',
+        title: t('tour.notifications.filters.title'),
+        body: t('tour.notifications.filters.body'),
+      },
+      {
+        target: '[data-tour="notifications-list"]',
+        title: t('tour.notifications.list.title'),
+        body: t('tour.notifications.list.body'),
       },
     ],
   },

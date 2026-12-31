@@ -88,9 +88,13 @@ export const TourProvider = ({ children }) => {
         .filter((step) => document.querySelector(step.target))
         .map((step) => ({
           element: step.target,
+          ...(step.advanceOn !== undefined ? { advanceOn: step.advanceOn } : {}),
+          ...(step.advanceDelay !== undefined ? { advanceDelay: step.advanceDelay } : {}),
+          ...(step.waitForElement !== undefined ? { waitForElement: step.waitForElement } : {}),
           popover: {
             title: step.title,
             description: step.body,
+            ...(step.popover || {}),
           },
         }));
 

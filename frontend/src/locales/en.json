@@ -639,17 +639,25 @@
       "label": "Show me around"
     },
     "home": {
-      "hero": {
-        "title": "Search and browse",
-        "body": "Use the search bar to find decisions, organizations, and people. The Browse button opens the full list."
+      "search": {
+        "title": "Search",
+        "body": "Use the search bar to find decisions, organizations, and people."
       },
-      "period": {
-        "title": "Choose the date period",
-        "body": "Change the period to update every dashboard section. You can also select a custom date range."
+      "browse": {
+        "title": "Browse all",
+        "body": "Click Browse to see the full list of pages and items."
+      },
+      "dashboard": {
+        "title": "Your dashboard",
+        "body": "This dashboard shows key numbers for the selected period. Use the date selector at the top to change the period. Every section updates to match."
+      },
+      "controlsOpen": {
+        "title": "Open the controls",
+        "body": "Click this arrow to open your control buttons."
       },
       "controls": {
         "title": "Your controls",
-        "body": "Open your Library, notifications, display settings, and this guide from here."
+        "body": "From here you can open your profile, bookmarks, notifications, text size, and this guide."
       },
       "featured": {
         "title": "Start with top pairs",
@@ -672,6 +680,20 @@
       "footer": {
         "title": "Open the full library",
         "body": "Open the full library page for more space, or use the info button to see this guide again."
+      }
+    },
+    "notifications": {
+      "tabs": {
+        "title": "Alerts and subscriptions",
+        "body": "Use these tabs to see new alerts or your subscriptions."
+      },
+      "filters": {
+        "title": "Search and filter",
+        "body": "Use the search box and filters to find a subscription."
+      },
+      "list": {
+        "title": "Your subscriptions",
+        "body": "All your subscriptions appear here. Select one to view or change it."
       }
     },
     "notificationSettings": {

@@ -32,15 +32,18 @@ const HomeHero = () => {
         </div>
 
         <div className="hero-action-bar">
-          <SuperSearch
-            placeholder={t('homepage.searchPlaceholder')}
-            autoFocus={false}
-            showFullResults={true}
-            className="hero-super-search"
-            onActiveChange={setSearchExpanded}
-          />
+          <div className="hero-search" data-tour="home-search">
+            <SuperSearch
+              placeholder={t('homepage.searchPlaceholder')}
+              autoFocus={false}
+              showFullResults={true}
+              className="hero-super-search"
+              onActiveChange={setSearchExpanded}
+            />
+          </div>
           <button
             className="homepage-browse-btn"
+            data-tour="home-browse"
             onClick={() => navigate('/browse')}
             title={t('homepage.browse')}
             aria-label={t('homepage.browse')}

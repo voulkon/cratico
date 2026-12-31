@@ -12,6 +12,7 @@ import {
     dismissAllGroups,
 } from '../api/notifications';
 import { NOTIFICATION_CONFIG } from '../config/notifications';
+import { useAutoTour } from '../tour/TourContext';
 import LoadingState from './LoadingState';
 import SubscriptionCard from './SubscriptionCard';
 import './NotificationShared.css';
@@ -26,6 +27,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
     const navigate = useNavigate();
     const { t } = useTranslation();
     const { isSignedIn, isLoaded } = useAuth();
+    useAutoTour('notifications', isOpen);
     const sidebarRef = useRef(null);
     const resizeHandleRef = useRef(null);
 
@@ -317,7 +319,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                 </div>
 
                 {/* Tabs */}
-                <div className={`notification-tabs ${sidebarWidth < 360 ? 'stacked' : ''}`}>
+                <div className={`notification-tabs ${sidebarWidth < 360 ? 'stacked' : ''}`} data-tour="notifications-tabs">
                     <button
                         className={`notification-tab ${activeTab === 'notifications' ? 'active' : ''}`}
                         onClick={() => setActiveTab('notifications')}
@@ -342,7 +344,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                 {activeTab === 'subscriptions' && (
                     <div className="notification-content">
                         {/* Filters */}
-                        <div className="notification-filters">
+                        <div className="notification-filters" data-tour="notifications-filters">
                             <div className="notification-search">
                                 <input
                                     type="text"
@@ -392,7 +394,7 @@ export default function NotificationSidebar({ isOpen, onClose, onUnreadCountChan
                         </div>
 
                         {/* Subscriptions List */}
-                        <div className="notification-list">
+                        <div className="notification-list" data-tour="notifications-list">
                             {isLoading ? (
                                 <LoadingState message={t('notifications.loadingSubscriptions')} />
                             ) : filteredSubscriptions.length === 0 ? (

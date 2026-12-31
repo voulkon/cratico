@@ -3,7 +3,7 @@
   right: var(--spacing-lg);
   bottom: var(--spacing-lg);
   z-index: 999;
-  width: 60px;
+  width: clamp(44px, 4.2vw, 60px);
   transition:
     right var(--transition-slow),
     bottom var(--transition-slow),
@@ -15,14 +15,14 @@
 .guide-binder--hero {
   right: 50%;
   bottom: 24vh;
-  width: clamp(140px, 24vw, 176px);
+  width: clamp(88px, 13vw, 176px);
   transform: translateX(50%);
 }
 
 .guide-binder--docked {
   right: var(--spacing-lg);
   bottom: var(--spacing-lg);
-  width: 60px;
+  width: clamp(44px, 4.2vw, 60px);
   transform: translateX(0);
 }
 
@@ -244,20 +244,17 @@
   .guide-binder {
     right: var(--spacing-sm);
     bottom: var(--spacing-sm);
-    width: 52px;
   }
 
   .guide-binder--hero {
     right: 50%;
     bottom: 20vh;
-    width: clamp(120px, 40vw, 150px);
     transform: translateX(50%);
   }
 
   .guide-binder--docked {
     right: var(--spacing-sm);
     bottom: var(--spacing-sm);
-    width: 52px;
   }
 
   .guide-binder__bubble {
