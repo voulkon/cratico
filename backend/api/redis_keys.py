@@ -157,6 +157,13 @@ UNIFIED_AGGREGATE_CACHE_PARAMS = (
 WARMUP_STATUS_PREFIX = "warmup:"
 WARMUP_STATUS_TTL = 120  # 2 min — if warmup takes longer, something is wrong
 
+# Operational-day data anchor (public /api/system/data-anchor/)
+DATA_ANCHOR_CACHE_NS = "api:data_anchor"
+DATA_ANCHOR_LATEST_PUBLISH_DATE_KEY = (
+    f"{DATA_ANCHOR_CACHE_NS}:latest_publish_date"
+)
+DATA_ANCHOR_LATEST_PUBLISH_DATE_TTL = 60  # seconds
+
 FEATURE_FLAG_PREFIX = "feature_flag"
 
 # DRF token authentication cache (token hash -> resolved (user, token) pair)

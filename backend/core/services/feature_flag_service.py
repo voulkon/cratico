@@ -321,6 +321,19 @@ class FeatureFlagService:
             "category": "analytics",
             "requires_restart": False,
         },
+        "OPERATIONAL_DAY_START_HOUR": {
+            "name": "Operational Day Start Hour",
+            "description": "Local hour (Europe/Athens, 0-23) at which the data day "
+            "rolls over. Between midnight and this hour the previous calendar day "
+            "stays the active day, so analytics windows and the dashboard keep "
+            "showing the last complete day while the nightly import runs. "
+            "Default is 6 (06:00).",
+            "default": 6,
+            "env_var": "OPERATIONAL_DAY_START_HOUR",
+            "category": "analytics",
+            "requires_restart": False,
+            "value_type": "integer",
+        },
         "POST_IMPORT_NOTIFICATIONS_ENABLED": {
             "name": "Post-Import Notification Checks",
             "description": "After a global daily import, fan out and check all active "
