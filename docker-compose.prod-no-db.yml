@@ -106,6 +106,17 @@ services:
     networks:
       - internal
 
+  # One-shot chown of the Loki named volume so Loki can run as its non-root
+  # image user (10001) instead of root.
+  loki-init:
+    image: busybox:1.37.0
+    profiles: ["observability"]
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /loki && chown -R 10001:10001 /loki"]
+    volumes:
+      - loki_data:/loki
+    restart: "no"
+
   loki:
     image: grafana/loki:latest
     container_name: diavgeia_loki
@@ -117,9 +128,12 @@ services:
       - internal
     volumes:
       - loki_data:/loki
-      - ./docker/loki-config:/etc/loki
+      - ./docker/loki-config:/etc/loki:ro
     command: -config.file=/etc/loki/local-config.yaml
-    user: "0:0"  # run as root — volume is owned by root, otherwise mkdir fails
+    user: "10001:10001"
+    depends_on:
+      loki-init:
+        condition: service_completed_successfully
     healthcheck:
       # grafana/loki:latest is distroless (no shell, no wget).
       test: ["CMD", "/usr/bin/loki", "-version"]
@@ -127,14 +141,41 @@ services:
       timeout: 5s
       retries: 5
 
+  # Filtered, read-only Docker API proxy for promtail. Only the GET endpoints
+  # needed for container discovery and log streaming are allowed.
+  docker-socket-proxy-promtail:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: diavgeia_socket_proxy_promtail
+    profiles: ["observability"]
+    restart: always
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    command:
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=promtail'
+      - '-allowGET=(/v1\..{1,2})?/(_ping|version|info|containers/.*|networks.*|events.*)'
+      - '-allowHEAD=(/v1\..{1,2})?/_ping'
+      - '-watchdoginterval=3600'
+      - '-stoponwatchdog'
+    expose:
+      - "2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
   promtail:
     image: grafana/promtail:latest
     container_name: diavgeia_promtail
     profiles: ["observability"]
     restart: always
     volumes:
-      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     # NOTE: with `-config.expand-env=true`, every regex capture group in a
     # relabel `replacement:` MUST be written as `$${1}` (otherwise env
@@ -145,6 +186,7 @@ services:
       - internal
     depends_on:
       - loki
+      - docker-socket-proxy-promtail
 
   grafana:
     image: grafana/grafana:latest
@@ -247,21 +289,10 @@ services:
       dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_backend
     restart: always
-    volumes:
-      # Optional: Bind mounts for hot-fixing production without rebuild (use with caution)
-      # In true immutable prod, remove these bind mounts.
-      - ./backend/api:/code/api
-      - ./backend/core:/code/core
-      - ./backend/diavgeia_project:/code/diavgeia_project
-      - ./backend/docs:/code/docs
-      - ./backend/sql_queries:/code/sql_queries
-      - ./backend/templates:/code/templates
-      - ./backend/users:/code/users
-      - ./backend/version:/code/version
-      - ./backend/manage.py:/code/manage.py
-      - ./backend/pyproject.toml:/code/pyproject.toml
-      - ./backend/poetry.lock:/code/poetry.lock
-      - ./backend/Makefile:/code/Makefile
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "8000"
     environment:
@@ -332,7 +363,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_CONTROL_CPUS:-0.5}"
     mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -365,7 +400,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_IMPORT_CPUS:-1.0}"
     mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-2560m}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -398,7 +437,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_HEAVY_CPUS:-3.0}"
     mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-4g}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -431,7 +474,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_RECOVERY_CPUS:-1.0}"
     mem_limit: "${WORKER_RECOVERY_MEM_LIMIT:-2g}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -462,6 +509,10 @@ services:
     # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh (which
     # ignores CMD and boots gunicorn), so beat must override the entrypoint.
     entrypoint: ["/code/beat_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -488,6 +539,10 @@ services:
     # ignores CMD and boots gunicorn. Override it so Flower actually starts.
     entrypoint: ["celery"]
     command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     expose:
@@ -504,16 +559,46 @@ services:
   # `restart: always` never restarts an unhealthy container.  autoheal
   # restarts containers labelled `autoheal=true` when their healthcheck fails
   # (i.e. when the Celery consumer is dead but the process is still Up).
+  # autoheal 1.1.0 only speaks plain HTTP over a Unix socket, so the filtered
+  # proxy exposes a proxied socket in a private tmpfs volume instead of the
+  # real docker.sock. The allowlist permits listing containers and calling
+  # restart on a container id only (no create/exec/bind-mount endpoints).
+  docker-socket-proxy-autoheal:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: diavgeia_socket_proxy_autoheal
+    restart: always
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    command:
+      - '-proxysocketendpoint=/socket/proxy.sock'
+      - '-proxysocketendpointfilemode=0600'
+      - '-allowGET=(/v1\..{1,2})?/containers/json'
+      - '-allowPOST=(/v1\..{1,2})?/containers/[0-9a-f]{12,64}/restart'
+      - '-watchdoginterval=3600'
+      - '-stoponwatchdog'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker_socket_autoheal:/socket
+
   autoheal:
-    image: willfarrell/autoheal:latest
+    image: willfarrell/autoheal:1.1.0
     container_name: diavgeia_autoheal
     restart: always
     environment:
       - AUTOHEAL_CONTAINER_LABEL=autoheal
       - AUTOHEAL_INTERVAL=30
       - AUTOHEAL_START_PERIOD=120
+      - DOCKER_SOCK=/socket/proxy.sock
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - docker_socket_autoheal:/socket
+    depends_on:
+      - docker-socket-proxy-autoheal
     networks:
       - internal
 
@@ -526,6 +611,10 @@ services:
         # No REACT_APP_CLERK_PUBLISHABLE_KEY: the backend advertises auth
         # methods + the publishable key at runtime via /api/system/config/auth/
         REACT_APP_API_URL: ${REACT_APP_API_URL}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       # Internal-only alias, same reasoning as backend-internal above.
       internal:
@@ -542,6 +631,10 @@ services:
       # Mounted as an envsubst template: the nginx entrypoint renders
       # ${CANONICAL_DOMAIN} / ${LEGACY_REDIRECT_FROM} into conf.d/default.conf.
       - ./nginx/default.conf:/etc/nginx/templates/default.conf.template:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "80"
     # NOTE: jaeger is intentionally NOT a dependency — it's behind the
@@ -608,6 +701,13 @@ volumes:
     driver: local
   prometheus_data:
     driver: local
+  # Private tmpfs holding the filtered proxied socket for autoheal only.
+  docker_socket_autoheal:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1k,uid=0,gid=0,mode=0700,noexec
 
 networks:
   # Internal service-to-service traffic. Compose names this

@@ -100,6 +100,17 @@ services:
     networks:
       - diavgeia-net
 
+  # One-shot chown of the Loki named volume so Loki can run as its non-root
+  # image user (10001) instead of root.
+  loki-init:
+    image: busybox:1.37.0
+    profiles: ["observability"]
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /loki && chown -R 10001:10001 /loki"]
+    volumes:
+      - loki_data:/loki
+    restart: "no"
+
   loki:
     image: grafana/loki:latest
     container_name: diavgeia_loki
@@ -110,9 +121,12 @@ services:
       - diavgeia-net
     volumes:
       - loki_data:/loki
-      - ./docker/loki-config:/etc/loki
+      - ./docker/loki-config:/etc/loki:ro
     command: -config.file=/etc/loki/local-config.yaml
-    user: "0:0"  # run as root — volume is owned by root, otherwise mkdir fails
+    user: "10001:10001"
+    depends_on:
+      loki-init:
+        condition: service_completed_successfully
     healthcheck:
       # grafana/loki:latest is distroless (no shell, no wget).
       test: ["CMD", "/usr/bin/loki", "-version"]
@@ -120,19 +134,46 @@ services:
       timeout: 5s
       retries: 5
 
+  # Filtered, read-only Docker API proxy for promtail. Only the GET endpoints
+  # needed for container discovery and log streaming are allowed.
+  docker-socket-proxy-promtail:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: diavgeia_socket_proxy_promtail
+    profiles: ["observability"]
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    command:
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=promtail'
+      - '-allowGET=(/v1\..{1,2})?/(_ping|version|info|containers/.*|networks.*|events.*)'
+      - '-allowHEAD=(/v1\..{1,2})?/_ping'
+      - '-watchdoginterval=3600'
+      - '-stoponwatchdog'
+    expose:
+      - "2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - diavgeia-net
+
   promtail:
     image: grafana/promtail:latest
     container_name: diavgeia_promtail
     profiles: ["observability"]
     volumes:
-      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     command: -config.file=/etc/promtail/config.yml -config.expand-env=true
     networks:
       - diavgeia-net
     depends_on:
       - loki
+      - docker-socket-proxy-promtail
 
   grafana:
     image: grafana/grafana:latest
@@ -218,19 +259,10 @@ services:
       context: .
       dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_backend
-    volumes:
-      - ./backend/api:/code/api
-      - ./backend/core:/code/core
-      - ./backend/diavgeia_project:/code/diavgeia_project
-      - ./backend/docs:/code/docs
-      - ./backend/sql_queries:/code/sql_queries
-      - ./backend/templates:/code/templates
-      - ./backend/users:/code/users
-      - ./backend/version:/code/version
-      - ./backend/manage.py:/code/manage.py
-      - ./backend/pyproject.toml:/code/pyproject.toml
-      - ./backend/poetry.lock:/code/poetry.lock
-      - ./backend/Makefile:/code/Makefile
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "8000"
     environment:
@@ -289,13 +321,15 @@ services:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_control
     restart: always
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     cpus: "${WORKER_CONTROL_CPUS:-0.5}"
     mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
     networks:
       - diavgeia-net
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -325,13 +359,15 @@ services:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_import
     restart: always
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     cpus: "${WORKER_IMPORT_CPUS:-1.0}"
     mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-2560m}"
     networks:
       - diavgeia-net
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -361,13 +397,15 @@ services:
         LIGHT_WORKER: ${LIGHT_WORKER:-false}
     container_name: diavgeia_worker_heavy
     restart: always
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     cpus: "${WORKER_HEAVY_CPUS:-3.0}"
     mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-4g}"
     networks:
       - diavgeia-net
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -400,11 +438,13 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_RECOVERY_CPUS:-1.0}"
     mem_limit: "${WORKER_RECOVERY_MEM_LIMIT:-2g}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - diavgeia-net
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -434,10 +474,12 @@ services:
     # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh (which
     # ignores CMD and boots gunicorn), so beat must override the entrypoint.
     entrypoint: ["/code/beat_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - diavgeia-net
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -461,12 +503,14 @@ services:
     # ignores CMD and boots gunicorn. Override it so Flower actually starts.
     entrypoint: ["celery"]
     command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - diavgeia-net
     expose:
       - "5555"
-    volumes:
-      - ./backend:/code
     depends_on:
       db:
         condition: service_started
@@ -488,6 +532,10 @@ services:
         # No REACT_APP_CLERK_PUBLISHABLE_KEY: the backend advertises auth
         # methods + the publishable key at runtime via /api/system/config/auth/
         REACT_APP_API_URL: ${REACT_APP_API_URL}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       # Internal-only alias, same reasoning as backend-internal above.
       diavgeia-net:
@@ -503,6 +551,10 @@ services:
       # Mounted as an envsubst template: the nginx entrypoint renders
       # ${CANONICAL_DOMAIN} / ${LEGACY_REDIRECT_FROM} into conf.d/default.conf.
       - ./nginx/default.conf:/etc/nginx/templates/default.conf.template:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "80"
     # NOTE: jaeger is intentionally NOT a dependency — it's behind the
