@@ -15,15 +15,18 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 
-from admin_custom.sites import admin_site
-from api.views.version import version_check
-from diavgeia_project.settings.base import ENABLE_SILK
+from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
+
+from admin_custom.sites import admin_site
+from api.sitemaps import CompanySitemap, OrganizationSitemap, StaticSitemap
+from api.views.version import version_check
+from diavgeia_project.settings.base import ENABLE_SILK
 
 # Define schema_view FIRST before using it
 # Note: API docs should always be publicly accessible
@@ -64,3 +67,18 @@ if ENABLE_SILK:
     urlpatterns += [
         path(f"{GLOBAL_URL_PREFIX}silk/", include("silk.urls", namespace="silk")),
     ]
+
+sitemaps = {
+    "static": StaticSitemap,
+    "organizations": OrganizationSitemap,
+    "companies": CompanySitemap,
+}
+
+urlpatterns += [
+    path(
+        "sitemap.xml",
+        sitemap,
+        {"sitemaps": sitemaps},
+        name="django.contrib.sitemaps.views.sitemap",
+    ),
+]
