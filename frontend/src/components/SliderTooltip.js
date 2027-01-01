@@ -18,7 +18,7 @@ const SliderTooltip = ({
     ? Math.min(Math.max(position.x, TOOLTIP_EDGE), viewportWidth - TOOLTIP_EDGE)
     : position.x;
 
-  const countLabel = activityHover
+  const countLabel = activityHover && activityHover.count != null
     ? (activityHover.count === 1
       ? t('exploration.decisionCountOne')
       : t('exploration.decisionCountMany', { count: activityHover.count }))
@@ -34,8 +34,10 @@ const SliderTooltip = ({
       {activityHover && (
         <div className="tooltip-activity">
           <div className="activity-period">{activityHover.label}</div>
-          <div className="activity-stats">
-            <span className="activity-count">{countLabel}</span>
+          <div className={`activity-stats${countLabel ? '' : ' activity-stats--single'}`}>
+            {countLabel && (
+              <span className="activity-count">{countLabel}</span>
+            )}
             <span className="activity-amount">{formatAmount(activityHover.amount)}</span>
           </div>
         </div>

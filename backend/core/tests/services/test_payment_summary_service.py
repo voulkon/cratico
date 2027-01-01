@@ -209,8 +209,8 @@ def test_rollup_read_path_uses_scope_tables():
         assert "core_organizationpaymentsummary" in sql
         assert "core_relationshipamountsummary" not in sql
         assert org_result["payments_chart"]["data"] == [
-            {"period": "2026-01-01", "amount": 100.0},
-            {"period": "2026-03-01", "amount": 200.0},
+            {"period": "2026-01-15", "amount": 100.0},
+            {"period": "2026-03-15", "amount": 200.0},
         ]
 
         with CaptureQueriesContext(connection) as ctx:
@@ -221,7 +221,7 @@ def test_rollup_read_path_uses_scope_tables():
         sql = "\n".join(q["sql"] for q in ctx.captured_queries)
         assert "core_entitypaymentsummary" in sql
         assert entity_result["payments_chart"]["data"] == [
-            {"period": "2026-01-01", "amount": 100.0}
+            {"period": "2026-01-15", "amount": 100.0}
         ]
 
         with CaptureQueriesContext(connection) as ctx:
@@ -235,7 +235,7 @@ def test_rollup_read_path_uses_scope_tables():
         sql = "\n".join(q["sql"] for q in ctx.captured_queries)
         assert "core_pairpaymentsummary" in sql
         assert pair_result["payments_chart"]["data"] == [
-            {"period": "2026-01-01", "amount": 100.0}
+            {"period": "2026-01-15", "amount": 100.0}
         ]
     finally:
         flag.delete()
@@ -264,3 +264,31 @@ def test_rebuild_command_runs_for_date_scope():
     assert EntityPaymentSummary.objects.count() == 2
     assert OrganizationPaymentSummary.objects.count() == 3
     assert PairPaymentSummary.objects.count() == 3
+
+def test_payment_chart_uses_daily_granularity(monkeypatch):
+    from core.services import decision_projections as projections
+
+    class FakeRollup:
+        def values_list(self, *args):
+            return [
+                (date(2024, 1, 15), Decimal("10.00")),
+                (date(2025, 2, 3), Decimal("5.00")),
+            ]
+
+    monkeypatch.setattr(
+        projections, "_payment_rollup_qs", lambda **kwargs: FakeRollup()
+    )
+    monkeypatch.setattr(
+        projections.feature_flags, "is_enabled", lambda key: True
+    )
+
+    chart = projections._build_payment_chart(
+        {"organization_id": "6"}, "year", "issue_date_year"
+    )
+
+    assert chart["granularity"] == "day"
+    assert [item["period"] for item in chart["data"]] == [
+        "2024-01-15",
+        "2025-02-03",
+    ]
+    assert chart["stats"]["total_amount"] == 15.0

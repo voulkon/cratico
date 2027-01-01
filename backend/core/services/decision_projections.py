@@ -1047,10 +1047,10 @@ def _build_payment_chart(payment_scope, granularity, period_column):
         rollup_qs = _payment_rollup_qs(**scope_kwargs)
         if rollup_qs is None:
             return None
-        return _build_payment_chart_from_rollup(rollup_qs, granularity)
+        return _build_payment_chart_from_rollup(rollup_qs, "day")
     summary_qs = payment_summary_qs(**scope_kwargs)
     return _build_payment_chart_from_summary(
-        summary_qs, granularity, period_column
+        summary_qs, "day", "issue_date_day"
     )
 
 

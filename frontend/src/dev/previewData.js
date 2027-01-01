@@ -95,22 +95,27 @@ export const PREVIEW_MULTI_YEAR_ACTIVITY_CHART = {
   ],
 };
 
+const MULTI_YEAR_PAYMENT_VALUES = [
+  ['2016', 45000],
+  ['2017', 90000],
+  ['2018', 120000],
+  ['2019', 180000],
+  ['2020', 150000],
+  ['2021', 240000],
+  ['2022', 110000],
+  ['2023', 280000],
+  ['2024', 310000],
+  ['2025', 390000],
+  ['2026', 265000],
+];
+
 export const PREVIEW_MULTI_YEAR_PAYMENTS_CHART = {
-  granularity: 'year',
+  granularity: 'month',
   stats: { max_amount: 390000, total_amount: 1980000 },
-  data: [
-    { period: '2016', count: 1, amount: 45000 },
-    { period: '2017', count: 1, amount: 90000 },
-    { period: '2018', count: 1, amount: 120000 },
-    { period: '2019', count: 2, amount: 180000 },
-    { period: '2020', count: 1, amount: 150000 },
-    { period: '2021', count: 2, amount: 240000 },
-    { period: '2022', count: 1, amount: 110000 },
-    { period: '2023', count: 2, amount: 280000 },
-    { period: '2024', count: 2, amount: 310000 },
-    { period: '2025', count: 2, amount: 390000 },
-    { period: '2026', count: 1, amount: 265000 },
-  ],
+  data: MULTI_YEAR_PAYMENT_VALUES.map(([year, amount]) => ({
+    period: `${year}-06-01`,
+    amount,
+  })),
 };
 
 export const PREVIEW_ORGANIZATION = {
