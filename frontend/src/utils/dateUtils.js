@@ -18,6 +18,55 @@ export const toLocalISODate = (d) => {
   return `${y}-${m}-${day}`;
 };
 
+// The data day starts at the operational day-start hour (06:00 Athens on the
+// server), not at local midnight.  Used as the local fallback until the
+// server's /system/data-anchor/ value arrives.
+export const DEFAULT_OPERATIONAL_DAY_START_HOUR = 6;
+
+// Inverse of toLocalISODate.  Returns null for malformed or impossible dates
+// (e.g. 2026-02-31 must not silently roll over to March).
+export const fromLocalISODate = (value) => {
+  if (!value || typeof value !== 'string') return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return null;
+  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (Number.isNaN(date.getTime())) return null;
+  return toLocalISODate(date) === value ? date : null;
+};
+
+export const startOfLocalDay = (date) =>
+  new Date(date.getFullYear(), date.getMonth(), date.getDate());
+
+/**
+ * Active data day for a local clock value: the calendar day before the
+ * day-start hour, else today.
+ */
+export const operationalAnchor = (
+  now = new Date(),
+  dayStartHour = DEFAULT_OPERATIONAL_DAY_START_HOUR
+) => {
+  const anchor = startOfLocalDay(now);
+  if (now.getHours() < dayStartHour) {
+    anchor.setDate(anchor.getDate() - 1);
+  }
+  return anchor;
+};
+
+// JS setMonth/setFullYear overflow at month ends (31 Mar - 1 month → 3 Mar);
+// the backend clamps instead (31 Mar - 1 month → 28 Feb).  Clamp so both sides
+// agree.
+export const subtractCalendarMonths = (date, months) => {
+  const first = new Date(date.getFullYear(), date.getMonth() - months, 1);
+  const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(date.getDate(), lastDay));
+};
+
+export const subtractCalendarYears = (date, years) => {
+  const year = date.getFullYear() - years;
+  const lastDay = new Date(year, date.getMonth() + 1, 0).getDate();
+  return new Date(year, date.getMonth(), Math.min(date.getDate(), lastDay));
+};
+
 export const createDateRangeUtils = () => {
   const currentYear = new Date().getFullYear();
   const currentMonth = new Date().getMonth();

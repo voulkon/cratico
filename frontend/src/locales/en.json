@@ -757,7 +757,9 @@
     "scrollLeft": "Scroll periods left",
     "scrollRight": "Scroll periods right",
     "startDate": "Start date",
-    "endDate": "End date"
+    "endDate": "End date",
+    "showingPreviousDay": "No decisions published yet today — showing {date}",
+    "noDataYet": "No decisions published for {date} yet"
   },
   "companyPersonsTable": {
     "sectionTitle": "Administration / Representatives",

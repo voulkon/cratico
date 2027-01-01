@@ -8,7 +8,15 @@ import './DateRangeSelector.css';
 const DateRangeSelector = ({ className = '' }) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { period, setPeriod, dateRange, setCustomRange } = useDateRange();
+  const {
+    period,
+    setPeriod,
+    dateRange,
+    setCustomRange,
+    anchorDate,
+    showingPreviousDay,
+    anchorHasData,
+  } = useDateRange();
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [displayStartDate, setDisplayStartDate] = useState('');
@@ -310,6 +318,13 @@ const DateRangeSelector = ({ className = '' }) => {
 
   return (
     <div className={`date-range-selector ${className}`}>
+      {anchorDate && (showingPreviousDay || anchorHasData === false) && (
+        <div className="date-range-anchor-note" role="status">
+          {showingPreviousDay
+            ? t('dateRange.showingPreviousDay', { date: formatDateForDisplay(anchorDate) })
+            : t('dateRange.noDataYet', { date: formatDateForDisplay(anchorDate) })}
+        </div>
+      )}
       <div className="date-range-toolbar">
         <div className={`period-buttons-wrap ${periodScroll.left || periodScroll.right ? 'period-buttons-wrap--scrollable' : ''}`}>
           {periodScroll.left && (
