@@ -2,13 +2,13 @@
 /**
  * check-theme-defaults.js
  *
- * Verifies that the pre-paint theme script in public/index.html resolves
+ * Verifies that the pre-paint theme script in public/theme-init.js resolves
  * themes/palettes exactly like src/constants/theme.json says it should
  * (ids, defaults, and system-mode counterparts).
  *
- * The inline script cannot import the JSON (it runs before the bundle), so it
- * is a hand-maintained copy. This check executes that copy in a sandbox with
- * a stubbed localStorage/document/matchMedia and compares the resulting
+ * The standalone script cannot import the JSON (it runs before the bundle), so
+ * it is a hand-maintained copy. This check executes it in a sandbox with a
+ * stubbed localStorage/document/matchMedia and compares the resulting
  * data-theme / data-palette attributes.
  *
  * Usage:
@@ -26,20 +26,17 @@ const vm = require('vm');
 const ROOT = path.resolve(__dirname, '..');
 const DEFAULTS = require(path.join(ROOT, 'src', 'constants', 'theme.json'));
 const INDEX_HTML = path.join(ROOT, 'public', 'index.html');
+const THEME_SCRIPT = path.join(ROOT, 'public', 'theme-init.js');
 
 const html = fs.readFileSync(INDEX_HTML, 'utf8');
-
-const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(
-  (match) => match[1]
-);
-const themeScript = inlineScripts.find((script) => script.includes('data-theme'));
-
-if (!themeScript) {
+if (!html.includes('theme-init.js')) {
   console.error(
-    'check-theme-defaults: could not find the inline theme script in public/index.html'
+    'check-theme-defaults: public/index.html must load theme-init.js'
   );
   process.exit(1);
 }
+
+const themeScript = fs.readFileSync(THEME_SCRIPT, 'utf8');
 
 function runInlineScript({ storage = {}, prefersDark = false } = {}) {
   const store = new Map(Object.entries(storage));

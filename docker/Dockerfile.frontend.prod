@@ -11,6 +11,10 @@ ARG REACT_APP_API_URL
 # Make it available as an environment variable
 ENV REACT_APP_API_URL=$REACT_APP_API_URL
 
+# Keep the webpack runtime in an external script so the SPA CSP can forbid
+# inline scripts (see nginx/snippets/frontend-csp.conf).
+ENV INLINE_RUNTIME_CHUNK=false
+
 # Install dependencies
 COPY frontend/package.json frontend/package-lock.json* ./
 RUN npm ci
