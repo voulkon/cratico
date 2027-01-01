@@ -458,31 +458,9 @@ const AFMEntityDetailPage = () => {
           <span className="entity-title-topbar">
             {entity.name || t('afmEntityDetail.unknownEntity')}
           </span>
+          <span className="entity-afm">AFM: {entity.afm}</span>
         </div>
       </TopBarSlot>
-
-      {/* Header Section */}
-      <div className="entity-header">
-        <div className="entity-activity-period">
-          <span className="entity-afm">AFM: {entity.afm}</span>
-          <span className="activity-label">{t('afmEntityDetail.activeFrom')}</span>
-          <span className="activity-date">
-            {new Date(entity.first_seen).toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric'
-            })}
-          </span>
-          <span className="activity-separator">—</span>
-          <span className="activity-date">
-            {new Date(entity.last_seen).toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric'
-            })}
-          </span>
-        </div>
-      </div>
 
       {/* Date range slider - Collapsible */}
       {timeRange && entityDateRange?.has_data && (

@@ -10,17 +10,6 @@
   min-height: 100vh;
 }
 
-.entity-header {
-  margin-bottom: var(--spacing-xxxl);
-}
-
-.entity-title {
-  font-size: var(--font-xxl);
-  margin: var(--spacing-md) 0;
-  line-height: 1.3;
-  color: var(--accent-text, var(--palette-primary));
-}
-
 /* Top-bar entity header (rendered via TopBarSlot portal) */
 .entity-header-topbar {
   display: flex;
@@ -55,23 +44,8 @@
   font-family: var(--font-mono);
   font-size: var(--font-xs);
   color: var(--muted-text);
-  margin-right: var(--spacing-sm);
-}
-
-.activity-label {
-  font-weight: var(--font-bold);
-}
-
-.activity-date {
-  font-family: var(--font-mono);
-  background: var(--hover-bg);
-  padding: var(--spacing-xs) var(--spacing-sm);
-  border-radius: var(--radius-sm);
-}
-
-.activity-separator {
-  color: var(--accent-text, var(--palette-primary));
-  font-weight: var(--font-bold);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .statistics-grid {
@@ -489,10 +463,6 @@
 
   .statistics-grid {
     grid-template-columns: 1fr;
-  }
-
-  .entity-title {
-    font-size: var(--font-xl);
   }
 
   .roles-grid {
