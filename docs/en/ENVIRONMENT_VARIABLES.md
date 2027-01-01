@@ -257,6 +257,12 @@ Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
 | `AUTH_THROTTLE_VERIFY_EMAIL` | No | `20/15m` | Email verification attempts per IP and per token |
 | `AUTH_THROTTLE_VERIFY_RESET_TOKEN` | No | `20/15m` | Reset-token checks per IP and per token |
 
+### Auth Token Lifetime
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AUTH_TOKEN_TTL_SECONDS` | No | `2592000` (30 days) | Absolute lifetime of a DRF auth token. Expired tokens return 401 and are rotated on the next login. Set `0` to disable expiry. |
+
 ### Basic Authentication
 
 | Variable | Required | Default | Description |

@@ -14,6 +14,12 @@ USE_CLERK_AUTH = os.getenv("USE_CLERK_AUTH", "False").lower() == "true"
 # Short enough that is_active/token deletions converge quickly.
 TOKEN_AUTH_CACHE_TTL = int(os.getenv("TOKEN_AUTH_CACHE_TTL", "60"))
 
+# Absolute lifetime of a DRF auth token (seconds). Tokens older than this are
+# rejected and rotated on the next login. Default: 30 days.
+AUTH_TOKEN_TTL_SECONDS = int(
+    os.getenv("AUTH_TOKEN_TTL_SECONDS", str(30 * 24 * 60 * 60))
+)
+
 # Build authentication classes list.
 # TokenAuthentication is first so an explicit Bearer token always wins
 # over a residual session cookie (avoids stale-session cross-user issues).
