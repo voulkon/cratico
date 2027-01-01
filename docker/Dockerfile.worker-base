@@ -57,6 +57,13 @@ RUN apt-get purge -y gcc g++ make && \
     apt-get autoremove -y && \
     rm -rf /root/.cache/pip /root/.cache/pypoetry
 
+# Create a non-root user for the application (same UID/GID as Dockerfile.worker)
+RUN groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app \
+    && chown -R app:app /code
+
+USER app
+
 # Set working directory for the final application
 WORKDIR /code
 # Trigger build

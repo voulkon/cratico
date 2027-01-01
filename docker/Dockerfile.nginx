@@ -6,4 +6,12 @@ COPY nginx/local.nginx.conf /etc/nginx/conf.d/default.conf
 # Trusted-proxy / forwarding-header and security-header snippets included by the server configs
 COPY nginx/snippets /etc/nginx/snippets
 
+# nginx runs unprivileged: it needs to write the rendered template config, its
+# cache and its pid file. Docker allows non-root binding of port 80 without caps.
+RUN chown -R nginx:nginx /etc/nginx/conf.d /var/cache/nginx \
+    && touch /var/run/nginx.pid \
+    && chown nginx:nginx /var/run/nginx.pid
+
+USER nginx
+
 EXPOSE 80
