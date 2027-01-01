@@ -67,7 +67,11 @@ def relationship_date_range_api(request, afm, orgUid):
             )
 
             result = compute_relationship_date_range(
-                relationship_summary_qs(afm, orgUid)
+                relationship_summary_qs(afm, orgUid),
+                payment_scope={
+                    "organization_id": orgUid,
+                    "afm": afm,
+                },
             )
         else:
             decisions_qs = _get_relationship_decisions_qs(afm, orgUid)
@@ -76,7 +80,13 @@ def relationship_date_range_api(request, afm, orgUid):
             # date-range metadata, activity chart, and granularity logic).
             from core.services.decision_projections import compute_date_range
 
-            result = compute_date_range(decisions_qs)
+            result = compute_date_range(
+                decisions_qs,
+                payment_scope={
+                    "organization_id": orgUid,
+                    "afm": afm,
+                },
+            )
 
         if not result["has_data"]:
             result["message"] = (

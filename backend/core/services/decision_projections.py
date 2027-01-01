@@ -29,6 +29,7 @@ from django.db.models import Count, Exists, OuterRef, Prefetch, QuerySet, Window
 from django.db.models.functions import Coalesce
 from django.utils.functional import cached_property
 
+from core.constants.act_types import PAYMENT_DECISION_TYPE_UID
 from core.services.decision_facets import (
     amount_sum_excluding_kae,
     calculated_amount_expression,
@@ -36,7 +37,7 @@ from core.services.decision_facets import (
     effective_linked_amount_sum,
     parse_sort_by,
 )
-from core.services.feature_flag_service import use_amount_summaries
+from core.services.feature_flag_service import feature_flags, use_amount_summaries
 
 # Columns the default card serializer reads; ``.only()`` keeps the wide
 # DocumentExtraction columns off the list query.
@@ -60,6 +61,93 @@ DEFAULT_LIST_ONLY_FIELDS = (
 # ---------------------------------------------------------------------------
 
 _SUMMARY_FIELD = "amount_summary__total_amount"
+
+
+def _resolve_entity_id(*, entity_id=None, afm=None):
+    if entity_id is not None:
+        return entity_id
+    if not afm:
+        return None
+    from core.models.entities import AFMEntity
+
+    return (
+        AFMEntity.objects.filter(afm=afm)
+        .values_list("id", flat=True)
+        .first()
+    )
+
+
+def payment_summary_qs(
+    *,
+    organization_id: Optional[str] = None,
+    entity_id: Optional[int] = None,
+    afm: Optional[str] = None,
+    start_date=None,
+    end_date=None,
+):
+    """Relationship-summary rows for payment (Β.2.2) decisions."""
+    from core.models.amount_summaries import RelationshipAmountSummary
+
+    qs = RelationshipAmountSummary.objects.filter(
+        decision_type_id=PAYMENT_DECISION_TYPE_UID
+    )
+    if organization_id:
+        qs = qs.filter(organization_id=organization_id)
+    if afm:
+        resolved_id = _resolve_entity_id(afm=afm)
+        if resolved_id is None:
+            return qs.none()
+        entity_id = resolved_id
+    if entity_id is not None:
+        qs = qs.filter(entity_id=entity_id)
+    if start_date is not None:
+        qs = qs.filter(issue_date_day__gte=start_date)
+    if end_date is not None:
+        qs = qs.filter(issue_date_day__lte=end_date)
+    return qs
+
+
+def _payment_rollup_qs(
+    *,
+    organization_id=None,
+    entity_id=None,
+    afm=None,
+    start_date=None,
+    end_date=None,
+):
+    """Daily payment rollup rows for a page scope."""
+    from core.models.payment_summaries import (
+        EntityPaymentSummary,
+        OrganizationPaymentSummary,
+        PairPaymentSummary,
+    )
+
+    has_entity_scope = entity_id is not None or afm is not None
+    resolved_entity_id = entity_id
+    if afm is not None and resolved_entity_id is None:
+        resolved_entity_id = _resolve_entity_id(afm=afm)
+
+    if organization_id and has_entity_scope:
+        qs = PairPaymentSummary.objects.filter(organization_id=organization_id)
+        if resolved_entity_id is None:
+            return qs.none()
+        qs = qs.filter(entity_id=resolved_entity_id)
+    elif organization_id:
+        qs = OrganizationPaymentSummary.objects.filter(
+            organization_id=organization_id
+        )
+    elif has_entity_scope:
+        if resolved_entity_id is None:
+            return EntityPaymentSummary.objects.none()
+        qs = EntityPaymentSummary.objects.filter(entity_id=resolved_entity_id)
+    else:
+        return None
+
+    if start_date is not None:
+        qs = qs.filter(issue_date_day__gte=start_date)
+    if end_date is not None:
+        qs = qs.filter(issue_date_day__lte=end_date)
+    return qs
 
 
 def _summary_total(field: str = _SUMMARY_FIELD):
@@ -865,19 +953,122 @@ def compute_statistics(
 # ---------------------------------------------------------------------------
 
 
-def _build_date_range_response(earliest, latest, granularity, activity_data):
+def _period_columns_for_span(span_days):
+    if span_days <= 31:
+        return "day", "issue_date_day"
+    if span_days <= 1825:
+        return "month", "issue_date_month"
+    return "year", "issue_date_year"
+
+
+def _period_string(period_val, granularity):
+    if period_val is None:
+        return None
+    if granularity == "year":
+        return str(period_val)
+    return period_val.isoformat() if hasattr(period_val, "isoformat") else str(period_val)
+
+
+def _payment_chart_payload(chart_data, granularity):
+    total_amount = sum(item["amount"] for item in chart_data)
+    amounts = [item["amount"] for item in chart_data if item["amount"] > 0]
+    return {
+        "data": chart_data,
+        "granularity": granularity,
+        "stats": {
+            "max_amount": max(amounts) if amounts else 0,
+            "total_amount": total_amount,
+            "periods_with_payments": len(amounts),
+            "total_periods": len(chart_data),
+        },
+    }
+
+
+def _build_payment_chart_from_summary(summary_qs, granularity, period_column):
+    """Shape Β.2.2 payment amounts from relationship-summary rows."""
+    rows = (
+        summary_qs.annotate(period=models.F(period_column))
+        .values("period")
+        .annotate(total_amount=_summary_total("total_amount"))
+        .order_by("period")
+    )
+    chart_data = []
+    for item in rows:
+        period_str = _period_string(item["period"], granularity)
+        if period_str is None:
+            continue
+        amount_val = float(item["total_amount"] or 0)
+        if amount_val == 0:
+            continue
+        chart_data.append({"period": period_str, "amount": amount_val})
+    return _payment_chart_payload(chart_data, granularity)
+
+
+def _build_payment_chart_from_rollup(rollup_qs, granularity):
+    """Group daily rollup rows into day, month, or year buckets."""
+    totals = {}
+    for day, amount in rollup_qs.values_list(
+        "issue_date_day", "total_amount"
+    ):
+        if day is None:
+            continue
+        amount_val = amount or Decimal("0")
+        if amount_val == 0:
+            continue
+        if granularity == "day":
+            key = day
+        elif granularity == "month":
+            key = day.replace(day=1)
+        else:
+            key = day.year
+        totals[key] = totals.get(key, Decimal("0")) + amount_val
+
+    chart_data = []
+    for key in sorted(totals):
+        period_str = _period_string(key, granularity)
+        if period_str is not None:
+            chart_data.append(
+                {"period": period_str, "amount": float(totals[key])}
+            )
+    return _payment_chart_payload(chart_data, granularity)
+
+
+def _build_payment_chart(payment_scope, granularity, period_column):
+    if not payment_scope:
+        return None
+    scope_kwargs = {
+        "organization_id": payment_scope.get("organization_id"),
+        "entity_id": payment_scope.get("entity_id"),
+        "afm": payment_scope.get("afm"),
+        "start_date": payment_scope.get("start_date"),
+        "end_date": payment_scope.get("end_date"),
+    }
+    if feature_flags.is_enabled("USE_PAYMENT_SUMMARIES"):
+        rollup_qs = _payment_rollup_qs(**scope_kwargs)
+        if rollup_qs is None:
+            return None
+        return _build_payment_chart_from_rollup(rollup_qs, granularity)
+    summary_qs = payment_summary_qs(**scope_kwargs)
+    return _build_payment_chart_from_summary(
+        summary_qs, granularity, period_column
+    )
+
+
+def _build_date_range_response(
+    earliest,
+    latest,
+    granularity,
+    period_column,
+    activity_data,
+    payment_scope=None,
+):
     """Shape the shared date-range response from grouped activity rows."""
     span_days = (latest - earliest).days
     chart_data = []
     total_amount_decimal = 0
     total_decisions = 0
     for item in activity_data:
-        period_val = item["period"]
-        period_str = (
-            str(period_val)
-            if granularity == "year"
-            else (period_val.isoformat() if period_val else None)
-        )
+        period_str = _period_string(item["period"], granularity)
         amount_val = item["total_amount"] or 0
         total_amount_decimal += amount_val
         total_decisions += item["count"] or 0
@@ -900,6 +1091,10 @@ def _build_date_range_response(earliest, latest, granularity, activity_data):
         "periods_with_activity": len([c for c in counts if c > 0]),
         "total_periods": len(chart_data),
     }
+
+    payments_chart = _build_payment_chart(
+        payment_scope, granularity, period_column
+    )
 
     return {
         "has_data": True,
@@ -926,16 +1121,22 @@ def _build_date_range_response(earliest, latest, granularity, activity_data):
             "granularity": granularity,
             "stats": chart_stats,
         },
+        "payments_chart": payments_chart,
     }
 
 
-def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
+def compute_date_range(
+    qs: QuerySet,
+    payment_scope: Optional[dict] = None,
+) -> Dict[str, Any]:
     """
     Compute date-range metadata and activity-chart data for a Decision
     queryset.
 
-    Returns ``has_data``, ``date_range``, ``summary``, and
-    ``activity_chart`` keys.
+    Returns ``has_data``, ``date_range``, ``summary``, ``activity_chart``,
+    and ``payments_chart`` keys.  ``payment_scope`` describes the page scope
+    (organization_id, entity_id/afm, optional date bounds); when provided, the
+    response includes the Β.2.2 payment timeline for the slider overview.
     """
     from django.db import models as dj_models
 
@@ -954,22 +1155,14 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
             "message": "No decisions found.",
             "date_range": None,
             "activity_chart": [],
+            "payments_chart": None,
         }
 
     earliest = date_bounds["earliest_date"]
     latest = date_bounds["latest_date"]
     span_days = (latest - earliest).days
 
-    # Choose granularity based on span
-    if span_days <= 31:
-        granularity = "day"
-        period_column = "issue_date_day"
-    elif span_days <= 1825:
-        granularity = "month"
-        period_column = "issue_date_month"
-    else:
-        granularity = "year"
-        period_column = "issue_date_year"
+    granularity, period_column = _period_columns_for_span(span_days)
 
     # Activity data.  With the summary flag on, the hot organization scope
     # (org + optional date range, nothing else) reads the summary table
@@ -1005,7 +1198,14 @@ def compute_date_range(qs: QuerySet) -> Dict[str, Any]:
             .order_by("period")
         )
 
-    return _build_date_range_response(earliest, latest, granularity, activity_data)
+    return _build_date_range_response(
+        earliest,
+        latest,
+        granularity,
+        period_column,
+        activity_data,
+        payment_scope,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1031,7 +1231,10 @@ def relationship_summary_qs(afm: str, org_uid: str) -> QuerySet:
     )
 
 
-def compute_relationship_date_range(summary_qs: QuerySet) -> Dict[str, Any]:
+def compute_relationship_date_range(
+    summary_qs: QuerySet,
+    payment_scope: Optional[dict] = None,
+) -> Dict[str, Any]:
     """Date-range/activity chart from relationship-summary rows only."""
     date_bounds = summary_qs.aggregate(
         earliest_date=models.Min("issue_date_day"),
@@ -1043,21 +1246,14 @@ def compute_relationship_date_range(summary_qs: QuerySet) -> Dict[str, Any]:
             "message": "No decisions found.",
             "date_range": None,
             "activity_chart": [],
+            "payments_chart": None,
         }
 
     earliest = date_bounds["earliest_date"]
     latest = date_bounds["latest_date"]
     span_days = (latest - earliest).days
 
-    if span_days <= 31:
-        granularity = "day"
-        period_column = "issue_date_day"
-    elif span_days <= 1825:
-        granularity = "month"
-        period_column = "issue_date_month"
-    else:
-        granularity = "year"
-        period_column = "issue_date_year"
+    granularity, period_column = _period_columns_for_span(span_days)
 
     activity_data = (
         summary_qs.annotate(period=models.F(period_column))
@@ -1068,7 +1264,14 @@ def compute_relationship_date_range(summary_qs: QuerySet) -> Dict[str, Any]:
         )
         .order_by("period")
     )
-    return _build_date_range_response(earliest, latest, granularity, activity_data)
+    return _build_date_range_response(
+        earliest,
+        latest,
+        granularity,
+        period_column,
+        activity_data,
+        payment_scope,
+    )
 
 
 def aggregate_relationship_decision_types(summary_qs: QuerySet) -> Dict[str, Any]:

@@ -219,6 +219,40 @@ def _should_defer_unified(request) -> bool:
     return source == "temporal"
 
 
+def _payment_scope_for_request(request, source, start_dt, end_dt):
+    """Scope the Β.2.2 payment timeline to the page's entity/pair.
+
+    Returns ``None`` for sources that have no single payee/payer scope, so
+    the date-range response omits the payment chart and the frontend falls
+    back to the activity chart in the slider overview.
+    """
+    scope = None
+    if source == "afm":
+        afm = (request.GET.get("afm") or "").strip()
+        if afm:
+            scope = {"afm": afm}
+    elif source == "entity":
+        entity_type = (request.GET.get("entity_type") or "").strip()
+        entity_id = (request.GET.get("entity_id") or "").strip()
+        if entity_type == "afm" and entity_id:
+            scope = {"afm": entity_id}
+        elif entity_type == "organization" and entity_id:
+            scope = {"organization_id": entity_id}
+    elif source == "relationship":
+        afm = (request.GET.get("afm") or "").strip()
+        org_uid = (request.GET.get("org_uid") or "").strip()
+        if afm and org_uid:
+            scope = {"organization_id": org_uid, "afm": afm}
+
+    if scope is None:
+        return None
+    if start_dt is not None:
+        scope["start_date"] = start_dt.date()
+    if end_dt is not None:
+        scope["end_date"] = end_dt.date()
+    return scope
+
+
 def _temporal_amount_rank(request, source, view_name, start_dt, end_dt):
     """Return ranking params for the summary-first temporal amount sort.
 
@@ -362,7 +396,10 @@ def decisions_unified_api(request):
             return Response(compute_statistics(qs, start_str, end_str))
 
         elif view_name == "date_range":
-            result = compute_date_range(qs)
+            payment_scope = _payment_scope_for_request(
+                request, source, start_dt, end_dt
+            )
+            result = compute_date_range(qs, payment_scope=payment_scope)
 
             # Embed entity metadata for source=entity so the frontend can
             # display the entity name in the page title (matches the shape

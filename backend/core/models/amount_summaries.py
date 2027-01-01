@@ -1,5 +1,7 @@
 from django.db import models
 
+from core.constants.act_types import PAYMENT_DECISION_TYPE_UID
+
 
 class DecisionAmountSummary(models.Model):
     """Denormalized effective total for one decision.
@@ -126,6 +128,21 @@ class RelationshipAmountSummary(models.Model):
                     "decision_type_id",
                     "issue_date_month",
                     "issue_date_year",
+                ],
+            ),
+            # Source range scan for the daily payment rollup refresh.  The
+            # refresh reads one date window at a time, so the index leads with
+            # the day and is partial on the payment type to stay small.
+            models.Index(
+                fields=["issue_date_day"],
+                name="core_ras_pay_day_src_idx",
+                condition=models.Q(
+                    decision_type_id=PAYMENT_DECISION_TYPE_UID
+                ),
+                include=[
+                    "organization_id",
+                    "entity_id",
+                    "total_amount",
                 ],
             ),
         ]
