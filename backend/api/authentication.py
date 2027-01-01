@@ -1,9 +1,11 @@
+from datetime import timedelta
 from urllib.parse import urlparse
 
 import jwt
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from loguru import logger
 from rest_framework import authentication, exceptions
 from rest_framework.authtoken.models import Token
@@ -139,8 +141,55 @@ class EmailVerifiedSessionAuthentication(authentication.SessionAuthentication):
         return result
 
 
+DEFAULT_AUTH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60
+
+
 def _token_cache_ttl() -> int:
     return int(getattr(settings, "TOKEN_AUTH_CACHE_TTL", TOKEN_AUTH_CACHE_TTL))
+
+
+def get_auth_token_ttl_seconds() -> int:
+    try:
+        return int(
+            getattr(settings, "AUTH_TOKEN_TTL_SECONDS", DEFAULT_AUTH_TOKEN_TTL_SECONDS)
+        )
+    except (TypeError, ValueError):
+        return DEFAULT_AUTH_TOKEN_TTL_SECONDS
+
+
+def is_auth_token_expired(token) -> bool:
+    ttl = get_auth_token_ttl_seconds()
+    if ttl <= 0:
+        return False
+    created = getattr(token, "created", None)
+    if created is None:
+        return False
+    return timezone.now() >= created + timedelta(seconds=ttl)
+
+
+def issue_auth_token(user) -> Token:
+    """Return a valid token for ``user``, rotating an expired one."""
+    token = Token.objects.filter(user=user).first()
+    if token is None:
+        try:
+            return Token.objects.create(user=user)
+        except IntegrityError:
+            token = Token.objects.get(user=user)
+    if is_auth_token_expired(token):
+        invalidate_user_token_cache(user)
+        Token.objects.filter(pk=token.pk).delete()
+        try:
+            return Token.objects.create(user=user)
+        except IntegrityError:
+            return Token.objects.get(user=user)
+    return token
+
+
+def rotate_auth_token(user) -> Token:
+    """Revoke every token for ``user`` and issue a fresh one."""
+    invalidate_user_token_cache(user)
+    Token.objects.filter(user=user).delete()
+    return Token.objects.create(user=user)
 
 
 def _cache_get(key: str):
@@ -199,7 +248,7 @@ class CachedTokenAuthentication(authentication.TokenAuthentication):
 
     Staleness is bounded by the TTL, and ``is_active`` is still checked on the
     cached user before it is returned. Logout, token rotation and password
-    reset invalidate eagerly.
+    reset invalidate eagerly. Expired tokens are rejected on both cache paths.
     """
 
     def authenticate_credentials(self, key):
@@ -207,6 +256,9 @@ class CachedTokenAuthentication(authentication.TokenAuthentication):
         cached = _cache_get(cache_key)
         if isinstance(cached, tuple) and len(cached) == 2:
             user, token = cached
+            if is_auth_token_expired(token):
+                invalidate_token_cache(key)
+                raise exceptions.AuthenticationFailed("Token expired.")
             if not user.is_active:
                 raise exceptions.AuthenticationFailed("User inactive or deleted.")
             if user_requires_email_verification(user):
@@ -214,6 +266,9 @@ class CachedTokenAuthentication(authentication.TokenAuthentication):
             return (user, token)
 
         user, token = super().authenticate_credentials(key)
+        if is_auth_token_expired(token):
+            invalidate_token_cache(key)
+            raise exceptions.AuthenticationFailed("Token expired.")
         if user_requires_email_verification(user):
             raise exceptions.AuthenticationFailed("Email not verified.")
         _cache_set(cache_key, (user, token), _token_cache_ttl())

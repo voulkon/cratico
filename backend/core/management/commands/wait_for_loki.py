@@ -19,6 +19,9 @@ class Command(BaseCommand):
 
         loki_url = f"http://{loki_host}:{loki_port}"
         ready_url = f"{loki_url}/ready"
+        # Loki runs with auth_enabled (multi-tenancy), so requests must carry
+        # the tenant header that Promtail and Grafana also send.
+        headers = {"X-Scope-OrgID": os.environ.get("LOKI_TENANT_ID", "cratico")}
 
         self.stdout.write(f"Checking Loki ready endpoint: {ready_url}")
         self.stdout.write("Waiting for Loki...")
@@ -30,7 +33,7 @@ class Command(BaseCommand):
         while not loki_up and retry_count < max_retries:
             try:
                 # Try to hit Loki's ready endpoint
-                response = requests.get(ready_url, timeout=5)
+                response = requests.get(ready_url, headers=headers, timeout=5)
                 if response.status_code == 200:
                     loki_up = True
                 else:

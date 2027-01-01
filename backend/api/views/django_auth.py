@@ -31,7 +31,11 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from api.authentication import invalidate_user_token_cache
+from api.authentication import (
+    invalidate_user_token_cache,
+    issue_auth_token,
+    rotate_auth_token,
+)
 from api.utils.auth_rate_limit import check_auth_rate_limit
 from api.utils.email_verification import is_email_verification_required
 from users.tokens import generate_token, hash_token, is_valid_token_format
@@ -216,7 +220,7 @@ def register(request):
 
         # Verification off: return a working token so the client can sign in
         # immediately (no email round-trip exists in this mode).
-        token, _ = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
         return Response(
             {
                 "message": "Registration successful!",
@@ -308,8 +312,7 @@ def login(request):
                 {"error": "User account is disabled"}, status=status.HTTP_403_FORBIDDEN
             )
 
-        # Get or create DRF token
-        token, _ = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
 
         logger.debug(f"Django login: {user.email}")
 
@@ -448,8 +451,7 @@ def verify_email(request):
             ]
         )
 
-        # Create DRF token for automatic login
-        token, _ = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
 
         # Optionally send welcome email
         try:
@@ -680,11 +682,7 @@ def reset_password(request):
             except Exception as e:
                 logger.warning(f"Failed to send password changed notification: {e}")
 
-        # Create new DRF token for automatic login. Invalidate the old cached
-        # pair first: password change must not leave a working cached token.
-        invalidate_user_token_cache(user)
-        Token.objects.filter(user=user).delete()  # Delete old token
-        token = Token.objects.create(user=user)
+        token = rotate_auth_token(user)
 
         logger.debug(f"Password reset successfully for: {user.email}")
 

@@ -5,6 +5,7 @@ import { TimerIcon, TrashIcon, SearchIcon, CalendarIcon, FinancialIcon, PenIcon 
 import CategoryTabs from './CategoryTabs';
 import { getCategoryIcon, getCategoryLabel } from '../constants/categoryDefinitions';
 import { useAuthConfig } from '../contexts/AuthConfigContext';
+import { sanitizeHighlightHtml } from '../utils/safeContent';
 import './SuperSearch.css';
 
 const SuperSearch = ({
@@ -750,7 +751,7 @@ const SuperSearch = ({
     if (!text) return '';
 
     // Text might already contain HTML tags from the API
-    return <span dangerouslySetInnerHTML={{ __html: text }} />;
+    return <span dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(text) }} />;
   };
 
   // Render document excerpt with highlights
@@ -759,7 +760,7 @@ const SuperSearch = ({
       return (
         <div className="super-search-document-excerpt">
           {item.highlights.content.slice(0, 2).map((excerpt, index) => (
-            <div key={index} dangerouslySetInnerHTML={{ __html: excerpt }} />
+            <div key={index} dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(excerpt) }} />
           ))}
         </div>
       );
@@ -768,7 +769,7 @@ const SuperSearch = ({
     if (item.description) {
       return (
         <div className="super-search-document-excerpt">
-          <span dangerouslySetInnerHTML={{ __html: item.description }} />
+          <span dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(item.description) }} />
         </div>
       );
     }

@@ -52,6 +52,25 @@ function AuthPromptModal() {
     };
   }, [isLoaded, isSignedIn, t, location.pathname]);
 
+  useEffect(() => {
+    const handleTokenExpired = () => {
+      const excludedPaths = ['/verify-email', '/reset-password'];
+      if (excludedPaths.some(path => location.pathname.startsWith(path))) {
+        return;
+      }
+      setMessage(t('auth.sessionExpired'));
+      setSupertitle('');
+      setIsOpen(true);
+      setShowAuthForm(false);
+    };
+
+    window.addEventListener('djangoAuthExpired', handleTokenExpired);
+
+    return () => {
+      window.removeEventListener('djangoAuthExpired', handleTokenExpired);
+    };
+  }, [location.pathname, t]);
+
   // Close and reset all state
   const handleClose = () => {
     setIsOpen(false);

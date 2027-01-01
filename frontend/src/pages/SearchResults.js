@@ -16,6 +16,7 @@ import {
   PenIcon,
   LinkIcon
 } from '../components/Icons';
+import { sanitizeHighlightHtml } from '../utils/safeContent';
 import './SearchResults.css';
 
 const SearchResults = () => {
@@ -110,7 +111,7 @@ const SearchResults = () => {
 
   const renderHighlightedText = (text) => {
     if (!text) return '';
-    return <span dangerouslySetInnerHTML={{ __html: text }} />;
+    return <span dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(text) }} />;
   };
 
   const renderDocumentExcerpt = (item) => {
@@ -118,7 +119,7 @@ const SearchResults = () => {
       return (
         <div className="search-results-document-excerpt">
           {item.highlights.content.slice(0, 3).map((excerpt, index) => (
-            <div key={index} dangerouslySetInnerHTML={{ __html: excerpt }} />
+            <div key={index} dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(excerpt) }} />
           ))}
         </div>
       );
@@ -127,7 +128,7 @@ const SearchResults = () => {
     if (item.description) {
       return (
         <div className="search-results-document-excerpt">
-          <span dangerouslySetInnerHTML={{ __html: item.description }} />
+          <span dangerouslySetInnerHTML={{ __html: sanitizeHighlightHtml(item.description) }} />
         </div>
       );
     }

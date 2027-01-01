@@ -23,7 +23,6 @@ import VerifyEmailPage from "./pages/VerifyEmailPage";
 import LoginPage from "./pages/LoginPage";
 import PersonPage from "./pages/PersonPage";
 import Clock from "./components/Clock";
-import DevRoutes from "./dev/DevRoutes";
 import AccessDenied from "./components/AccessDenied";
 import LibrarySidebar from "./components/LibrarySidebar";
 import NotificationSidebar from "./components/NotificationSidebar";
@@ -49,6 +48,12 @@ import { useTranslation } from './contexts/TranslationContext';
 import { useAuth } from './contexts/AuthContext';
 import PasswordResetPage from './pages/PasswordResetPage';
 import { TourProvider } from './tour/TourContext';
+
+let DevRoutes = null;
+if (process.env.NODE_ENV !== 'production') {
+  // eslint-disable-next-line global-require
+  DevRoutes = require('./dev/DevRoutes').default;
+}
 
 // Separate component to access auth context
 function AuthenticatedApp({ controlsLayout }) {
@@ -228,7 +233,7 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/share/folder/:slug" element={<SharedFolderPage />} />
             <Route path="/browse" element={<BrowsePage />} />
             <Route path="/organizations" element={<OrganizationsPage />} />
-            <Route path="/dev/*" element={<DevRoutes />} />
+            {DevRoutes && <Route path="/dev/*" element={<DevRoutes />} />}
             <Route path="/search" element={<SearchResults />} />
             <Route path="/search-example" element={<SuperSearchExample />} />
             <Route path="/entity/:entityType/:entityId" element={<EntityDetailPage />} />

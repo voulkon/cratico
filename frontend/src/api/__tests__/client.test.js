@@ -1,5 +1,5 @@
 import { waitFor } from '@testing-library/react';
-import apiClient from '../client';
+import apiClient, { setTokenGetter } from '../client';
 
 const captureConfig = async () => {
   let captured;
@@ -50,5 +50,48 @@ describe('apiClient defer-on-miss handling', () => {
 
     await expect(request).rejects.toMatchObject({ code: 'ERR_CANCELED' });
     expect(onDeferStateChange).toHaveBeenLastCalledWith(false);
+  });
+});
+
+describe('apiClient 401 handling', () => {
+  afterEach(() => {
+    setTokenGetter(null, false);
+    localStorage.clear();
+  });
+
+  const rejectUnauthorized = () => Promise.reject(
+    Object.assign(new Error('Unauthorized'), {
+      response: { status: 401, data: {}, headers: {} },
+    })
+  );
+
+  it('clears the Django token and emits djangoAuthExpired', async () => {
+    localStorage.setItem('django_auth_token', 'tok');
+    setTokenGetter(async () => 'tok', false);
+    const onExpired = jest.fn();
+    window.addEventListener('djangoAuthExpired', onExpired);
+
+    await expect(
+      apiClient.get('/protected/', { adapter: rejectUnauthorized })
+    ).rejects.toThrow('Unauthorized');
+
+    expect(localStorage.getItem('django_auth_token')).toBeNull();
+    expect(onExpired).toHaveBeenCalledTimes(1);
+    window.removeEventListener('djangoAuthExpired', onExpired);
+  });
+
+  it('keeps the Django token when Clerk auth is active', async () => {
+    localStorage.setItem('django_auth_token', 'tok');
+    setTokenGetter(async () => 'clerk-jwt', true);
+    const onExpired = jest.fn();
+    window.addEventListener('djangoAuthExpired', onExpired);
+
+    await expect(
+      apiClient.get('/protected/', { adapter: rejectUnauthorized })
+    ).rejects.toThrow('Unauthorized');
+
+    expect(localStorage.getItem('django_auth_token')).toBe('tok');
+    expect(onExpired).not.toHaveBeenCalled();
+    window.removeEventListener('djangoAuthExpired', onExpired);
   });
 });

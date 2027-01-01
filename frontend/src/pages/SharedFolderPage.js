@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { safeExternalUrl } from '../utils/safeContent';
 import { getPublicFolder } from '../api/bookmarks';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
@@ -134,10 +135,10 @@ export default function SharedFolderPage() {
           {bookmarks.length === 0 ? (
             <p className="shared-empty">This folder has no bookmarks yet.</p>
           ) : (
-            bookmarks.map((b) => (
+            bookmarks.filter((b) => safeExternalUrl(b.url)).map((b) => (
               <a
                 key={b.id}
-                href={b.url}
+                href={safeExternalUrl(b.url)}
                 className="shared-bookmark-item"
                 target="_blank"
                 rel="noopener noreferrer"

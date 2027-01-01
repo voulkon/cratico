@@ -10,12 +10,11 @@ from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from loguru import logger
 from rest_framework import status
-from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from api.authentication import invalidate_user_token_cache
+from api.authentication import invalidate_user_token_cache, issue_auth_token
 
 
 @swagger_auto_schema(
@@ -96,8 +95,7 @@ def django_login(request):
             user.save(update_fields=["preferred_language"])
             logger.debug(f"Updated language preference for {email} to {language}")
 
-        # Get or create auth token
-        token, created = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
 
         logger.debug(f"User {email} logged in successfully")
 
@@ -330,8 +328,7 @@ def django_register(request):
         # Auto-login the user
         login(request, user)
 
-        # Create auth token
-        token, created = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
 
         logger.info(f"New user registered: {email}")
 

@@ -670,17 +670,21 @@ class TestWarmTodayWindow:
     def test_warm_today_window_single_today_window(self):
         from contextlib import ExitStack
 
-        from django.utils import timezone
-
         from core.tasks.tasks_post_import import warm_today_window
 
-        today = timezone.localdate()
+        today = date(2026, 5, 30)
 
         with ExitStack() as stack:
             stack.enter_context(
                 patch(
                     "core.tasks.tasks_post_import.feature_flags.is_enabled",
                     side_effect=_flag_enabled("ANALYTICS_WARMUP_ENABLED"),
+                )
+            )
+            stack.enter_context(
+                patch(
+                    "core.tasks.tasks_post_import.operational_date",
+                    return_value=today,
                 )
             )
             stack.enter_context(
@@ -770,18 +774,21 @@ class TestWarmTodayWindow:
         mock_warm.assert_not_called()
 
     def test_warm_today_window_ignores_reference_date_mismatch(self):
-        from django.utils import timezone
-
         import core.tasks.tasks_post_import as tasks_post_import
         from core.tasks.tasks_post_import import warm_today_window
 
-        today = timezone.localdate()
+        today = date(2026, 5, 30)
         yesterday = today - timedelta(days=1)
 
         with (
             patch(
                 "core.tasks.tasks_post_import.feature_flags.is_enabled",
                 side_effect=_flag_enabled("ANALYTICS_WARMUP_ENABLED"),
+            ),
+            patch.object(
+                tasks_post_import,
+                "operational_date",
+                return_value=today,
             ),
             patch.object(
                 tasks_post_import,
