@@ -153,16 +153,18 @@ interface — are **not** served through Nginx:
 
 Instead, these UIs are reached in one of two ways:
 
-1. **Direct host port** (development/staging): e.g. `http://<host>:3001` for
-   Grafana, `http://<host>:5555` for Flower, `http://<host>:15672` for RabbitMQ
-   Management.
-2. **Coolify** (production): these services are attached to dedicated domains
-   and proxied by [Coolify](https://coolify.io) — an open-source Heroku
-   alternative — which handles TLS termination and reverse proxying for each
-   subdomain (e.g. `grafana.example.com`, `flower.example.com`).
+1. **Local development**: the dev compose file publishes direct host ports,
+   e.g. `http://localhost:3001` for Grafana, `http://localhost:5555` for Flower,
+   `http://localhost:15672` for RabbitMQ Management.
+2. **Production**: internal services publish no host ports. Only the edge nginx
+   is exposed (through Coolify's shared proxy network). Reach Grafana, Flower,
+   RabbitMQ Management, Jaeger, Prometheus, Loki, OpenSearch, and OpenSearch
+   Dashboards over the internal Docker network, a VPN, or an SSH tunnel. If a
+   Coolify domain is attached, it must use TLS and an access layer.
 
-In both cases the UIs remain protected by their own basic authentication
-(`FLOWER_BASIC_AUTH`, `GRAFANA_ADMIN_PASSWORD`, RabbitMQ credentials).
+The UIs remain protected by their own authentication (`FLOWER_BASIC_AUTH`,
+`GRAFANA_ADMIN_PASSWORD`, RabbitMQ credentials, and `OPENSEARCH_PASSWORD` for
+OpenSearch/Dashboards).
 
 ## Deployment Topologies
 
