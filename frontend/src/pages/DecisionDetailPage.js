@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
 import OneLinerAttemptsCard from '../components/OneLinerAttemptsCard';
 import AnnotatedText from '../components/AnnotatedText';
+import SafeMarkdown from '../components/SafeMarkdown';
 import TopBarSlot from '../components/TopBarSlot';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
@@ -13,6 +12,7 @@ import '../components/StatCard.css';
 import '../components/StatisticsGrid.css';
 import EntityDisplay from '../components/EntityDisplay';
 import { formatAmount, formatDate } from '../utils/dateUtils';
+import { safeExternalUrl } from '../utils/safeContent';
 import {
   getHeroAmount,
   groupCounterpartRelationships,
@@ -411,10 +411,10 @@ const DecisionDetailPage = () => {
           <span className="entity-title-topbar">{decision.subject}</span>
           {decision.ada && (
             <span className="entity-subtitle-topbar">
-              {decision.diavgeia_page_url ? (
+              {safeExternalUrl(decision.diavgeia_page_url) ? (
                 <a
                   className="entity-subtitle-topbar-link"
-                  href={decision.diavgeia_page_url}
+                  href={safeExternalUrl(decision.diavgeia_page_url)}
                   target="_blank"
                   rel="noopener noreferrer"
                   title={t('decisionDetail.viewOnDiavgeiaTooltip')}
@@ -450,10 +450,10 @@ const DecisionDetailPage = () => {
             role="group"
             aria-label={t('decisionDetail.documents')}
           >
-            {decision.diavgeia_doc_url && (
+            {safeExternalUrl(decision.diavgeia_doc_url) && (
               <button
                 className="document-link"
-                onClick={() => window.open(decision.diavgeia_doc_url, '_blank')}
+                onClick={() => window.open(safeExternalUrl(decision.diavgeia_doc_url), '_blank', 'noopener,noreferrer')}
                 title={t('decisionDetail.viewOriginalDocumentTooltip')}
                 aria-label={t('decisionDetail.viewDocument')}
               >
@@ -462,10 +462,10 @@ const DecisionDetailPage = () => {
               </button>
             )}
 
-            {decision.document_url && (
+            {safeExternalUrl(decision.document_url) && (
               <button
                 className="document-link"
-                onClick={() => window.open(decision.document_url, '_blank')}
+                onClick={() => window.open(safeExternalUrl(decision.document_url), '_blank', 'noopener,noreferrer')}
                 title={t('decisionDetail.downloadDocumentTooltip')}
                 aria-label={t('decisionDetail.downloadDocument')}
               >
@@ -474,10 +474,10 @@ const DecisionDetailPage = () => {
               </button>
             )}
 
-            {decision.diavgeia_page_url && (
+            {safeExternalUrl(decision.diavgeia_page_url) && (
               <button
                 className="document-link"
-                onClick={() => window.open(decision.diavgeia_page_url, '_blank')}
+                onClick={() => window.open(safeExternalUrl(decision.diavgeia_page_url), '_blank', 'noopener,noreferrer')}
                 title={t('decisionDetail.viewOnDiavgeiaTooltip')}
                 aria-label={t('decisionDetail.viewOnDiavgeia')}
               >
@@ -846,9 +846,7 @@ const DecisionDetailPage = () => {
               />
             ) : (
               <div className="document-content-body">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                  {docContent}
-                </ReactMarkdown>
+                <SafeMarkdown>{docContent}</SafeMarkdown>
               </div>
             )}
           </>

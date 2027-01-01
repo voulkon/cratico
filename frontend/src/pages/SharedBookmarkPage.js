@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { safeExternalUrl } from '../utils/safeContent';
 import { getPublicBookmark } from '../api/bookmarks';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { ExternalLink, Share2, Loader2, AlertTriangle } from 'lucide-react';
@@ -100,15 +101,17 @@ export default function SharedBookmarkPage() {
         </div>
 
         <div className="shared-actions">
-          <a
-            href={bookmark.url}
-            className="shared-open-btn"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <ExternalLink size={18} />
-            Open Bookmark
-          </a>
+          {safeExternalUrl(bookmark.url) && (
+            <a
+              href={safeExternalUrl(bookmark.url)}
+              className="shared-open-btn"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={18} />
+              Open Bookmark
+            </a>
+          )}
           <button className="shared-copy-btn" onClick={handleCopyLink}>
             Copy Link
           </button>

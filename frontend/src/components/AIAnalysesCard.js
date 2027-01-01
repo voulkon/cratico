@@ -1,10 +1,9 @@
 import React from 'react';
 import PropTypes from 'prop-types';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
 import { formatDate } from '../utils/dateUtils';
 import ModelDropdown from './ModelDropdown';
+import SafeMarkdown from './SafeMarkdown';
 import { AlertIcon, LoaderIcon, FileSearchIcon } from './Icons';
 import './DecisionAICards.css';
 
@@ -62,9 +61,7 @@ const AIAnalysesCard = ({
           </span>
         </div>
         <div className="ai-summary-text">
-          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-            {a.summary}
-          </ReactMarkdown>
+          <SafeMarkdown>{a.summary}</SafeMarkdown>
         </div>
       </div>
     );

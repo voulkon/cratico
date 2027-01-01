@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useTranslation } from '../contexts/TranslationContext';
+import { safeExternalUrl } from '../utils/safeContent';
 import './CompanyInfoPanel.css';
 
 const CompanyInfoPanel = ({ company }) => {
@@ -109,11 +110,11 @@ const CompanyInfoPanel = ({ company }) => {
                 <a href={`mailto:${company.email}`} className="info-value info-link">{company.email}</a>
               </div>
             )}
-            {company.url && (
+            {company.url && safeExternalUrl(company.url.startsWith('http') ? company.url : `https://${company.url}`) && (
               <div className="company-info-item">
                 <span className="info-label">{t('companyInfoPanel.labelWebsite')}</span>
                 <a
-                  href={company.url.startsWith('http') ? company.url : `https://${company.url}`}
+                  href={safeExternalUrl(company.url.startsWith('http') ? company.url : `https://${company.url}`)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="info-value info-link"

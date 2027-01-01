@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import apiClient from '../api/client';
+import SafeMarkdown from '../components/SafeMarkdown';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import './LegalPage.css';
@@ -66,9 +65,7 @@ const LegalPage = () => {
   return (
     <div className="legal-page">
       <article className="legal-content">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-          {doc.content}
-        </ReactMarkdown>
+        <SafeMarkdown>{doc.content}</SafeMarkdown>
       </article>
       {doc.updated_at && (
         <div className="legal-updated">
