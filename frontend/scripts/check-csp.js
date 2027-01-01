@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /**
  * Guards the production CSP contract:
- * - public/index.html must not contain inline script blocks (script-src has
- *   no 'unsafe-inline').
+ * - public/index.html must not contain inline executable script blocks
+ *   (script-src has no 'unsafe-inline'). Non-executable data blocks such as
+ *   application/ld+json are allowed.
  * - When the repo nginx snippet is available, its script-src must stay free of
  *   'unsafe-inline'.
  */
@@ -19,6 +20,9 @@ const failures = [];
 const html = fs.readFileSync(INDEX_HTML, 'utf8');
 const scriptTags = [...html.matchAll(/<script\b([^>]*)>/gi)].map((match) => match[1]);
 for (const attrs of scriptTags) {
+  if (/\btype\s*=\s*["']application\/ld\+json["']/i.test(attrs)) {
+    continue;
+  }
   if (!/\bsrc\s*=/i.test(attrs)) {
     failures.push('inline <script> found in public/index.html; move it to a file');
   }
