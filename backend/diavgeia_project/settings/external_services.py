@@ -5,9 +5,41 @@ Contains configuration for OpenSearch, GEMI API, and AWS S3.
 """
 
 import os
+from urllib.parse import quote, urlsplit, urlunsplit
+
+
+def build_opensearch_url(url: str, username: str, password: str) -> str:
+    """Embed Basic-auth credentials in an OpenSearch URL when configured.
+
+    Allows every caller (including raw ``requests`` calls) to authenticate
+    without changing each call site. Credentials are percent-encoded so
+    generated passwords with reserved URL characters stay valid.
+    """
+    if not password or not url:
+        return url
+    parts = urlsplit(url)
+    if parts.username or not parts.netloc:
+        return url
+    userinfo = f"{quote(username or 'admin', safe='')}:{quote(password, safe='')}"
+    return urlunsplit(
+        (
+            parts.scheme,
+            f"{userinfo}@{parts.netloc}",
+            parts.path,
+            parts.query,
+            parts.fragment,
+        )
+    )
+
 
 # OpenSearch Configuration
-OPENSEARCH_URL = os.getenv("OPENSEARCH_URL", "http://opensearch:9200")
+OPENSEARCH_URL = build_opensearch_url(
+    os.getenv("OPENSEARCH_URL", "http://opensearch:9200"),
+    os.getenv("OPENSEARCH_USERNAME") or "admin",
+    os.getenv("OPENSEARCH_PASSWORD", ""),
+)
+OPENSEARCH_USERNAME = os.getenv("OPENSEARCH_USERNAME") or "admin"
+OPENSEARCH_PASSWORD = os.getenv("OPENSEARCH_PASSWORD", "")
 OPENSEARCH_ENABLED = os.getenv("OPENSEARCH_ENABLED", "true").lower() == "true"
 
 # Search Configuration
