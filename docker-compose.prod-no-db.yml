@@ -13,6 +13,11 @@ x-app-env: &app-env
   CLERK_JWT_PUBLIC_KEY: "${CLERK_JWT_PUBLIC_KEY:-}"
   CLERK_JWT_AUDIENCE: "${CLERK_JWT_AUDIENCE:-}"
   CLERK_PUBLISHABLE_KEY: "${CLERK_PUBLISHABLE_KEY:-}"
+  # OpenSearch is optional. These stay optional so a stack that does not use
+  # OpenSearch can start without them. If search is enabled, set
+  # OPENSEARCH_PASSWORD for the OpenSearch security plugin.
+  OPENSEARCH_USERNAME: "${OPENSEARCH_USERNAME:-}"
+  OPENSEARCH_PASSWORD: "${OPENSEARCH_PASSWORD:-}"
 
 x-ai-env: &ai-env
   OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
@@ -35,7 +40,7 @@ x-redis-env: &redis-env
   REDIS_HOST: "${REDIS_HOST:-redis}"
   REDIS_PORT: "${REDIS_PORT:-6379}"
   REDIS_DB: "${REDIS_DB:-1}"
-  REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+  REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
 
 # Counterpart-recovery tuning shared by the workers (tasks read these at call
 # time) and the backend (management commands read concurrency/cooldown at job
@@ -56,10 +61,10 @@ x-counterpart-recovery-env: &counterpart-recovery-env
 # counterpart-recovery work on the shared 16 GB host.
 x-worker-env: &worker-env
   <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
-  DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
-  OPENSEARCH_URL: "${OPENSEARCH_URL}"
+  DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
+  OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
   INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
-  CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+  CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
   JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
   JAEGER_PORT: "${JAEGER_PORT:-4317}"
   HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
@@ -146,14 +151,16 @@ services:
     container_name: diavgeia_grafana
     profiles: ["observability"]
     restart: always
+    entrypoint: ["/bin/sh", "/usr/local/bin/cratico-grafana-entrypoint.sh"]
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
       - GF_USERS_ALLOW_SIGN_UP=false
     expose:
       - "3000"
     networks:
       - internal
     volumes:
+      - ./docker/grafana-entrypoint.sh:/usr/local/bin/cratico-grafana-entrypoint.sh:ro
       - grafana_data:/var/lib/grafana
       - ./docker/grafana-provisioning:/etc/grafana/provisioning
     depends_on:
@@ -170,8 +177,8 @@ services:
       - "15672"
       - "15692"   # rabbitmq_prometheus (queue depth / consumers)
     environment:
-      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
-      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:?RABBITMQ_USER is required}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
       - RABBITMQ_NODENAME=rabbit@rabbitmq
     networks:
       - internal
@@ -193,15 +200,15 @@ services:
     image: redis:8.0.0-alpine
     container_name: diavgeia_redis
     restart: always
-    command: sh -c "redis-server $${REDIS_PASSWORD:+--requirepass \"$$REDIS_PASSWORD\"}"
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     environment:
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     networks:
       - internal
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "sh", "-c", "redis-cli $${REDIS_PASSWORD:+-a \"$$REDIS_PASSWORD\"} ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping"]
       interval: 30s
       timeout: 3s
       retries: 5
@@ -212,7 +219,7 @@ services:
     container_name: diavgeia_pgbouncer
     restart: always
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}
+      - DATABASE_URL=postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@${DB_HOST:?DB_HOST is required}:${DB_PORT:?DB_PORT is required}/${POSTGRES_DB:?POSTGRES_DB is required}
       - POOL_MODE=transaction
       - MAX_CLIENT_CONN=1000
       - DEFAULT_POOL_SIZE=25
@@ -228,7 +235,7 @@ services:
     networks:
       - internal
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-U", "${POSTGRES_USER}"]
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-U", "${POSTGRES_USER:?POSTGRES_USER is required}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -260,11 +267,11 @@ services:
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
       # VITAL: Points to remote servers via PgBouncer for connection pooling
-      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
+      DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
       # e.g., http://my-os-server.com:9200
-      OPENSEARCH_URL: "${OPENSEARCH_URL}"
+      OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
       INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
       JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
       JAEGER_PORT: "${JAEGER_PORT:-4317}"
       TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10}"
@@ -464,8 +471,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env]
-      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
       GEMI_API_KEY: "${GEMI_API_KEY}"
       # Needed so beat-scheduled notification emails link to the canonical host.
       DJANGO_LOG_LEVEL: "${BACKEND_LOG_LEVEL:-INFO}"
@@ -480,7 +487,7 @@ services:
     # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
     # ignores CMD and boots gunicorn. Override it so Flower actually starts.
     entrypoint: ["celery"]
-    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"]
     networks:
       - internal
     expose:
@@ -490,8 +497,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env]
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
-      FLOWER_BASIC_AUTH: "${FLOWER_BASIC_AUTH}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
+      FLOWER_BASIC_AUTH: "${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"
 
   # ─────────────────── Autoheal (unhealthy) ──────────────────
   # `restart: always` never restarts an unhealthy container.  autoheal
