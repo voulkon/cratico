@@ -580,7 +580,7 @@ class TestWarmAnalyticsCache:
         assert len(result["errors"]) == 4
         assert result["keys_warmed"] == 24
 
-    def test_defaults_to_today_when_no_date_given(self):
+    def test_defaults_to_operational_date_when_no_date_given(self):
         from core.tasks.tasks_post_import import warm_analytics_cache
 
         with (
@@ -588,7 +588,10 @@ class TestWarmAnalyticsCache:
                 "core.tasks.tasks_post_import.feature_flags.is_enabled",
                 side_effect=_flag_enabled("ANALYTICS_WARMUP_ENABLED"),
             ),
-            patch("core.tasks.tasks_post_import.date") as mock_date,
+            patch(
+                "core.tasks.tasks_post_import.operational_date",
+                return_value=date(2026, 5, 30),
+            ),
             patch("core.services.analytics_precalc_service.warm_explore_orgs_window"),
             patch("core.services.analytics_precalc_service.warm_da_top_pairs_window"),
             patch("core.services.analytics_precalc_service.warm_top_payments_window"),
@@ -597,9 +600,6 @@ class TestWarmAnalyticsCache:
             patch("core.services.analytics_precalc_service.warm_top_banded_da_receivers_window"),
             patch("core.services.analytics_precalc_service.warm_top_banded_da_givers_window"),
         ):
-            mock_date.today.return_value = date(2026, 5, 30)
-            mock_date.fromisoformat.side_effect = date.fromisoformat
-
             result = warm_analytics_cache()
 
         assert result["reference_date"] == "2026-05-30"

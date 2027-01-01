@@ -70,6 +70,7 @@ def _make_job(
     signer=None,
     import_type=ImportJobType.DAILY,
     search_params=None,
+    total_decisions=0,
 ):
     return ImportJob.objects.create(
         start_date=start_date or date(2026, 5, 29),
@@ -80,6 +81,7 @@ def _make_job(
         signer=signer,
         import_type=import_type,
         search_params=search_params,
+        total_decisions=total_decisions,
     )
 
 
@@ -184,9 +186,12 @@ class TestTriggerPostImportIfGlobal:
 
     def test_hourly_completion_triggers_hourly_orchestrator(self, queue):
         """A global HOURLY job fires the hourly orchestrator with its window."""
+        from core.services.operational_day import operational_date
+
         job = _make_job(
             import_type=ImportJobType.HOURLY,
             search_params={"fetch_started_at": "2026-05-29T10:00:00+00:00"},
+            total_decisions=12,
         )
 
         with (
@@ -206,12 +211,14 @@ class TestTriggerPostImportIfGlobal:
             sent = call_kwargs["kwargs"]
             assert sent["job_id"] == job.id
             assert sent["imported_since_str"] == "2026-05-29T10:00:00+00:00"
-            assert sent["reference_date_str"] == timezone.localdate().isoformat()
+            assert sent["reference_date_str"] == operational_date().isoformat()
             assert sent["imported_until_str"]
 
     def test_hourly_orchestrator_falls_back_to_created_at(self, queue):
         """No fetch_started_at → imported_since_str falls back to created_at."""
-        job = _make_job(import_type=ImportJobType.HOURLY, search_params={})
+        job = _make_job(
+            import_type=ImportJobType.HOURLY, search_params={}, total_decisions=1
+        )
 
         with patch(
             "core.tasks.tasks_post_import.post_hourly_import_orchestrator"
@@ -293,6 +300,7 @@ class TestTriggerPostImportIfGlobal:
         job = _make_job(
             import_type=ImportJobType.HOURLY,
             search_params={"fetch_started_at": "2026-05-29T10:00:00+00:00"},
+            total_decisions=3,
         )
 
         with (
@@ -308,3 +316,22 @@ class TestTriggerPostImportIfGlobal:
             queue._trigger_post_import_if_global(job.id)
 
             mock_hourly.apply_async.assert_called_once()
+
+    def test_hourly_zero_decisions_skips_orchestrator(self, queue):
+        """A quiet-hour hourly import that fetched nothing changed nothing."""
+        job = _make_job(import_type=ImportJobType.HOURLY, total_decisions=0)
+
+        with (
+            patch(
+                "core.tasks.tasks_post_import.post_hourly_import_orchestrator"
+            ) as mock_hourly,
+            patch(
+                "core.tasks.tasks_post_import.post_daily_import_orchestrator"
+            ) as mock_daily,
+        ):
+            mock_hourly.apply_async = MagicMock()
+            mock_daily.apply_async = MagicMock()
+            queue._trigger_post_import_if_global(job.id)
+
+            mock_hourly.apply_async.assert_not_called()
+            mock_daily.apply_async.assert_not_called()

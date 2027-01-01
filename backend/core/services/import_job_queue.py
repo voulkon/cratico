@@ -400,6 +400,7 @@ class ImportJobQueue:
             job = ImportJob.objects.only(
                 "id", "organization_id", "unit_id", "signer_id",
                 "start_date", "import_type", "search_params", "created_at",
+                "total_decisions",
             ).get(id=job_id)
         except ImportJob.DoesNotExist:
             logger.warning(
@@ -452,7 +453,19 @@ class ImportJobQueue:
                 countdown=60,  # Let pipeline tasks finish
             )
         elif job.import_type == ImportJobType.HOURLY:
+            # A zero-decision hourly window (the norm between midnight and
+            # morning) changed nothing: skip verification, warmup and
+            # notifications.  This keeps the quiet hours quiet and stops the
+            # tail from rewriting today's cache entries with unchanged data.
+            if job.total_decisions == 0:
+                logger.info(
+                    f"ImportJobQueue: Hourly import #{job_id} fetched 0 "
+                    f"decisions — skipping post-import orchestrator"
+                )
+                return
+
             from core.tasks.tasks_post_import import post_hourly_import_orchestrator
+            from core.services.operational_day import operational_date
 
             # The import-time window rides along: verification consults it
             # instead of the reference calendar day.  Fall back to created_at
@@ -470,7 +483,7 @@ class ImportJobQueue:
             post_hourly_import_orchestrator.apply_async(
                 kwargs={
                     "job_id": job_id,
-                    "reference_date_str": timezone.localdate().isoformat(),
+                    "reference_date_str": operational_date().isoformat(),
                     "imported_since_str": imported_since,
                     "imported_until_str": timezone.now().isoformat(),
                 },
