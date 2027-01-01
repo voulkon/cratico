@@ -93,19 +93,39 @@
   height: 1em;
 }
 
-.library-close {
+.library-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.library-close,
+.library-help {
   background: none;
   border: none;
-  font-size: var(--font-xl);
   color: var(--text-color);
   cursor: pointer;
   padding: var(--spacing-xs);
   border-radius: var(--radius-sm);
   transition: all var(--transition-fast);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.library-close:hover {
+.library-close {
+  font-size: var(--font-xl);
+}
+
+.library-close:hover,
+.library-help:hover {
   background-color: var(--hover-bg);
+}
+
+.library-help:focus-visible,
+.library-close:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
 }
 
 /* Tabs */

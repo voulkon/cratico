@@ -755,7 +755,16 @@ def entity_date_range_api_dev(request, entity_type, entity_id):
         # Use shared projection (single source of truth)
         from core.services.decision_projections import compute_date_range
 
-        result = compute_date_range(decisions_qs)
+        payment_scope = None
+        if entity_type == "afm":
+            payment_scope = {"afm": entity_id}
+        elif entity_type == "organization":
+            payment_scope = {"organization_id": entity_id}
+
+        result = compute_date_range(
+            decisions_qs,
+            payment_scope=payment_scope,
+        )
 
         # Preserve the exact response shape the frontend expects, with entity_info
         # embedded and a no-data message matching the old format.

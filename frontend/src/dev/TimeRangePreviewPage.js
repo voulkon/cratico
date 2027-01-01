@@ -9,6 +9,9 @@ import {
   PREVIEW_SHORT_ACTIVITY_CHART,
   PREVIEW_MULTI_YEAR_DATE_RANGE,
   PREVIEW_MULTI_YEAR_ACTIVITY_CHART,
+  PREVIEW_PAYMENTS_CHART,
+  PREVIEW_SHORT_PAYMENTS_CHART,
+  PREVIEW_MULTI_YEAR_PAYMENTS_CHART,
 } from './previewData';
 
 const SCENARIOS = [
@@ -24,6 +27,7 @@ const SCENARIO_CONFIG = {
   full: {
     dateRange: PREVIEW_DATE_RANGE,
     activityData: PREVIEW_ACTIVITY_CHART,
+    paymentsData: PREVIEW_PAYMENTS_CHART,
     startDate: '2026-08-01',
     endDate: '2026-11-30',
     showDateSpanInfo: true,
@@ -32,6 +36,7 @@ const SCENARIO_CONFIG = {
   short: {
     dateRange: PREVIEW_SHORT_DATE_RANGE,
     activityData: PREVIEW_SHORT_ACTIVITY_CHART,
+    paymentsData: PREVIEW_SHORT_PAYMENTS_CHART,
     startDate: '2026-12-24',
     endDate: '2026-12-30',
     showDateSpanInfo: true,
@@ -40,6 +45,7 @@ const SCENARIO_CONFIG = {
   'single-day': {
     dateRange: PREVIEW_SHORT_DATE_RANGE,
     activityData: PREVIEW_SHORT_ACTIVITY_CHART,
+    paymentsData: PREVIEW_SHORT_PAYMENTS_CHART,
     startDate: '2026-12-28',
     endDate: '2026-12-28',
     showDateSpanInfo: true,
@@ -48,6 +54,7 @@ const SCENARIO_CONFIG = {
   'multi-year': {
     dateRange: PREVIEW_MULTI_YEAR_DATE_RANGE,
     activityData: PREVIEW_MULTI_YEAR_ACTIVITY_CHART,
+    paymentsData: PREVIEW_MULTI_YEAR_PAYMENTS_CHART,
     startDate: '2024-01-01',
     endDate: '2026-11-30',
     showDateSpanInfo: true,
@@ -109,6 +116,7 @@ const TimeRangePreviewPage = () => {
       <TimeRangeSection
         dateRange={config.dateRange}
         activityData={config.activityData}
+        paymentsData={config.paymentsData}
         startDate={timeRange.startDate}
         endDate={timeRange.endDate}
         onChange={(startDate, endDate) => setTimeRange({ startDate, endDate })}

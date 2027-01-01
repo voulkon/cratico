@@ -123,6 +123,72 @@ class TestDateRangeSummaryRead:
             _clear_flag_cache()
 
 
+class TestPaymentTimelineSummaryRead:
+    def test_payment_timeline_reads_relationship_summary(
+        self, organization, decision_type
+    ):
+        from conftest import (
+            AFMEntityFactory,
+            DecisionAmountFieldFactory,
+            DecisionEntityRelationshipFactory,
+            DecisionFactory,
+        )
+        from core.models.types import ActType
+
+        payment_type, _ = ActType.objects.get_or_create(
+            uid="Β.2.2",
+            defaults={"label": "ΟΡΙΣΤΙΚΟΠΟΙΗΣΗ ΠΛΗΡΩΜΗΣ"},
+        )
+        entity = AFMEntityFactory(afm="111111111")
+        decision = DecisionFactory(
+            ada="PAY-SUMMARY-1",
+            organization=organization,
+            decision_type=payment_type,
+            issue_date=datetime(2026, 1, 15, 12, tzinfo=timezone.utc),
+        )
+        relationship = DecisionEntityRelationshipFactory(
+            decision=decision,
+            entity=entity,
+            role="grantee",
+            parent_key_path="grantee[0]",
+        )
+        DecisionAmountFieldFactory(
+            decision=decision,
+            associated_relationship=relationship,
+            amount=100,
+            parent_key_path="grantee[0].expenseAmount",
+        )
+
+        _enable_summary_flag()
+        try:
+            with CaptureQueriesContext(connection) as ctx:
+                result = compute_date_range(
+                    Decision.objects.filter(organization__uid=organization.uid),
+                    payment_scope={"organization_id": organization.uid},
+                )
+        finally:
+            _clear_flag_cache()
+
+        sql = _sql(ctx)
+        assert "core_decisionamountfield" not in sql
+        assert "core_relationshipamountsummary" in sql
+        chart = result["payments_chart"]
+        assert chart["granularity"] == "day"
+        assert chart["stats"]["total_amount"] == 100.0
+        assert chart["data"] == [{"period": "2026-01-15", "amount": 100.0}]
+
+        by_afm = compute_date_range(
+            Decision.objects.all(),
+            payment_scope={"afm": "111111111"},
+        )
+        assert by_afm["payments_chart"] == chart
+        missing = compute_date_range(
+            Decision.objects.all(),
+            payment_scope={"afm": "999999999"},
+        )
+        assert missing["payments_chart"]["data"] == []
+
+
 class TestDecisionTypesSummaryRead:
     def test_no_amount_table_and_no_unrendered_max(self, organization, decision_type):
         _seed(organization, decision_type)

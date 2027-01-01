@@ -449,7 +449,10 @@ def afm_entity_date_range(request, afm):
         entity_relationships__entity__afm=afm,
     ).distinct()
 
-    result = compute_date_range(decisions_qs)
+    result = compute_date_range(
+        decisions_qs,
+        payment_scope={"afm": afm},
+    )
     result["entity"] = {
         "id": afm,
         "name": entity.name or afm,

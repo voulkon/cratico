@@ -303,12 +303,72 @@ export async function updateNotificationPreference(id, data) {
 // ============ NOTIFICATION GROUPS ============
 
 /**
- * Get all presentation/email groups for the current user.
+ * Get one page of presentation/email groups for the current user.
+ * @param {Object} [filters] - Filter and pagination options
+ * @returns {Promise<Object>} Paginated payload with { count, next, results }
+ */
+export async function getNotificationGroupsPage(filters = {}) {
+  const response = await apiClient.get(`${GROUPS_BASE}/`, { params: filters });
+  return response.data;
+}
+
+/**
+ * Get all presentation/email groups for the current user (first page only).
  * @param {Object} [filters] - Filter options
  * @returns {Promise<Array>} Array of group objects
  */
 export async function getNotificationGroups(filters = {}) {
-  const response = await apiClient.get(`${GROUPS_BASE}/`, { params: filters });
+  const data = await getNotificationGroupsPage(filters);
+  return Array.isArray(data) ? data : data.results || [];
+}
+
+/**
+ * Get every presentation/email group matching the filters, across all pages.
+ * @param {Object} [filters] - Filter options
+ * @returns {Promise<Array>} Array of group objects
+ */
+export async function getAllNotificationGroups(filters = {}) {
+  const pageSize = 100;
+  const groups = [];
+  for (let page = 1; page <= 50; page += 1) {
+    const data = await getNotificationGroupsPage({
+      ...filters,
+      page,
+      page_size: pageSize,
+    });
+    const rows = Array.isArray(data) ? data : data.results || [];
+    groups.push(...rows);
+    if (Array.isArray(data) || !data.next || rows.length === 0) {
+      break;
+    }
+  }
+  return groups;
+}
+
+/**
+ * Get the count of unread, non-dismissed groups for the current user.
+ * @returns {Promise<Object>} Object with { unread_count: number }
+ */
+export async function getUnreadGroupCount() {
+  const response = await apiClient.get(`${GROUPS_BASE}/unread-count/`);
+  return response.data;
+}
+
+/**
+ * Mark all unread, non-dismissed groups as read.
+ * @returns {Promise<Object>} Object with { marked_read: number }
+ */
+export async function markAllGroupsRead() {
+  const response = await apiClient.post(`${GROUPS_BASE}/mark-all-read/`);
+  return response.data;
+}
+
+/**
+ * Dismiss all non-dismissed groups.
+ * @returns {Promise<Object>} Object with { dismissed: number }
+ */
+export async function dismissAllGroups() {
+  const response = await apiClient.post(`${GROUPS_BASE}/dismiss-all/`);
   return response.data;
 }
 

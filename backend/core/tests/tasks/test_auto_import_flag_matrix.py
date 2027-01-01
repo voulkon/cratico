@@ -55,6 +55,7 @@ QUEUE = "core.tasks.tasks_auto_import.ImportJobQueue"
 
 TAIL_TASKS = [
     "recover_self_counterparts",
+    "refresh_payment_summaries_after_import",
     "compute_entity_rankings",
     "invalidate_browse_cache",
     "warm_analytics_cache",

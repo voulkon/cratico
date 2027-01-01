@@ -223,6 +223,36 @@
   box-shadow: 0 2px 8px var(--shadow);
 }
 
+.controls-help-btn {
+  box-sizing: border-box;
+  width: var(--top-controls-square-size);
+  height: var(--top-controls-square-size);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  color: var(--text-color);
+  background-color: var(--card-bg);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  transition: background-color var(--transition-fast), transform var(--transition-fast);
+}
+
+.controls-help-btn:hover {
+  background-color: var(--hover-bg);
+  transform: translateY(-2px);
+}
+
+.controls-help-btn:active {
+  transform: translateY(0);
+}
+
+.controls-help-btn:focus-visible {
+  outline: 2px solid var(--palette-primary);
+  outline-offset: 2px;
+}
+
 @media (max-width: 768px) {
   .left-controls {
     top: var(--spacing-sm);

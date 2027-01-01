@@ -2,7 +2,7 @@ from datetime import timedelta
 
 from celery import chord, shared_task
 from django.conf import settings
-from django.db.models import F, Q
+from django.db.models import F, Max, Min, Q
 from django.utils import timezone
 from loguru import logger
 from notifications.constants import (
@@ -681,8 +681,16 @@ def create_batch_for_matches(
             batch.save(update_fields=["match_count", "aggregate_stats"])
 
             if group is not None and decisions_added > 0:
+                bounds = NotificationBatchDecision.objects.filter(
+                    batch__group=group
+                ).aggregate(
+                    publish_start=Min("decision__publish_timestamp"),
+                    publish_end=Max("decision__publish_timestamp"),
+                )
                 NotificationBatchGroup.objects.filter(pk=group.pk).update(
-                    total_match_count=F("total_match_count") + decisions_added
+                    total_match_count=F("total_match_count") + decisions_added,
+                    decision_publish_start=bounds["publish_start"],
+                    decision_publish_end=bounds["publish_end"],
                 )
 
             logger.info(

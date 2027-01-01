@@ -31,6 +31,14 @@ class NotificationBatchGroup(models.Model):
     total_match_count = models.IntegerField(
         default=0, verbose_name=_("Total match count")
     )
+    # Maintained at grouping time so the list endpoint reads them directly
+    # instead of joining every batch decision to core_decision.
+    decision_publish_start = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("First decision publish time")
+    )
+    decision_publish_end = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Last decision publish time")
+    )
     is_read = models.BooleanField(default=False, verbose_name=_("Read"))
     is_dismissed = models.BooleanField(default=False, verbose_name=_("Dismissed"))
     email_sent = models.BooleanField(default=False, verbose_name=_("Email sent"))
@@ -54,6 +62,7 @@ class NotificationBatchGroup(models.Model):
         indexes = [
             models.Index(fields=["user", "local_date"]),
             models.Index(fields=["subscription", "period_end"]),
+            models.Index(fields=["user", "period_end"], name="nbg_user_period_end_idx"),
         ]
 
     def __str__(self):

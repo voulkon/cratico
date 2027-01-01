@@ -299,6 +299,17 @@ class FeatureFlagService:
             "category": "analytics",
             "requires_restart": False,
         },
+        "USE_PAYMENT_SUMMARIES": {
+            "name": "Use Payment Summary Tables",
+            "description": "Read the slider payment timeline from the daily "
+            "EntityPaymentSummary, OrganizationPaymentSummary and "
+            "PairPaymentSummary tables. Run rebuild_payment_summaries before "
+            "enabling; the tables are refreshed after each import.",
+            "default": False,
+            "env_var": "USE_PAYMENT_SUMMARIES",
+            "category": "analytics",
+            "requires_restart": False,
+        },
         "ANALYTICS_WARMUP_ENABLED": {
             "name": "Analytics Cache Warming",
             "description": "Pre-populate Redis cache keys for heavy analytics views "

@@ -5,7 +5,7 @@ over the batches' snapshots plus the shared one-liner cache; it never calls a
 provider.
 """
 
-from django.db.models import Count, Max, Min, Sum
+from django.db.models import Count, Sum
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from rest_framework import viewsets
@@ -28,8 +28,15 @@ from notifications.serializers import (
 from notifications.utils import optimize_batch_decision_queryset
 
 
+class NotificationBatchGroupPagination(PageNumberPagination):
+    page_size = 20
+    page_size_query_param = "page_size"
+    max_page_size = 100
+
+
 class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated]
+    pagination_class = NotificationBatchGroupPagination
 
     def get_queryset(self):
         if not self.request.user or not self.request.user.is_authenticated:
@@ -41,18 +48,13 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
                 "subscription",
                 "subscription__organization",
                 "subscription__entity",
-            )
-            .prefetch_related("batches", "batches__subscription")
-            .annotate(
-                decision_publish_start=Min(
-                    "batches__batch_decisions__decision__publish_timestamp"
-                ),
-                decision_publish_end=Max(
-                    "batches__batch_decisions__decision__publish_timestamp"
-                ),
+                "subscription__relationship_org",
+                "subscription__relationship_entity",
             )
             .order_by("-period_end")
         )
+        if getattr(self, "action", None) in ("retrieve", "summary"):
+            queryset = queryset.prefetch_related("batches", "batches__subscription")
 
         local_date = parse_date(self.request.query_params.get("local_date", ""))
         if local_date is not None:
@@ -65,6 +67,14 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
                     period_end, timezone.get_current_timezone()
                 )
             queryset = queryset.filter(period_end=period_end)
+
+        is_read = self.request.query_params.get("is_read")
+        if is_read is not None:
+            queryset = queryset.filter(is_read=is_read.lower() == "true")
+
+        is_dismissed = self.request.query_params.get("is_dismissed")
+        if is_dismissed is not None:
+            queryset = queryset.filter(is_dismissed=is_dismissed.lower() == "true")
         return queryset
 
     @action(detail=False, methods=["get"], url_path="periods")
@@ -85,8 +95,32 @@ class NotificationBatchGroupViewSet(viewsets.ReadOnlyModelViewSet):
         )
         return Response(list(rows))
 
+    @action(detail=False, methods=["get"], url_path="unread-count")
+    def unread_count(self, request):
+        """Count unread, non-dismissed groups for the current user."""
+        count = NotificationBatchGroup.objects.filter(
+            user=request.user, is_read=False, is_dismissed=False
+        ).count()
+        return Response({"unread_count": count})
+
+    @action(detail=False, methods=["post"], url_path="mark-all-read")
+    def mark_all_read(self, request):
+        """Mark every unread, non-dismissed group as read."""
+        count = NotificationBatchGroup.objects.filter(
+            user=request.user, is_read=False, is_dismissed=False
+        ).update(is_read=True, updated_at=timezone.now())
+        return Response({"marked_read": count})
+
+    @action(detail=False, methods=["post"], url_path="dismiss-all")
+    def dismiss_all(self, request):
+        """Dismiss every non-dismissed group for the current user."""
+        count = NotificationBatchGroup.objects.filter(
+            user=request.user, is_dismissed=False
+        ).update(is_dismissed=True, updated_at=timezone.now())
+        return Response({"dismissed": count})
+
     def get_serializer_class(self):
-        if self.action == "list":
+        if getattr(self, "action", None) == "list":
             return NotificationBatchGroupListSerializer
         return NotificationBatchGroupDetailSerializer
 

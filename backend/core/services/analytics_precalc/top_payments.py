@@ -10,6 +10,7 @@ from datetime import date, datetime
 
 from django.db.models import Case, DecimalField, IntegerField, Sum, Value, When
 
+from core.constants.act_types import PAYMENT_DECISION_TYPE_UID
 from core.models.decisions import Decision
 from core.services.decision_projections import paginate_decisions
 
@@ -20,7 +21,7 @@ __all__ = [
     "warm_top_payments_window",
 ]
 
-PAYMENT_TYPE_UID = "Β.2.2"
+PAYMENT_TYPE_UID = PAYMENT_DECISION_TYPE_UID
 
 
 def compute_top_payments(

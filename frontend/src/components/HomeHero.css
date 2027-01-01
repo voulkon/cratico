@@ -53,6 +53,12 @@
   width: 100%;
 }
 
+.hero-action-bar .hero-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+
 .hero-action-bar .hero-super-search {
   flex: 1;
   min-width: 0;

@@ -50,6 +50,7 @@
     "zoomOut": "Zoom out",
     "showAll": "Show all",
     "zoomControls": "Timeline zoom controls",
+    "paymentsOverview": "Payments (Β.2.2) over time",
     "startValue": "Start date",
     "endValue": "End date",
     "decisionCountOne": "1 decision",
@@ -627,6 +628,114 @@
     "loadError": "Could not load notification settings.",
     "atLeastOneTime": "Select at least one digest time.",
     "back": "Back to notifications"
+  },
+  "tour": {
+    "helpButton": "Show page guide",
+    "replay": "Show guide again",
+    "next": "Next",
+    "back": "Back",
+    "done": "Done",
+    "binder": {
+      "intro": "Hi! I can show you around. Click me.",
+      "label": "Show me around",
+      "dismiss": "Hide guide"
+    },
+    "home": {
+      "search": {
+        "title": "Search",
+        "body": "Use the search bar to find decisions, organizations, and people."
+      },
+      "browse": {
+        "title": "Browse all",
+        "body": "Click Browse to see the full list of pages and items."
+      },
+      "dashboard": {
+        "title": "Your dashboard",
+        "body": "This dashboard shows key numbers for the selected period. Use the date selector at the top to change the period. Every section updates to match."
+      },
+      "explore": {
+        "title": "Explore the period",
+        "body": "Click Explore to go deeper into the selected period. The data is large, so it can take time to load."
+      },
+      "controlsOpen": {
+        "title": "Open the controls",
+        "body": "Click this arrow to open your control buttons."
+      },
+      "userMenu": {
+        "title": "Your menu",
+        "body": "Open the menu to change the theme, colors, font, and language. You can also open notification settings and AI settings here."
+      },
+      "bookmarks": {
+        "title": "Bookmarks",
+        "body": "Click the star to save this page. Click the arrow to open your Library. Sign in first to keep bookmarks."
+      },
+      "notifications": {
+        "title": "Notifications",
+        "body": "Click the bell to follow this page. Click the arrow to open your notifications. Sign in first to use them."
+      },
+      "fontSize": {
+        "title": "Text size",
+        "body": "Use the − and + buttons to make text smaller or larger."
+      },
+      "help": {
+        "title": "Show the guide",
+        "body": "Click the info button to start this guide again. If you hide the paperclip, click here to bring it back."
+      }
+    },
+    "library": {
+      "tabs": {
+        "title": "All, favorites, and recent",
+        "body": "Switch tabs to filter your bookmarks by favorites or by recent visits."
+      },
+      "search": {
+        "title": "Search your library",
+        "body": "Type to filter bookmarks by title or notes."
+      },
+      "folders": {
+        "title": "Organize with folders",
+        "body": "Create folders here. Drag bookmarks into folders to keep them in order."
+      },
+      "footer": {
+        "title": "Open the full library",
+        "body": "Open the full library page for more space, or use the info button to see this guide again."
+      }
+    },
+    "notifications": {
+      "tabs": {
+        "title": "Alerts and subscriptions",
+        "body": "Use these tabs to see new alerts or your subscriptions."
+      },
+      "filters": {
+        "title": "Search and filter",
+        "body": "Use the search box and filters to find a subscription."
+      },
+      "list": {
+        "title": "Your subscriptions",
+        "body": "All your subscriptions appear here. Select one to view or change it."
+      }
+    },
+    "notificationSettings": {
+      "email": {
+        "title": "Email notifications",
+        "body": "Turn email notifications on or off. In-app notifications stay on when this is off."
+      },
+      "mode": {
+        "title": "Email cadence",
+        "body": "Choose how often email arrives: every run, one daily digest, or one weekly digest."
+      },
+      "times": {
+        "title": "Digest times",
+        "body": "Select one or more hours. Each selected hour starts a new digest."
+      },
+      "ai": {
+        "title": "AI summaries",
+        "body": "Add an AI summary to each new notification batch."
+      },
+      "save": {
+        "title": "Save your changes",
+        "body": "Click Save settings to apply the new preferences."
+      }
+    }
   },
   "dateRange": {
     "today": "Today",

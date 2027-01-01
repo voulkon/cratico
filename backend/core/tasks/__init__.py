@@ -102,6 +102,7 @@ from .tasks_post_import import (
     trigger_check_all_subscriptions,
     verify_high_value_amounts,
     recover_self_counterparts,
+    refresh_payment_summaries_after_import,
 )
 from .tasks_request_profiler import profile_request_task
 from .tasks_periodic_validation import periodic_validation_task

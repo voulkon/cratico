@@ -10,7 +10,7 @@ pytestmark = pytest.mark.django_db
 
 class TestBatchGroupingAtCreation:
     def test_daily_digest_user_gets_one_group_per_period(
-        self, user, notification_subscription, decision
+        self, user, notification_subscription
     ):
         from conftest import DecisionFactory
         from notifications.tasks.notification_tasks import create_batch_for_matches
@@ -22,12 +22,17 @@ class TestBatchGroupingAtCreation:
 
         end = timezone.now()
         start = end - timedelta(days=1)
+        first_publish = timezone.now() - timedelta(days=3)
+        second_publish = first_publish + timedelta(hours=2)
         first = create_batch_for_matches(
-            notification_subscription, [decision], start, end
+            notification_subscription,
+            [DecisionFactory(publish_timestamp=first_publish)],
+            start,
+            end,
         )
         second = create_batch_for_matches(
             notification_subscription,
-            [DecisionFactory()],
+            [DecisionFactory(publish_timestamp=second_publish)],
             start + timedelta(minutes=1),
             end + timedelta(minutes=1),
         )
@@ -43,6 +48,8 @@ class TestBatchGroupingAtCreation:
         assert group.user_id == user.id
         assert group.subscription_id == notification_subscription.id
         assert group.total_match_count == 2
+        assert group.decision_publish_start == first_publish
+        assert group.decision_publish_end == second_publish
 
     def test_every_run_user_has_no_group(self, user, notification_subscription, decision):
         from conftest import DecisionFactory

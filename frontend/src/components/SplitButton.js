@@ -45,6 +45,7 @@ export default function SplitButton({
   chevronDisabled,
   height = 44, /* default matches --top-controls-height in index.css */
   badge = null,
+  dataTour = null,
 }) {
   // Allow individual disabled states, or use the general disabled prop
   const isMainDisabled = mainDisabled !== undefined ? mainDisabled : disabled;
@@ -56,6 +57,7 @@ export default function SplitButton({
       <div
         className={`split-button ${isOpen ? 'split-button-open' : ''} ${className}`}
         style={{ '--split-btn-height': `${height}px` }}
+        data-tour={dataTour}
       >
         {/* Main action button (left half) */}
         <button

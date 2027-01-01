@@ -8,6 +8,7 @@ import useFolderModal from '../hooks/useFolderModal';
 import useLibraryData from '../hooks/useLibraryData';
 import useShareLinks from '../hooks/useShareLinks';
 import FolderModal from './FolderModal';
+import { useTour, useAutoTour } from '../tour/TourContext';
 import './LibrarySidebar.css';
 import {
   LibraryIconInSidebar,
@@ -28,6 +29,7 @@ import {
   CopyIcon,
   Share2Icon,
   ClipboardListIcon,
+  InfoIcon,
 } from './Icons.js';
 
 /**
@@ -38,6 +40,8 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
   const navigate = useNavigate();
   const { t } = useTranslation();
   const { isSignedIn, isLoaded } = useAuth();
+  const { replayTour } = useTour();
+  useAutoTour('library', isOpen);
 
   // Custom hooks
   const { folders, bookmarks, isLoading, loadData } = useLibraryData({
@@ -663,13 +667,24 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
             <span className="library-title-icon"><ClipboardListIcon /></span>
             {t('library.myLibrary')}
           </h2>
-          <button className="library-close" onClick={onClose} title={t('library.close')}>
-            ✕
-          </button>
+          <div className="library-header-actions">
+            <button
+              type="button"
+              className="library-help"
+              onClick={() => replayTour('library')}
+              title={t('tour.replay')}
+              aria-label={t('tour.replay')}
+            >
+              <InfoIcon size={18} />
+            </button>
+            <button className="library-close" onClick={onClose} title={t('library.close')}>
+              ✕
+            </button>
+          </div>
         </div>
 
         {/* View Mode Tabs */}
-        <div className="library-tabs">
+        <div className="library-tabs" data-tour="library-tabs">
           {['all', 'favorites', 'recent'].map(mode => (
             <button
               key={mode}
@@ -684,7 +699,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         </div>
 
         {/* Search */}
-        <div className="library-search">
+        <div className="library-search" data-tour="library-search">
           <input
             type="text"
             placeholder={t('library.searchPlaceholder')}
@@ -697,7 +712,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         {/* Tree: Root bookmarks (drop zone for removing from folders) */}
         <div className="library-tree-scroll">
           {/* Folders section first, collapsed by default */}
-          <div className="library-section-header library-folders-header">
+          <div className="library-section-header library-folders-header" data-tour="library-folders">
             <span className="library-section-title">{t('library.folders')}</span>
             <button className="library-btn-sm" onClick={() => openFolderModal()} title={t('library.newFolder')}>
               <FolderPlusIcon size={18} />
@@ -744,7 +759,7 @@ export default function LibrarySidebar({ isOpen, onClose, onBookmarkCountChange 
         </div>
 
         {/* Full Library Link */}
-        <div className="library-footer">
+        <div className="library-footer" data-tour="library-footer">
           <button
             className="library-full-link"
             onClick={() => {

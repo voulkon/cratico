@@ -11,6 +11,7 @@
     "axios": "^1.9.0",
     "dagre": "^0.8.5",
     "dompurify": "^3.4.13",
+    "driver.js": "^1.14.0",
     "lucide-react": "^0.562.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

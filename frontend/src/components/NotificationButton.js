@@ -187,6 +187,7 @@ export default function NotificationButton({ onSidebarToggle, isSidebarOpen }) {
         isOpen={isSidebarOpen}
         onMainClick={handleBellClick}
         onChevronClick={handleToggleSidebar}
+        dataTour="notification-button"
         mainActive={subscribed}
         mainClassName={`notification-button ${isLoading ? 'loading' : ''} ${isDisabled ? 'disabled' : ''} ${isAuthRequired ? 'auth-required' : ''}`}
         chevronClassName={`notification-chevron ${isAuthRequired ? 'auth-required' : ''}`}

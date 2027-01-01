@@ -36,6 +36,7 @@ const DualRangeSlider = ({
   onChange,
   label,
   activityData = null,
+  paymentsData = null,
 }) => {
   const { t } = useTranslation();
   const { formatAmount } = useSliderFormatters();
@@ -116,6 +117,15 @@ const DualRangeSlider = ({
   );
   const valueKey = maxCount > 0 ? 'count' : 'amount';
   const maxValue = maxCount > 0 ? maxCount : maxAmount;
+
+  const paymentBucketsResult = useMemo(
+    () => buildActivityBuckets(paymentsData, rangeMinDay, rangeMinDay + totalDays),
+    [paymentsData, rangeMinDay, totalDays],
+  );
+  const hasPaymentSeries = Boolean(paymentsData && Array.isArray(paymentsData.data));
+  const overviewBuckets = hasPaymentSeries ? paymentBucketsResult.buckets : buckets;
+  const overviewValueKey = hasPaymentSeries ? 'amount' : valueKey;
+  const overviewMaxValue = hasPaymentSeries ? paymentBucketsResult.maxAmount : maxValue;
 
   const viewSpan = Math.max(1, view.end - view.start);
   const isZoomed = view.start > 0 || view.end < totalDays;
@@ -535,11 +545,15 @@ const DualRangeSlider = ({
 
       {showZoomControls && (
         <div className="slider-zoom">
-          <div className="slider-overview" aria-hidden="true">
+          <div
+            className="slider-overview"
+            aria-hidden="true"
+            title={hasPaymentSeries ? t('exploration.paymentsOverview') : undefined}
+          >
             <ActivityChart
-              buckets={buckets}
-              valueKey={valueKey}
-              maxValue={maxValue}
+              buckets={overviewBuckets}
+              valueKey={overviewValueKey}
+              maxValue={overviewMaxValue}
               viewStart={0}
               viewEnd={totalDays}
               selectionStart={range.start}

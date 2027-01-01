@@ -181,4 +181,45 @@ describe('DualRangeSlider', () => {
     expect(showAllButton).toBeDisabled();
     expect(queryByText(/^Viewing:/)).toBeNull();
   });
+
+  test('overview renders the payment series by amount when provided', () => {
+    const { container } = renderSlider({
+      minDate: '2016-01-15',
+      maxDate: '2026-11-30',
+      startDate: '2024-01-01',
+      endDate: '2026-11-30',
+      activityData: MULTI_YEAR_ACTIVITY,
+      paymentsData: {
+        granularity: 'year',
+        stats: { max_amount: 100 },
+        data: [
+          { period: '2020', count: 500, amount: 1 },
+          { period: '2024', count: 1, amount: 100 },
+        ],
+      },
+    });
+
+    const mainBars = container.querySelectorAll('.activity-chart--main rect');
+    const overviewBars = container.querySelectorAll('.activity-chart--overview rect');
+
+    expect(mainBars).toHaveLength(4);
+    expect(overviewBars).toHaveLength(2);
+    expect(Array.from(overviewBars).map((bar) => bar.getAttribute('height'))).toEqual([
+      '6',
+      '100',
+    ]);
+  });
+
+  test('overview falls back to the activity series without payment data', () => {
+    const { container } = renderSlider({
+      minDate: '2016-01-15',
+      maxDate: '2026-11-30',
+      startDate: '2024-01-01',
+      endDate: '2026-11-30',
+      activityData: MULTI_YEAR_ACTIVITY,
+    });
+
+    expect(container.querySelectorAll('.activity-chart--main rect')).toHaveLength(4);
+    expect(container.querySelectorAll('.activity-chart--overview rect')).toHaveLength(4);
+  });
 });

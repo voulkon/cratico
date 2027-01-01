@@ -453,56 +453,21 @@ const AFMEntityDetailPage = () => {
   return (
     <div className="afm-entity-detail-page">
       {/* Entity name rendered into the fixed top bar */}
-      <TopBarSlot>
+      <TopBarSlot fallbackInline>
         <div className="entity-header-topbar">
           <span className="entity-title-topbar">
             {entity.name || t('afmEntityDetail.unknownEntity')}
           </span>
+          <span className="entity-afm">AFM: {entity.afm}</span>
         </div>
       </TopBarSlot>
-
-      {/* Header Section */}
-      <div className="entity-header">
-        <div className="breadcrumb">
-          <button onClick={() => navigate(-1)} className="breadcrumb-link">
-            {t('navigation.back')}
-          </button>
-          <span className="breadcrumb-separator">•</span>
-          <span>{t('afmEntityDetail.entityDetails')}</span>
-        </div>
-
-        <div className="entity-metadata">
-          <span className="afm-badge">AFM: {entity.afm}</span>
-          <span className="appearances-badge">
-            {t('afmEntityDetail.totalAppearances', { count: entity.total_appearances })}
-          </span>
-        </div>
-
-        <div className="entity-activity-period">
-          <span className="activity-label">{t('afmEntityDetail.activeFrom')}</span>
-          <span className="activity-date">
-            {new Date(entity.first_seen).toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric'
-            })}
-          </span>
-          <span className="activity-separator">—</span>
-          <span className="activity-date">
-            {new Date(entity.last_seen).toLocaleDateString('en-GB', {
-              day: '2-digit',
-              month: '2-digit',
-              year: 'numeric'
-            })}
-          </span>
-        </div>
-      </div>
 
       {/* Date range slider - Collapsible */}
       {timeRange && entityDateRange?.has_data && (
         <TimeRangeSection
           dateRange={entityDateRange.date_range}
           activityData={entityDateRange?.activity_chart}
+          paymentsData={entityDateRange?.payments_chart}
           startDate={timeRange.startDate}
           endDate={timeRange.endDate}
           onChange={handleTimeRangeChange}

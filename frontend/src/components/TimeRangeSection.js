@@ -8,6 +8,7 @@ import './TimeRangeSection.css';
 const TimeRangeSection = ({
   dateRange,
   activityData,
+  paymentsData = null,
   startDate,
   endDate,
   onChange,
@@ -49,6 +50,7 @@ const TimeRangeSection = ({
             onChange={onChange}
             label={t('entityDetail.selectTimePeriod')}
             activityData={activityData}
+            paymentsData={paymentsData}
           />
         )}
 

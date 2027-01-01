@@ -137,6 +137,43 @@ class TestRelationshipPageSummaryRead:
         assert response.data["summary"]["total_amount"] == 100.0
         _assert_pair_summary_only(_sql(ctx))
 
+    def test_date_range_includes_payment_timeline(self, organization):
+        from core.models.types import ActType
+
+        payment_type, _ = ActType.objects.get_or_create(
+            uid="Β.2.2",
+            defaults={"label": "ΟΡΙΣΤΙΚΟΠΟΙΗΣΗ ΠΛΗΡΩΜΗΣ"},
+        )
+        _seed(organization, payment_type)
+        _enable_summary_flag()
+        try:
+            with CaptureQueriesContext(connection) as ctx:
+                response = _date_range()
+        finally:
+            _clear_flag_cache()
+
+        assert response.status_code == 200, response.data
+        chart = response.data["payments_chart"]
+        assert chart["granularity"] == "day"
+        assert chart["stats"]["total_amount"] == 100.0
+        assert chart["data"] == [{"period": "2026-02-15", "amount": 100.0}]
+        _assert_pair_summary_only(_sql(ctx))
+
+    def test_date_range_excludes_non_payment_types_from_payment_timeline(
+        self, organization, decision_type
+    ):
+        _seed(organization, decision_type)
+        _enable_summary_flag()
+        try:
+            response = _date_range()
+        finally:
+            _clear_flag_cache()
+
+        assert response.status_code == 200, response.data
+        chart = response.data["payments_chart"]
+        assert chart["stats"]["total_amount"] == 0
+        assert chart["data"] == []
+
     def test_statistics_uses_relationship_grain(self, organization, decision_type):
         _seed(organization, decision_type)
         _enable_summary_flag()
