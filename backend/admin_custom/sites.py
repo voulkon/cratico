@@ -329,12 +329,14 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "ExportAnalytics",
                     "admin_url": "/api/admin/analytics/export/",
                     "view_only": True,
+                    "superuser_only": True,
                 },
                 {
                     "name": "Cache Warmup",
                     "object_name": "CacheWarmup",
                     "admin_url": "/api/admin/analytics/warmup/",
                     "view_only": True,
+                    "superuser_only": True,
                 },
             ],
         }
@@ -351,6 +353,7 @@ class CustomAdminSite(admin.AdminSite):
                         "object_name": "RequestProfiler",
                         "admin_url": "/api/admin/profiler/",
                         "view_only": True,
+                        "superuser_only": True,
                     },
                     {
                         "name": "Profile Runs",
@@ -409,6 +412,7 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "AmountEntityLinkage",
                     "admin_url": "/api/admin/amount-entity-analysis/",
                     "view_only": True,
+                    "superuser_writes": True,
                 },
                 {
                     "name": "Batch Amount Correction",
@@ -442,6 +446,7 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "SearchSuggestionManager",
                     "admin_url": "/api/admin/search-suggestions/manager/",
                     "view_only": True,
+                    "superuser_writes": True,
                 },
             ],
         }
@@ -457,6 +462,7 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "PostgresSearchDashboard",
                     "admin_url": "/api/admin/search-management/postgres/",
                     "view_only": True,
+                    "superuser_writes": True,
                 },
             ],
         }
@@ -472,6 +478,7 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "DatabaseStorageDashboard",
                     "admin_url": "/api/admin/db-storage/",
                     "view_only": True,
+                    "superuser_writes": True,
                 },
             ],
         }
@@ -541,6 +548,7 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "HealthDashboard",
                     "admin_url": "/api/admin/health/dashboard/",
                     "view_only": True,
+                    "superuser_writes": True,
                 },
                 {
                     "name": "Bulk Health Check",
@@ -562,18 +570,21 @@ class CustomAdminSite(admin.AdminSite):
                     "object_name": "EntityRankings",
                     "admin_url": "/api/admin/analytics/entity-rankings/",
                     "view_only": True,
+                    "superuser_only": True,
                 },
                 {
                     "name": "Cache Warmup",
                     "object_name": "CacheWarmup",
                     "admin_url": "/api/admin/analytics/warmup/",
                     "view_only": True,
+                    "superuser_only": True,
                 },
                 {
                     "name": "Subscription Checks",
                     "object_name": "SubscriptionChecks",
                     "admin_url": "/api/admin/analytics/subscription-checks/",
                     "view_only": True,
+                    "superuser_only": True,
                 },
             ],
         }
@@ -589,6 +600,8 @@ class CustomAdminSite(admin.AdminSite):
             for model in app.get("models", []):
                 model.setdefault("add_url", None)
                 model.setdefault("view_only", True)
+                model.setdefault("superuser_only", False)
+                model.setdefault("superuser_writes", False)
 
         return app_list
 

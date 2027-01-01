@@ -126,7 +126,18 @@ class TestPipelinesDetail:
         assert data["steps"][0]["order"] == 0
         assert data["steps"][1]["id"] == s2.id
         assert data["steps"][1]["step_type"] == "AI_CALL"
-        assert data["steps"][1]["config"] == {"model": "openai/gpt-4o"}
+        assert "config" not in data["steps"][1]
+
+    def test_superuser_receives_step_config(self, admin_client):
+        p = _create_pipeline("detailed")
+        _add_step(p, 0, config={"model": "openai/gpt-4o", "prompt": "secret"})
+
+        resp = admin_client.get(_url("pipeline_detail", pk=p.id))
+        assert resp.status_code == 200
+        assert resp.json()["steps"][0]["config"] == {
+            "model": "openai/gpt-4o",
+            "prompt": "secret",
+        }
 
     def test_pipeline_without_steps(self, authenticated_client):
         """Pipeline with no steps returns empty steps list."""
@@ -141,12 +152,12 @@ class TestPipelinesDetail:
         assert resp.status_code == 404
         assert resp.json()["error"] == "Not found"
 
-    def test_returns_inactive_pipeline(self, authenticated_client):
-        """Detail view returns even inactive pipelines."""
+    def test_inactive_pipeline_returns_404(self, authenticated_client):
+        """Inactive pipelines are not exposed by the detail view."""
         p = _create_pipeline("inactive", active=False)
         resp = authenticated_client.get(_url("pipeline_detail", pk=p.id))
-        assert resp.status_code == 200
-        assert resp.json()["is_active"] is False
+        assert resp.status_code == 404
+        assert resp.json()["error"] == "Not found"
 
     def test_requires_authentication(self, api_client):
         """Unauthenticated requests are rejected."""

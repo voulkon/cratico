@@ -1,3 +1,4 @@
+from admin_custom.decorators import require_superuser
 from core.models import Backup
 from core.services.database_stats_service import DatabaseStatsService
 from core.tasks import create_backup_task, restore_backup_task
@@ -280,6 +281,7 @@ class BackupAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if not change:  # Creating new object
+            require_superuser(request)
             super().save_model(request, obj, form, change)
             # Trigger the backup task
             create_backup_task.delay(obj.id)
@@ -290,6 +292,7 @@ class BackupAdmin(admin.ModelAdmin):
             super().save_model(request, obj, form, change)
 
     def trigger_postgres_backup(self, request):
+        require_superuser(request)
         use_streaming = request.GET.get("streaming", "true").lower() == "true"
         backup = Backup.objects.create(
             backup_type=Backup.BackupType.POSTGRES,
@@ -308,6 +311,7 @@ class BackupAdmin(admin.ModelAdmin):
         return redirect("admin:core_backup_changelist")
 
     def trigger_opensearch_backup(self, request):
+        require_superuser(request)
         from django.conf import settings
 
         if not settings.INDEX_THE_OPENSEARCH:
@@ -333,6 +337,7 @@ class BackupAdmin(admin.ModelAdmin):
 
     def cancel_backup(self, request, backup_id):
         """Cancel a running backup task"""
+        require_superuser(request)
         try:
             backup = Backup.objects.get(id=backup_id)
 
@@ -402,6 +407,7 @@ class BackupAdmin(admin.ModelAdmin):
     @admin.action(description="Cancel selected backup(s)")
     def cancel_backup_action(self, request, queryset):
         """Admin action to cancel multiple backups"""
+        require_superuser(request)
         from celery.result import AsyncResult
         from diavgeia_project.celery import app
 
@@ -566,6 +572,7 @@ class BackupAdmin(admin.ModelAdmin):
 
     @admin.action(description="Restore selected backup")
     def restore_backup(self, request, queryset):
+        require_superuser(request)
         if queryset.count() != 1:
             self.message_user(
                 request,
@@ -588,6 +595,7 @@ class BackupAdmin(admin.ModelAdmin):
 
     def restore_postgres_from_s3(self, request, s3_key):
         """Restore a PostgreSQL backup directly from S3"""
+        require_superuser(request)
         try:
             # Create a new Backup record to track the restore operation
             backup = Backup.objects.create(
@@ -612,6 +620,7 @@ class BackupAdmin(admin.ModelAdmin):
 
     def restore_opensearch_from_s3(self, request, snapshot_name):
         """Restore an OpenSearch snapshot directly from S3"""
+        require_superuser(request)
         from django.conf import settings
 
         if not settings.INDEX_THE_OPENSEARCH:

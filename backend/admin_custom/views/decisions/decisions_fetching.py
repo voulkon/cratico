@@ -2,6 +2,7 @@ import re
 from datetime import datetime
 from io import StringIO
 
+from admin_custom.decorators import superuser_required
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.management import call_command
 from django.http import JsonResponse
@@ -9,6 +10,7 @@ from loguru import logger
 
 
 @staff_member_required
+@superuser_required
 def fetch_daily_decisions(request):
     """Admin view to trigger fetching decisions for a specific day using the management command"""
     if request.method == "POST":

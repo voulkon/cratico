@@ -140,7 +140,16 @@ TRANSMIT_TO_JAEGER = os.getenv("TRANSMIT_TO_JAEGER", "False").lower() == "true"
 ENABLE_SILK = os.getenv("ENABLE_SILK", "False").lower() in ("true", "1", "t")
 # If True:
 #   Silk profiling middleware and UI are enabled at /api/silk/
-#   Defaults to DEBUG value (on in dev, off in prod)
+#   Off by default; enable only for local debugging.
+
+
+def _silk_superuser_only(user):
+    return bool(getattr(user, "is_superuser", False))
+
+
+SILKY_AUTHENTICATION = True
+SILKY_AUTHORISATION = True
+SILKY_PERMISSIONS = _silk_superuser_only
 
 LIGHT_WORKER = os.getenv("LIGHT_WORKER", "False").lower() == "true"
 # If True:

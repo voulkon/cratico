@@ -3,6 +3,7 @@ import time
 from collections import Counter
 from datetime import datetime
 
+from admin_custom.decorators import superuser_required
 from api.models import APIAnalytics
 from api.redis_keys import (
     DAILY_STATS,
@@ -164,6 +165,7 @@ def redis_analytics(request):
 
 
 @staff_member_required
+@superuser_required
 def export_redis_analytics(request):
     """Export analytics data as CSV"""
     redis = get_redis_connection("default")
@@ -241,6 +243,7 @@ def endpoint_deep_dive(request):
 
 
 @staff_member_required
+@superuser_required
 def trigger_analytics_warmup(request):
     """
     Admin view to trigger analytics cache warming ad hoc.
@@ -307,6 +310,7 @@ def trigger_analytics_warmup(request):
 
 
 @staff_member_required
+@superuser_required
 def trigger_subscription_checks(request):
     """
     Admin view to trigger subscription notification checks ad hoc.
@@ -371,6 +375,7 @@ def trigger_subscription_checks(request):
 
 
 @staff_member_required
+@superuser_required
 def trigger_entity_rankings(request):
     """
     Admin view to trigger entity rankings computation ad hoc.
