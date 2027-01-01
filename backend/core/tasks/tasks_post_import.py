@@ -113,6 +113,8 @@ _SUMMARY_KEYS = (
     "already_recovered",
     "skipped",
     "ai_calls",
+    "days_refreshed",
+    "rows_written",
 )
 
 
@@ -394,6 +396,11 @@ def _post_verification_tail_chain(
                 imported_until_str=imported_until_str,
                 tail_kind="hourly",
             ),
+            refresh_payment_summaries_after_import.si(
+                reference_date_str=reference_date_str,
+                imported_since_str=imported_since_str,
+                imported_until_str=imported_until_str,
+            ),
             warm_today_window.si(reference_date_str=reference_date_str),
             trigger_check_all_subscriptions.si(
                 reference_date_str=reference_date_str
@@ -404,6 +411,13 @@ def _post_verification_tail_chain(
         # any statistics read the relationships (amounts were corrected by the
         # preceding verification phase, on the same text).
         recover_self_counterparts.si(
+            reference_date_str=reference_date_str,
+            imported_since_str=imported_since_str,
+            imported_until_str=imported_until_str,
+        ),
+        # Refresh the daily Β.2.2 payment rollups after recovery re-points
+        # relationships and before cache warming reads them.
+        refresh_payment_summaries_after_import.si(
             reference_date_str=reference_date_str,
             imported_since_str=imported_since_str,
             imported_until_str=imported_until_str,
@@ -941,6 +955,44 @@ def warm_single_window(
             "view_name": view_name,
             "error": str(exc),
         }
+
+
+# ── Payment timeline rollups ──────────────────────────────────────────
+
+@shared_task
+@log_task_run(swallow_errors=True)
+def refresh_payment_summaries_after_import(
+    reference_date_str: str | None = None,
+    imported_since_str: str | None = None,
+    imported_until_str: str | None = None,
+):
+    """Refresh daily Β.2.2 payment rollups for the imported issue days.
+
+    The payment issue days come from decisions created inside the import
+    window, so corrections and recovered counterparts on those decisions are
+    reflected in the slider overview before the cache warming step runs.
+    """
+    from django.db import close_old_connections
+
+    from core.services.payment_summary_service import (
+        issue_days_for_import_window,
+        refresh_payment_summaries_for_days,
+    )
+
+    close_old_connections()
+    _, imported_since, imported_until = _parse_import_window(
+        reference_date_str,
+        imported_since_str,
+        imported_until_str,
+    )
+    days = issue_days_for_import_window(imported_since, imported_until)
+    result = refresh_payment_summaries_for_days(days)
+    logger.info(
+        f"[refresh_payment_summaries_after_import] Refreshed "
+        f"{result['days_refreshed']} day(s), wrote {result['rows_written']} "
+        f"rollup row(s) for {len(days)} affected issue day(s)"
+    )
+    return {"status": "completed", **result}
 
 
 # ── Browse cache invalidation ──────────────────────────────────────────

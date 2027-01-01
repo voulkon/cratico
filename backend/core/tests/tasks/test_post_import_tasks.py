@@ -104,6 +104,7 @@ class TestPostDailyImportOrchestrator:
 
         tail_tasks = (
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "compute_entity_rankings",
             "invalidate_browse_cache",
             "warm_analytics_cache",
@@ -168,7 +169,7 @@ class TestPostDailyImportOrchestrator:
                 f"{task_name} was queued {counts[task_name]}× "
                 f"in a single post-import run"
             )
-        assert len(dispatched) == 6
+        assert len(dispatched) == 7
 
 
 class TestDailyOrchestratorImportWindow:
@@ -329,6 +330,7 @@ class TestTailChainShape:
         signatures = mock_chain.call_args.args
         assert [self._task_name(s) for s in signatures] == [
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "warm_today_window",
             "trigger_check_all_subscriptions",
         ]
@@ -344,6 +346,7 @@ class TestTailChainShape:
         assert signatures[0].kwargs["tail_kind"] == "hourly"
         assert signatures[1].kwargs["reference_date_str"] == "2026-05-29"
         assert signatures[2].kwargs["reference_date_str"] == "2026-05-29"
+        assert signatures[3].kwargs["reference_date_str"] == "2026-05-29"
 
     def test_daily_tail_chain_includes_recovery_first(self):
         """Recovery runs before rankings/cache warming/notifications."""
@@ -355,6 +358,7 @@ class TestTailChainShape:
         signatures = mock_chain.call_args.args
         assert [self._task_name(s) for s in signatures] == [
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "compute_entity_rankings",
             "invalidate_browse_cache",
             "warm_analytics_cache",
@@ -1002,6 +1006,7 @@ class TestVerifyHighValueAmountsDiscoveryWiring:
     def _tail_task_names():
         return [
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "compute_entity_rankings",
             "invalidate_browse_cache",
             "warm_analytics_cache",
@@ -1387,6 +1392,7 @@ class TestAmountVerificationChordErrorTail:
         assert result["tail_task_id"] == "tail-id"
         assert dispatched == [
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "compute_entity_rankings",
             "invalidate_browse_cache",
             "warm_analytics_cache",
@@ -1555,13 +1561,14 @@ class TestFinalizeAmountVerification:
                 [], reference_date_str="2026-05-29"
             )
 
-        assert len(captured_chain_args) == 5
+        assert len(captured_chain_args) == 6
 
         def _name(sig):
             return (getattr(sig, "task", "") or "").rsplit(".", 1)[-1]
 
         assert [_name(s) for s in captured_chain_args] == [
             "recover_self_counterparts",
+            "refresh_payment_summaries_after_import",
             "compute_entity_rankings",
             "invalidate_browse_cache",
             "warm_analytics_cache",
