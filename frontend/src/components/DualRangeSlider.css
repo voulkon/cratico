@@ -225,17 +225,81 @@
   margin-top: var(--spacing-xs);
 }
 
+.slider-overview-caption {
+  margin: 0 0 var(--spacing-xxs);
+  color: var(--muted-text);
+  font-size: var(--font-xs);
+  line-height: 1.3;
+}
+
+.slider-overview-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--spacing-xs);
+}
+
 .slider-overview {
   position: relative;
-  height: 26px;
+  flex: 1;
+  min-width: 0;
+  height: 40px;
   overflow: hidden;
   border-radius: var(--radius-sm);
   background-color: var(--bg-info);
 }
 
+.slider-overview.is-interactive {
+  cursor: crosshair;
+}
+
 .activity-chart--overview {
   top: 0;
   height: 100%;
+}
+
+.payment-points-chart {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.payment-points-chart__stem {
+  stroke: var(--palette-emphasis);
+  stroke-width: 1;
+  stroke-opacity: 0.28;
+}
+
+.payment-points-chart__point {
+  fill: var(--palette-emphasis);
+  stroke: var(--card-bg);
+  stroke-width: 1.2;
+  paint-order: stroke;
+}
+
+.payment-points-chart__marker--dim .payment-points-chart__stem {
+  stroke-opacity: 0.1;
+}
+
+.payment-points-chart__marker--dim .payment-points-chart__point {
+  fill-opacity: 0.35;
+  stroke-opacity: 0.4;
+}
+
+.slider-overview-scale {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 1px 0;
+  color: var(--muted-text);
+  font-size: var(--font-xs);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-align: right;
 }
 
 .activity-chart--overview .activity-chart__bar {
@@ -349,6 +413,10 @@
   display: flex;
   justify-content: space-between;
   gap: var(--spacing-sm);
+}
+
+.activity-stats--single {
+  justify-content: center;
 }
 
 .activity-count {

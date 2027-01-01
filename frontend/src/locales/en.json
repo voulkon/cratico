@@ -51,6 +51,8 @@
     "showAll": "Show all",
     "zoomControls": "Timeline zoom controls",
     "paymentsOverview": "Payments (Β.2.2) over time",
+    "paymentsOverviewCaption": "Overview: Β.2.2 payment amounts · main chart: all decisions",
+    "paymentsPeriodLabel": "Β.2.2 payments",
     "startValue": "Start date",
     "endValue": "End date",
     "decisionCountOne": "1 decision",

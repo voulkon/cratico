@@ -182,7 +182,7 @@ describe('DualRangeSlider', () => {
     expect(queryByText(/^Viewing:/)).toBeNull();
   });
 
-  test('overview renders the payment series by amount when provided', () => {
+  test('overview renders payment points and a max scale when provided', () => {
     const { container } = renderSlider({
       minDate: '2016-01-15',
       maxDate: '2026-11-30',
@@ -193,21 +193,94 @@ describe('DualRangeSlider', () => {
         granularity: 'year',
         stats: { max_amount: 100 },
         data: [
-          { period: '2020', count: 500, amount: 1 },
-          { period: '2024', count: 1, amount: 100 },
+          { period: '2020', amount: 1 },
+          { period: '2024', amount: 100 },
         ],
       },
     });
 
-    const mainBars = container.querySelectorAll('.activity-chart--main rect');
-    const overviewBars = container.querySelectorAll('.activity-chart--overview rect');
+    expect(container.querySelectorAll('.activity-chart--main rect')).toHaveLength(4);
+    expect(container.querySelector('.activity-chart--overview')).toBeNull();
+    const points = container.querySelectorAll('.payment-points-chart__point');
+    const stems = container.querySelectorAll('.payment-points-chart__stem');
+    expect(points).toHaveLength(2);
+    expect(stems).toHaveLength(2);
+    expect(container.querySelector('.slider-overview-scale')).toHaveTextContent('€100');
+    expect(container.querySelector('.slider-overview-scale')).toHaveTextContent('0');
+  });
 
-    expect(mainBars).toHaveLength(4);
-    expect(overviewBars).toHaveLength(2);
-    expect(Array.from(overviewBars).map((bar) => bar.getAttribute('height'))).toEqual([
-      '6',
-      '100',
-    ]);
+  test('shows the payment caption only when payment data exists', () => {
+    const multiYearProps = {
+      minDate: '2016-01-15',
+      maxDate: '2026-11-30',
+      startDate: '2024-01-01',
+      endDate: '2026-11-30',
+      activityData: MULTI_YEAR_ACTIVITY,
+    };
+    const { queryByText, rerender } = renderSlider(multiYearProps);
+    expect(queryByText(/^Overview:/)).toBeNull();
+
+    rerender(
+      <TranslationProvider>
+        <DualRangeSlider
+          label="Time range"
+          startDate="2024-01-01"
+          endDate="2026-11-30"
+          onChange={jest.fn()}
+          {...multiYearProps}
+          paymentsData={{
+            granularity: 'year',
+            stats: { max_amount: 100 },
+            data: [{ period: '2024', amount: 100 }],
+          }}
+        />
+      </TranslationProvider>,
+    );
+    expect(
+      queryByText('Overview: Β.2.2 payment amounts · main chart: all decisions'),
+    ).not.toBeNull();
+  });
+
+  test('overview hover shows the payment period and amount', () => {
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 26,
+      width: 1000,
+      height: 26,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    });
+    const { container } = renderSlider({
+      minDate: '2016-01-15',
+      maxDate: '2026-11-30',
+      startDate: '2024-01-01',
+      endDate: '2026-11-30',
+      activityData: MULTI_YEAR_ACTIVITY,
+      paymentsData: {
+        granularity: 'day',
+        stats: { max_amount: 12345 },
+        data: [{ period: '2016-01-20', amount: 12345 }],
+      },
+    });
+    const overview = container.querySelector('.slider-overview');
+
+    fireEvent(
+      overview,
+      new MouseEvent('pointermove', {
+        bubbles: true,
+        clientX: 2,
+        clientY: 10,
+      }),
+    );
+
+    const tooltip = container.querySelector('.slider-tooltip');
+    expect(tooltip).not.toBeNull();
+    expect(tooltip).toHaveTextContent('2016');
+    expect(tooltip).toHaveTextContent('Β.2.2 payments');
+    expect(tooltip).toHaveTextContent('€');
   });
 
   test('overview falls back to the activity series without payment data', () => {

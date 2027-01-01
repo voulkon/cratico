@@ -8,7 +8,9 @@ import React, {
 } from 'react';
 import SliderTooltip from './SliderTooltip';
 import ActivityChart from './ActivityChart';
+import PaymentPointsChart from './PaymentPointsChart';
 import { useSliderFormatters } from '../hooks/useSliderFormatters';
+import { formatCompactAmount } from '../utils/format';
 import { useTranslation } from '../contexts/TranslationContext';
 import {
   buildActivityBuckets,
@@ -60,10 +62,12 @@ const DualRangeSlider = ({
   const [range, setRange] = useState({ start: startProp, end: endProp });
   const [dragging, setDragging] = useState(null);
   const [hover, setHover] = useState(null);
+  const [overviewHover, setOverviewHover] = useState(null);
   const [view, setView] = useState({ start: 0, end: totalDays });
   const [width, setWidth] = useState(0);
 
   const plotRef = useRef(null);
+  const overviewRef = useRef(null);
   const trackRef = useRef(null);
   const dragRef = useRef(null);
   const rangeRef = useRef(range);
@@ -118,11 +122,11 @@ const DualRangeSlider = ({
   const valueKey = maxCount > 0 ? 'count' : 'amount';
   const maxValue = maxCount > 0 ? maxCount : maxAmount;
 
+  const hasPaymentSeries = Boolean(paymentsData && Array.isArray(paymentsData.data));
   const paymentBucketsResult = useMemo(
     () => buildActivityBuckets(paymentsData, rangeMinDay, rangeMinDay + totalDays),
     [paymentsData, rangeMinDay, totalDays],
   );
-  const hasPaymentSeries = Boolean(paymentsData && Array.isArray(paymentsData.data));
   const overviewBuckets = hasPaymentSeries ? paymentBucketsResult.buckets : buckets;
   const overviewValueKey = hasPaymentSeries ? 'amount' : valueKey;
   const overviewMaxValue = hasPaymentSeries ? paymentBucketsResult.maxAmount : maxValue;
@@ -340,6 +344,49 @@ const DualRangeSlider = ({
     if (!dragRef.current) setHover(null);
   };
 
+  const handleOverviewPointerMove = (e) => {
+    if (!hasPaymentSeries || dragRef.current) return;
+    if (e.pointerType === 'touch') return;
+    const rect = overviewRef.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    const pointerX = clamp(e.clientX - rect.left, 0, rect.width);
+    let nearest = null;
+    for (const bucket of overviewBuckets) {
+      if (bucket.amount <= 0) continue;
+      const start = Math.max(bucket.startOffset, 0);
+      const end = Math.min(bucket.endOffset, totalDays);
+      if (end <= start) continue;
+      const center = (start + end) / 2;
+      const centerX = (center / totalDays) * rect.width;
+      const distance = Math.abs(pointerX - centerX);
+      if (!nearest || distance < nearest.distance) {
+        nearest = {
+          bucket,
+          centerX,
+          distance,
+          threshold: Math.max(
+            10,
+            ((end - start) / totalDays) * rect.width / 2,
+          ),
+        };
+      }
+    }
+    if (!nearest || nearest.distance > nearest.threshold) {
+      setOverviewHover(null);
+      return;
+    }
+    setOverviewHover({
+      x: rect.left + nearest.centerX,
+      y: rect.top,
+      periodLabel: nearest.bucket.label,
+      amount: nearest.bucket.amount,
+    });
+  };
+
+  const handleOverviewPointerLeave = () => {
+    setOverviewHover(null);
+  };
+
   const handleKeyDown = (which) => (e) => {
     const current = rangeRef.current;
     const step = e.shiftKey ? 7 : 1;
@@ -545,36 +592,67 @@ const DualRangeSlider = ({
 
       {showZoomControls && (
         <div className="slider-zoom">
-          <div
-            className="slider-overview"
-            aria-hidden="true"
-            title={hasPaymentSeries ? t('exploration.paymentsOverview') : undefined}
-          >
-            <ActivityChart
-              buckets={overviewBuckets}
-              valueKey={overviewValueKey}
-              maxValue={overviewMaxValue}
-              viewStart={0}
-              viewEnd={totalDays}
-              selectionStart={range.start}
-              selectionEnd={range.end}
-              highlightSelection
-              className="activity-chart--overview"
-            />
-            <span
-              className="slider-overview__selection"
-              style={{
-                left: `${overviewSelectionLeft}%`,
-                width: `${overviewSelectionWidth}%`,
-              }}
-            />
-            <span
-              className="slider-overview__window"
-              style={{
-                left: `${overviewViewLeft}%`,
-                width: `${overviewViewWidth}%`,
-              }}
-            />
+          {hasPaymentSeries && (
+            <p className="slider-overview-caption">
+              {t('exploration.paymentsOverviewCaption')}
+            </p>
+          )}
+          <div className="slider-overview-row">
+            <div
+              ref={overviewRef}
+              className={`slider-overview${hasPaymentSeries ? ' is-interactive' : ''}`}
+              role="img"
+              aria-label={hasPaymentSeries
+                ? t('exploration.paymentsOverview')
+                : undefined}
+              onPointerMove={handleOverviewPointerMove}
+              onPointerLeave={handleOverviewPointerLeave}
+            >
+              {hasPaymentSeries ? (
+                <PaymentPointsChart
+                  buckets={overviewBuckets}
+                  maxValue={overviewMaxValue}
+                  viewStart={0}
+                  viewEnd={totalDays}
+                  width={width}
+                  selectionStart={range.start}
+                  selectionEnd={range.end}
+                  highlightSelection
+                />
+              ) : (
+                <ActivityChart
+                  buckets={overviewBuckets}
+                  valueKey={overviewValueKey}
+                  maxValue={overviewMaxValue}
+                  viewStart={0}
+                  viewEnd={totalDays}
+                  selectionStart={range.start}
+                  selectionEnd={range.end}
+                  highlightSelection
+                  className="activity-chart--overview"
+                />
+              )}
+              <span
+                className="slider-overview__selection"
+                style={{
+                  left: `${overviewSelectionLeft}%`,
+                  width: `${overviewSelectionWidth}%`,
+                }}
+              />
+              <span
+                className="slider-overview__window"
+                style={{
+                  left: `${overviewViewLeft}%`,
+                  width: `${overviewViewWidth}%`,
+                }}
+              />
+            </div>
+            {hasPaymentSeries && overviewMaxValue > 0 && (
+              <div className="slider-overview-scale" aria-hidden="true">
+                <span>{formatCompactAmount(overviewMaxValue)}</span>
+                <span>0</span>
+              </div>
+            )}
           </div>
 
           <div
@@ -620,6 +698,17 @@ const DualRangeSlider = ({
         position={hover || { x: 0, y: 0 }}
         dateLabel={hover?.dateLabel || ''}
         activityHover={hover?.activityHover || null}
+        formatAmount={formatAmount}
+      />
+
+      <SliderTooltip
+        isVisible={overviewHover !== null}
+        position={overviewHover || { x: 0, y: 0 }}
+        dateLabel={overviewHover?.periodLabel || ''}
+        activityHover={overviewHover ? {
+          label: t('exploration.paymentsPeriodLabel'),
+          amount: overviewHover.amount,
+        } : null}
         formatAmount={formatAmount}
       />
     </div>
