@@ -401,9 +401,7 @@ DEBUG=false
 INDEX_THE_OPENSEARCH=true
 TRANSMIT_TO_JAEGER=true
 EXTRACT_THE_DOCS_FROM_PDFS=true
-STAGING_MODE=true  # Basic auth protection
-STAGING_USERNAME=preview
-STAGING_PASSWORD=<secure-password>
+STEALTH_MODE=true  # Require login for API access
 ```
 
 #### Production

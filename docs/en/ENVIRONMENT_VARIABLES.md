@@ -241,14 +241,6 @@ Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
 | `REACT_APP_STEALTH_MODE` | Frontend | `false` | Frontend stealth mode flag |
 | `REACT_APP_STEALTH_ALLOWLIST` | Frontend | `false` | Frontend allowlist flag |
 
-### Staging Environment Protection
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `STAGING_MODE` | No | `false` | Enable basic auth on nginx for entire site |
-| `STAGING_USERNAME` | No | - | Staging environment username |
-| `STAGING_PASSWORD` | No | - | Staging environment password |
-
 ---
 
 ## External Services

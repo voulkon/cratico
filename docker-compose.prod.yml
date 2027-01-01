@@ -507,9 +507,6 @@ services:
     depends_on: [backend, frontend, flower]
     environment:
     - HOST=0.0.0.0
-    - STAGING_MODE=${STAGING_MODE:-false}
-    - STAGING_USERNAME=${STAGING_USERNAME:-}
-    - STAGING_PASSWORD=${STAGING_PASSWORD:-}
     # Canonical host + optional legacy host(s) that 301-redirect to it
     # (space-separated list works). LEGACY_REDIRECT_FROM defaults to a
     # non-matching placeholder, so deployments without a legacy domain
