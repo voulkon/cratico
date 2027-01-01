@@ -33,7 +33,7 @@ from core.services.feature_flag_service import feature_flags
 from core.services.search_service import SearchService
 from django.core.cache import cache
 from django.db import connection
-from django.db.models import QuerySet
+from django.db.models import Case, IntegerField, Q, QuerySet, Value, When
 
 
 # Mapping from BROWSABLE_ENTITIES key → Django model class.
@@ -133,10 +133,13 @@ class BrowseService:
             )
             total_count = cursor.fetchone()[0]
 
-            # Fetch one extra row to determine has_more
+            # Fetch one extra row to determine has_more.
+            # Rows without a sort key (e.g. unnamed signers) always sort last,
+            # in both directions. type/id break ties for stable pagination.
             cursor.execute(
                 f"SELECT id, text, type, sort_key FROM ({union_sql}) AS merged "
-                f"ORDER BY sort_key {direction} LIMIT %s OFFSET %s",
+                f"ORDER BY (sort_key IS NULL OR sort_key = '') ASC, "
+                f"sort_key {direction}, type ASC, id ASC LIMIT %s OFFSET %s",
                 [*params, limit + 1, offset],
             )
             rows = cursor.fetchall()
@@ -261,10 +264,22 @@ class BrowseService:
                 )
 
         # Sorting
+        # Rows whose sort fields are all empty (e.g. unnamed signers) sort
+        # last, in both directions.
+        empty_filter = Q()
+        for field in config.sort_fields:
+            empty_filter |= Q(**{f"{field}__isnull": True}) | Q(**{field: ""})
+        qs = qs.annotate(
+            _empty=Case(
+                When(empty_filter, then=Value(1)),
+                default=Value(0),
+                output_field=IntegerField(),
+            )
+        )
         sort_fields = list(config.sort_fields)
         if sort == "desc":
             sort_fields = [f"-{f}" for f in sort_fields]
-        qs = qs.order_by(*sort_fields)
+        qs = qs.order_by("_empty", *sort_fields)
 
         return qs
 

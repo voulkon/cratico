@@ -587,6 +587,53 @@ class TestAFMEntityBrowse:
         assert results[0]["id"] == "054279964"
 
 
+class TestEmptyNameOrdering:
+    """Rows without a sort key must sort last, in both directions."""
+
+    def test_unnamed_signer_sorts_last_asc(self, authenticated_client, db):
+        from conftest import SignerFactory
+
+        SignerFactory(uid="SIG_EMPTY", first_name="", last_name="")
+        SignerFactory(uid="SIG_NAMED", first_name="Γιώργος", last_name="Παππάς")
+        resp = _get(authenticated_client, type="signer", sort="asc")
+        assert resp.status_code == 200
+        ids = [r["id"] for r in resp.json()["results"]]
+        assert ids == ["SIG_NAMED", "SIG_EMPTY"]
+
+    def test_unnamed_signer_sorts_last_desc(self, authenticated_client, db):
+        from conftest import SignerFactory
+
+        SignerFactory(uid="SIG_EMPTY", first_name="", last_name="")
+        SignerFactory(uid="SIG_NAMED", first_name="Γιώργος", last_name="Παππάς")
+        resp = _get(authenticated_client, type="signer", sort="desc")
+        assert resp.status_code == 200
+        ids = [r["id"] for r in resp.json()["results"]]
+        assert ids == ["SIG_NAMED", "SIG_EMPTY"]
+
+    def test_unnamed_signer_sorts_last_in_all(self, authenticated_client, db):
+        from conftest import OrganizationFactory, SignerFactory
+
+        OrganizationFactory(uid="ORG_ONE", label="Αθήνα")
+        SignerFactory(uid="SIG_EMPTY", first_name="", last_name="")
+        SignerFactory(uid="SIG_NAMED", first_name="Γιώργος", last_name="Παππάς")
+        resp = _get(authenticated_client, type="all", sort="asc")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert results[-1]["id"] == "SIG_EMPTY"
+        assert results[-1]["type"] == "signer"
+
+    def test_unnamed_signer_sorts_last_in_all_desc(self, authenticated_client, db):
+        from conftest import OrganizationFactory, SignerFactory
+
+        OrganizationFactory(uid="ORG_ONE", label="Αθήνα")
+        SignerFactory(uid="SIG_EMPTY", first_name="", last_name="")
+        SignerFactory(uid="SIG_NAMED", first_name="Γιώργος", last_name="Παππάς")
+        resp = _get(authenticated_client, type="all", sort="desc")
+        assert resp.status_code == 200
+        results = resp.json()["results"]
+        assert results[-1]["id"] == "SIG_EMPTY"
+
+
 # ============================================================================
 # Cache behaviour
 # ============================================================================
