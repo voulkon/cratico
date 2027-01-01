@@ -12,24 +12,23 @@ import './Footer.css';
  * in Django admin and it appears here automatically.
  */
 const Footer = () => {
-  const { language } = useTranslation();
+  const { t, language } = useTranslation();
   const [docs, setDocs] = useState([]);
-  const [error, setError] = useState(false);
 
   useEffect(() => {
     apiClient
       .get(`/system/legal/?language=${language}`)
       .then((res) => setDocs(res.data))
-      .catch(() => setError(true));
+      .catch(() => setDocs([]));
   }, [language]);
-
-  // Don't render anything if there are no documents or the request failed
-  if (error || !docs.length) return null;
 
   return (
     <footer className="site-footer">
       <div className="footer-content">
         <div className="footer-links">
+          <a href="/about" className="footer-link">
+            {t('about.title')}
+          </a>
           {docs.map((doc) => (
             <Link
               key={doc.type}

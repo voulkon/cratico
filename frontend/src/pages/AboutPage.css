@@ -1,0 +1,84 @@
+/* ============================================
+   AboutPage — public information page about Crati.Co.
+   ============================================ */
+
+.about-page {
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--spacing-xxl) var(--spacing-lg);
+  min-height: 60vh;
+}
+
+.about-content {
+  color: var(--text-color);
+  line-height: 1.8;
+  font-size: var(--font-md);
+}
+
+.about-title {
+  font-size: var(--font-xxl);
+  font-weight: var(--font-bold);
+  margin-bottom: var(--spacing-xl);
+  padding-bottom: var(--spacing-sm);
+  border-bottom: 2px solid var(--border-color);
+}
+
+.about-section {
+  margin-bottom: var(--spacing-xxl);
+}
+
+.about-section h2 {
+  font-size: var(--font-xl);
+  font-weight: var(--font-bold);
+  margin-bottom: var(--spacing-md);
+}
+
+.about-section p {
+  margin-bottom: var(--spacing-md);
+}
+
+.about-content a {
+  color: var(--accent-text, var(--palette-primary));
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+}
+
+.about-content a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.about-content a:focus-visible {
+  outline: 2px solid var(--accent-text, var(--palette-primary));
+  outline-offset: var(--spacing-xxs);
+}
+
+.about-links {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+}
+
+.about-links li {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  .about-page {
+    padding: var(--spacing-lg) var(--spacing-md);
+  }
+
+  .about-content {
+    font-size: var(--font-sm);
+  }
+
+  .about-title {
+    font-size: var(--font-xl);
+  }
+
+  .about-section h2 {
+    font-size: var(--font-lg);
+  }
+}

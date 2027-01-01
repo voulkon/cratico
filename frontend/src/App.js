@@ -38,6 +38,7 @@ import TopControls from './components/TopControls';
 import Footer from './components/Footer';
 import ScrollManager from './components/ScrollManager';
 import LegalPage from './pages/LegalPage';
+import AboutPage from './pages/AboutPage';
 import './index.css';
 import RateLimitModal from './components/RateLimitModal';
 import AuthPromptModal from './components/AuthPromptModal';
@@ -257,6 +258,7 @@ function AuthenticatedApp({ controlsLayout }) {
             <Route path="/ai/settings" element={<AISettingsPage />} />
             <Route path="/ai/interactions" element={<AIInteractionsPage />} />            
             <Route path="/reset-password" element={<PasswordResetPage />} />
+            <Route path="/about" element={<AboutPage />} />
             <Route path="/legal/:type" element={<LegalPage />} />
           </Routes>
         </main>

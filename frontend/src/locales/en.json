@@ -955,5 +955,31 @@
       "manual": "Manual",
       "import": "Import"
     }
+  },
+  "about": {
+    "title": "About",
+    "mission": {
+      "heading": "Mission",
+      "body": "Crati.Co is a free, open-source platform for searching and analyzing Diavgeia decisions, public spending, and direct awards (απευθείας αναθέσεις). It helps citizens, journalists, and researchers follow public money."
+    },
+    "whyOpenSource": {
+      "heading": "Why open source",
+      "lead": "The code is licensed under AGPL-3.0 at",
+      "body": "Anyone can inspect how decisions are aggregated, report bugs, or self-host an instance with Docker."
+    },
+    "methodology": {
+      "heading": "Methodology",
+      "body": "Crati.Co reads public data from the Diavgeia API. It matches organizations with counterparty tax numbers (ΑΦΜ), marks direct awards, and links each record to the official decision ID (ΑΔΑ). An ΑΦΜ can appear as person, company, or unknown. Always verify a decision against the official ΑΔΑ document on"
+    },
+    "creator": {
+      "heading": "Creator and disclaimer",
+      "body": "An independent hobby project by @voulkon. It uses the diavgeia-api Python library. It is not affiliated with diavgeia.gov.gr or with crati.org. Send feedback through GitHub Issues or Discussions."
+    },
+    "links": {
+      "heading": "Links",
+      "repository": "GitHub repository",
+      "issues": "Issues",
+      "discussions": "Discussions"
+    }
   }
 }
