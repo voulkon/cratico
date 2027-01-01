@@ -982,5 +982,12 @@
       "issues": "Issues",
       "discussions": "Discussions"
     }
+  },
+  "footer": {
+    "about": "Σχετικά",
+    "terms": "Όροι Χρήσης",
+    "privacy": "Πολιτική Απορρήτου",
+    "cookies": "Πολιτική Cookies",
+    "github": "GitHub"
   }
 }

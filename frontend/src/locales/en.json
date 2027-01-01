@@ -981,5 +981,12 @@
       "issues": "Issues",
       "discussions": "Discussions"
     }
+  },
+  "footer": {
+    "about": "About",
+    "terms": "Terms of Service",
+    "privacy": "Privacy Policy",
+    "cookies": "Cookie Policy",
+    "github": "GitHub"
   }
 }
