@@ -590,6 +590,7 @@ const EntityDetailPage = () => {
           <TimeRangeSection
             dateRange={entityDateRange.date_range}
             activityData={entityDateRange.activity_chart}
+            paymentsData={entityDateRange.payments_chart}
             startDate={timeRange.startDate}
             endDate={timeRange.endDate}
             onChange={handleTimeRangeChange}

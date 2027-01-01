@@ -31,15 +31,6 @@
   min-width: 0;
 }
 
-.entity-activity-period {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  font-size: var(--font-sm);
-  color: var(--muted-text);
-  margin-top: var(--spacing-md);
-}
-
 .entity-afm {
   font-family: var(--font-mono);
   font-size: var(--font-xs);
@@ -480,12 +471,6 @@
 
   .role-filters {
     grid-template-columns: 1fr;
-  }
-
-  .entity-activity-period {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--spacing-xs);
   }
 
   .entity-search-bar {

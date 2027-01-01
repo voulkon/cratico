@@ -30,6 +30,20 @@ export const PREVIEW_ACTIVITY_CHART = {
   ],
 };
 
+export const PREVIEW_PAYMENTS_CHART = {
+  granularity: 'month',
+  stats: { max_amount: 180000, total_amount: 860000 },
+  data: [
+    { period: '2026-01-01', count: 1, amount: 40000 },
+    { period: '2026-03-01', count: 1, amount: 95000 },
+    { period: '2026-05-01', count: 2, amount: 180000 },
+    { period: '2026-06-01', count: 1, amount: 70000 },
+    { period: '2026-07-01', count: 1, amount: 125000 },
+    { period: '2026-09-01', count: 2, amount: 160000 },
+    { period: '2026-11-01', count: 2, amount: 190000 },
+  ],
+};
+
 export const PREVIEW_SHORT_DATE_RANGE = {
   earliest: '2026-12-24',
   latest: '2026-12-30',
@@ -45,6 +59,15 @@ export const PREVIEW_SHORT_ACTIVITY_CHART = {
     { period: '2026-12-28', count: 20, amount: 702324.19 },
     { period: '2026-12-29', count: 25, amount: 0 },
     { period: '2026-12-30', count: 1, amount: 365611.2 },
+  ],
+};
+
+export const PREVIEW_SHORT_PAYMENTS_CHART = {
+  granularity: 'day',
+  stats: { max_amount: 420000, total_amount: 455000 },
+  data: [
+    { period: '2026-12-27', count: 1, amount: 35000 },
+    { period: '2026-12-28', count: 2, amount: 420000 },
   ],
 };
 
@@ -69,6 +92,24 @@ export const PREVIEW_MULTI_YEAR_ACTIVITY_CHART = {
     { period: '2024', count: 11, amount: 480000 },
     { period: '2025', count: 14, amount: 520000 },
     { period: '2026', count: 8, amount: 390000 },
+  ],
+};
+
+export const PREVIEW_MULTI_YEAR_PAYMENTS_CHART = {
+  granularity: 'year',
+  stats: { max_amount: 390000, total_amount: 1980000 },
+  data: [
+    { period: '2016', count: 1, amount: 45000 },
+    { period: '2017', count: 1, amount: 90000 },
+    { period: '2018', count: 1, amount: 120000 },
+    { period: '2019', count: 2, amount: 180000 },
+    { period: '2020', count: 1, amount: 150000 },
+    { period: '2021', count: 2, amount: 240000 },
+    { period: '2022', count: 1, amount: 110000 },
+    { period: '2023', count: 2, amount: 280000 },
+    { period: '2024', count: 2, amount: 310000 },
+    { period: '2025', count: 2, amount: 390000 },
+    { period: '2026', count: 1, amount: 265000 },
   ],
 };
 
@@ -125,12 +166,14 @@ export const buildDateRangePayload = ({
   message,
   dateRange = PREVIEW_DATE_RANGE,
   activityChart = PREVIEW_ACTIVITY_CHART,
+  paymentsChart = PREVIEW_PAYMENTS_CHART,
 } = {}) => ({
   has_data: hasData,
   ...(message ? { message } : {}),
   ...(entity ? { entity } : {}),
   date_range: hasData ? dateRange : null,
   activity_chart: hasData ? activityChart : null,
+  payments_chart: hasData ? paymentsChart : null,
 });
 
 const AI_ANALYSES = [
