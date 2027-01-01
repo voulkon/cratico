@@ -13,12 +13,14 @@
 /* Top-bar entity header (rendered via TopBarSlot portal) */
 .entity-header-topbar {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--spacing-sm);
+  gap: 0;
   width: 100%;
   min-height: var(--top-controls-height);
   min-width: 0;
+  line-height: 1.2;
 }
 
 .entity-title-topbar {

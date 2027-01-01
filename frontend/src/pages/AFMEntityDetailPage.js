@@ -453,7 +453,7 @@ const AFMEntityDetailPage = () => {
   return (
     <div className="afm-entity-detail-page">
       {/* Entity name rendered into the fixed top bar */}
-      <TopBarSlot>
+      <TopBarSlot fallbackInline>
         <div className="entity-header-topbar">
           <span className="entity-title-topbar">
             {entity.name || t('afmEntityDetail.unknownEntity')}
