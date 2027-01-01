@@ -85,6 +85,16 @@ const CombinedAuthProvider = ({ clerkActive, clerkState, configLoading, children
     checkAuth();
   }, [apiUrl]);
 
+  useEffect(() => {
+    const handleTokenExpired = () => {
+      localStorage.removeItem('django_auth_token');
+      setDjangoUser(null);
+      setDjangoSignedIn(false);
+    };
+    window.addEventListener('djangoAuthExpired', handleTokenExpired);
+    return () => window.removeEventListener('djangoAuthExpired', handleTokenExpired);
+  }, []);
+
   const signIn = useCallback(async (email, password) => {
     try {
       const response = await fetch(`${apiUrl}/auth/login/`, {

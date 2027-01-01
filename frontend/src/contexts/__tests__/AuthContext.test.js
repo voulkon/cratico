@@ -151,6 +151,25 @@ describe('django-only mode (auth_methods: ["django"])', () => {
     expect(localStorage.getItem('django_auth_token')).toBeNull();
   });
 
+  it('clears the Django session when a djangoAuthExpired event fires', async () => {
+    localStorage.setItem('django_auth_token', 'tok123');
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ user: { id: 1, email: 'django@example.com' } }),
+    });
+
+    renderAuth();
+    expect((await readState()).isSignedIn).toBe(true);
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('djangoAuthExpired'));
+    });
+
+    const state = await readState();
+    expect(state.isSignedIn).toBe(false);
+    expect(localStorage.getItem('django_auth_token')).toBeNull();
+  });
+
   it('exposes the full value shape (Django methods available)', async () => {
     global.fetch.mockResolvedValue({ ok: false, status: 401 });
 

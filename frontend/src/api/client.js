@@ -170,7 +170,12 @@ apiClient.interceptors.response.use(
     }
 
     if (error.response?.status === 401) {
-      // Unauthorized - user needs to sign in
+      // An expired/revoked Django token must not stay in storage or state.
+      if (!isClerkAuth && localStorage.getItem('django_auth_token')) {
+        localStorage.removeItem('django_auth_token');
+        window.dispatchEvent(new CustomEvent('djangoAuthExpired'));
+      }
+
       // Dispatch event for global handling
       window.dispatchEvent(new CustomEvent('authRequired', {
         detail: {
