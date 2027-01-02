@@ -10,4 +10,13 @@ case "$password" in
         ;;
 esac
 
+email="${SECURITY_ALERT_EMAIL:-}"
+
+case "$email" in
+    ""|*@)
+        echo "SECURITY_ALERT_EMAIL is required when the observability profile is enabled: the provisioned security-email contact point fails to load without a recipient address." >&2
+        exit 1
+        ;;
+esac
+
 exec /run.sh "$@"
