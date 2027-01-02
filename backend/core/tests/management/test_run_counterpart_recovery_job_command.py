@@ -15,6 +15,7 @@ from core.models.counterpart_recovery_job import (
     RecoveryJobMode,
     RecoveryJobStatus,
 )
+from core.models.types import ActType
 
 pytestmark = pytest.mark.django_db
 
@@ -142,6 +143,62 @@ def test_concurrency_above_one_rejected_for_ocr_and_audit(enqueued):
             "2",
             "--org-uid",
             org.uid,
+            stdout=StringIO(),
+        )
+
+
+def test_decision_type_filters_persist_on_job(enqueued):
+    org = _org("ORG-CMD-TYPES")
+    ActType.objects.create(uid="Β.2.2", label="Payment")
+    ActType.objects.create(uid="Β.1.3", label="Other")
+
+    call_command(
+        "run_counterpart_recovery_job",
+        "--mode",
+        "apply",
+        "--no-ocr",
+        "--org-uid",
+        org.uid,
+        "--decision-type",
+        "Β.2.2",
+        "--exclude-decision-type",
+        "Β.1.3",
+        "--force",
+        stdout=StringIO(),
+    )
+
+    job = CounterpartRecoveryJob.objects.get()
+    assert job.decision_type_uids == ["Β.2.2"]
+    assert job.exclude_decision_type_uids == ["Β.1.3"]
+
+
+def test_decision_type_filters_reject_unknown_and_overlapping(enqueued):
+    org = _org("ORG-CMD-TYPES-BAD")
+
+    with pytest.raises(CommandError, match="Unknown decision type"):
+        call_command(
+            "run_counterpart_recovery_job",
+            "--mode",
+            "audit",
+            "--org-uid",
+            org.uid,
+            "--decision-type",
+            "Β.9.9",
+            stdout=StringIO(),
+        )
+
+    ActType.objects.create(uid="Β.2.2", label="Payment")
+    with pytest.raises(CommandError, match="both included and excluded"):
+        call_command(
+            "run_counterpart_recovery_job",
+            "--mode",
+            "audit",
+            "--org-uid",
+            org.uid,
+            "--decision-type",
+            "Β.2.2",
+            "--exclude-decision-type",
+            "Β.2.2",
             stdout=StringIO(),
         )
 
