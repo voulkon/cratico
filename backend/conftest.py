@@ -79,6 +79,7 @@ def clear_rate_limit_cache(db):
             "security:strikes:*",
             "security:errors:*",
             "security:scan:*",
+            "security:log:*",
         ):
             for key in redis.scan_iter(pattern):
                 redis.delete(key)
