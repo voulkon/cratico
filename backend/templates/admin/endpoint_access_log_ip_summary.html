@@ -180,6 +180,29 @@
         color: var(--body-quiet-color);
     }
 
+    .category-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin: 8px 0 12px;
+    }
+
+    .category-tab {
+        padding: 4px 12px;
+        border: 1px solid var(--border-color, #ccc);
+        border-radius: 14px;
+        font-size: 12px;
+        color: var(--body-fg);
+        background: var(--body-bg);
+    }
+
+    .category-tab.active {
+        background: var(--primary);
+        border-color: var(--primary);
+        color: #fff;
+        font-weight: 600;
+    }
+
     .pager {
         display: flex;
         justify-content: space-between;
@@ -239,6 +262,11 @@
     {% endif %}
 
     <div class="section-title">Visitors</div>
+    <div class="category-tabs">
+        {% for tab in category_links %}
+        <a href="{{ tab.url }}" class="category-tab{% if tab.active %} active{% endif %}" title="{{ tab.description }}">{{ tab.label }}</a>
+        {% endfor %}
+    </div>
     {% if visitors %}
     <table class="ip-summary-table">
         <thead>
@@ -289,6 +317,7 @@
                 <td class="stat-muted">{{ stat.first_seen|date:"m-d H:i" }}</td>
                 <td class="stat-muted">{{ stat.last_seen|date:"m-d H:i" }}</td>
                 <td>
+                    <span class="badge {{ stat.traffic_badge }}">{{ stat.traffic_label }}</span>
                     {% if stat.ban_status == "banned" %}
                         <span class="badge badge-banned">BANNED</span>
                     {% elif stat.ban_status == "flagged" %}
@@ -299,8 +328,6 @@
                         <span class="badge badge-scanner" title="High-volume endpoint scanning">SCANNER</span>
                     {% elif stat.classification == "suspicious" %}
                         <span class="badge badge-suspicious" title="Unusual traffic pattern">SUSPICIOUS</span>
-                    {% else %}
-                        <span class="badge badge-normal">normal</span>
                     {% endif %}
                 </td>
             </tr>

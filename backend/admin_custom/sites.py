@@ -26,6 +26,12 @@ class CustomAdminSite(admin.AdminSite):
                 self._wrap_view("profiler", "profiler_compare_view"),
                 name="request_profiler_compare",
             ),
+            # Security Operations (SOC) URL
+            path(
+                "security/operations/",
+                self._wrap_view("security", "security_operations_view"),
+                name="security_operations",
+            ),
             # Analytics URLs
             path(
                 "analytics/",
@@ -370,6 +376,13 @@ class CustomAdminSite(admin.AdminSite):
             "name": "Security & Threat Detection",
             "app_label": "security",
             "models": [
+                {
+                    "name": "Security Operations (SOC)",
+                    "object_name": "SecurityOperations",
+                    "admin_url": "/api/admin/security/operations/",
+                    "view_only": True,
+                    "superuser_writes": True,
+                },
                 {
                     "name": "Flagged IPs",
                     "object_name": "FlaggedIP",

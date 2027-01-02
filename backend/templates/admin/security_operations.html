@@ -1,0 +1,260 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block title %}Security Operations{% endblock %}
+
+{% block extrastyle %}
+{{ block.super }}
+<style>
+    .soc-page { padding: 20px; max-width: 1500px; }
+    .soc-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px; }
+    .soc-header h1 { margin: 0; font-size: 22px; }
+    .soc-links a { margin-left: 12px; font-size: 12px; }
+    .soc-notice { background: #fff3cd; color: #856404; border: 1px solid #ffeeba; border-radius: 4px; padding: 8px 12px; font-size: 12px; margin-bottom: 16px; }
+    .soc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .soc-card { background: var(--body-bg); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 14px; }
+    .soc-card h2 { margin: 0 0 10px; font-size: 14px; text-transform: uppercase; letter-spacing: .03em; color: var(--body-quiet-color); }
+    .soc-kpis { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+    .soc-kpi { background: var(--body-bg); border: 1px solid var(--border-color, #ccc); border-radius: 4px; padding: 10px 16px; min-width: 130px; }
+    .soc-kpi-value { font-size: 20px; font-weight: 700; }
+    .soc-kpi-label { font-size: 11px; text-transform: uppercase; color: var(--body-quiet-color); }
+    .soc-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    .soc-table th { background: var(--darkened-bg); padding: 8px 10px; text-align: left; font-size: 11px; text-transform: uppercase; color: var(--body-quiet-color); border-bottom: 2px solid var(--border-color, #ccc); }
+    .soc-table td { padding: 8px 10px; border-bottom: 1px solid var(--hairline-color, #eee); vertical-align: top; }
+    .soc-table code, .soc-mono { font-family: monospace; font-size: 12px; }
+    .soc-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+    .soc-on { background: #d4edda; color: #155724; }
+    .soc-off { background: #f8d7da; color: #721c24; }
+    .soc-critical { background: #dc3545; color: #fff; }
+    .soc-warning { background: #fd7e14; color: #fff; }
+    .soc-normal { background: #d4edda; color: #155724; }
+    .soc-bot { background: #e83e8c; color: #fff; }
+    .soc-actions form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+    .soc-actions label { display: flex; flex-direction: column; font-size: 11px; color: var(--body-quiet-color); }
+    .soc-actions input, .soc-actions select { min-width: 150px; }
+    .soc-muted { color: var(--body-quiet-color); font-size: 11px; }
+    .soc-empty { color: var(--body-quiet-color); font-size: 12px; padding: 8px 0; }
+    .soc-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .soc-card-head a { font-size: 11px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="soc-page">
+    <div class="soc-header">
+        <h1>Security Operations</h1>
+        <div class="soc-links">
+            <a href="{{ links.ip_summary }}">Visitors by IP</a>
+            <a href="{{ links.endpoint_summary }}">Endpoint Summary</a>
+            <a href="{{ links.flagged_ips }}">Flagged IPs</a>
+            <a href="{{ links.access_logs }}">Forensic Logs</a>
+        </div>
+    </div>
+
+    <div class="soc-kpis">
+        <div class="soc-kpi">
+            <div class="soc-kpi-value">{{ counts_24h.total }}</div>
+            <div class="soc-kpi-label">Requests (24h)</div>
+        </div>
+        <div class="soc-kpi">
+            <div class="soc-kpi-value">{{ counts_24h.client_errors }}</div>
+            <div class="soc-kpi-label">4xx (24h)</div>
+        </div>
+        <div class="soc-kpi">
+            <div class="soc-kpi-value">{{ counts_24h.server_errors }}</div>
+            <div class="soc-kpi-label">5xx (24h)</div>
+        </div>
+        <div class="soc-kpi">
+            <div class="soc-kpi-value">{{ counts_24h.flagged }}</div>
+            <div class="soc-kpi-label">Flagged requests (24h)</div>
+        </div>
+    </div>
+
+    <div class="soc-grid">
+        <div class="soc-card">
+            <h2>Feature Flags</h2>
+            <table class="soc-table">
+                <tbody>
+                    <tr>
+                        <td>SECURITY_MONITORING_ENABLED</td>
+                        <td>{% if feature_state.SECURITY_MONITORING_ENABLED %}<span class="soc-badge soc-on">ON</span>{% else %}<span class="soc-badge soc-off">OFF</span>{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <td>SECURITY_AUTO_BAN_ENABLED</td>
+                        <td>{% if feature_state.SECURITY_AUTO_BAN_ENABLED %}<span class="soc-badge soc-on">ON</span>{% else %}<span class="soc-badge soc-off">OFF</span>{% endif %}</td>
+                    </tr>
+                    <tr>
+                        <td>SECURITY_FORENSIC_LOGGING_ENABLED</td>
+                        <td>{% if feature_state.SECURITY_FORENSIC_LOGGING_ENABLED %}<span class="soc-badge soc-on">ON</span>{% else %}<span class="soc-badge soc-off">OFF</span>{% endif %}</td>
+                    </tr>
+                </tbody>
+            </table>
+            <div class="soc-muted" style="margin-top:8px;">
+                Thresholds: velocity {{ thresholds.velocity }} / strike {{ thresholds.strikes }} / scan {{ thresholds.scan }} / errors {{ thresholds.errors }} / ban {{ thresholds.ban_duration_hours }}h
+            </div>
+        </div>
+
+        <div class="soc-card soc-actions">
+            <h2>Actions</h2>
+            {% if request.user.is_superuser %}
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="ban">
+                <label>IP address<input type="text" name="ip" placeholder="203.0.113.10" required></label>
+                <label>Reason
+                    <select name="reason">
+                        {% for value, label in reason_choices %}
+                        <option value="{{ value }}"{% if value == "manual" %} selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                    </select>
+                </label>
+                <label>Duration (hours, 0 = permanent)<input type="number" name="duration_hours" min="0" placeholder="default"></label>
+                <button type="submit" class="button default">Ban IP</button>
+            </form>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="unban">
+                <label>IP address<input type="text" name="ip" placeholder="203.0.113.10" required></label>
+                <button type="submit" class="button">Unban IP</button>
+            </form>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="extend_forensics">
+                <label>IP address<input type="text" name="ip" placeholder="203.0.113.10" required></label>
+                <button type="submit" class="button">Extend Forensics</button>
+            </form>
+            {% else %}
+            <div class="soc-notice">Only superusers can ban, unban, or extend forensic observation.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="section-title"><h2 style="font-size:16px;">Traffic Classes (Today)</h2></div>
+    {% if traffic_categories %}
+    <div class="soc-grid">
+        {% for category in traffic_categories %}
+        <div class="soc-card">
+            <div class="soc-card-head">
+                <h2>{{ category.label }}</h2>
+                <a href="{{ category.visitors_url }}">Visitors →</a>
+            </div>
+            <div class="soc-muted">{{ category.description }}</div>
+            <div class="soc-kpis" style="margin:10px 0 6px;">
+                <div class="soc-kpi" style="min-width:100px;padding:6px 10px;">
+                    <div class="soc-kpi-value" style="font-size:16px;">{{ category.ip_count }}</div>
+                    <div class="soc-kpi-label">IPs</div>
+                </div>
+                <div class="soc-kpi" style="min-width:100px;padding:6px 10px;">
+                    <div class="soc-kpi-value" style="font-size:16px;">{{ category.request_count }}</div>
+                    <div class="soc-kpi-label">Requests</div>
+                </div>
+            </div>
+            {% if category.top %}
+            <table class="soc-table">
+                <thead><tr><th>IP</th><th>Requests</th><th>Endpoints</th></tr></thead>
+                <tbody>
+                    {% for row in category.top %}
+                    <tr>
+                        <td class="soc-mono"><a href="{{ row.detail_url }}">{{ row.ip_address }}</a></td>
+                        <td>{{ row.request_count }}</td>
+                        <td>{{ row.unique_endpoints }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="soc-empty">No traffic in this class today.</div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="soc-empty">No traffic data available.</div>
+    {% endif %}
+
+    <div class="soc-grid">
+        <div class="soc-card">
+            <h2>Currently Banned IPs</h2>
+            {% if banned_rows %}
+            <table class="soc-table">
+                <thead><tr><th>IP</th><th>Expiry</th><th>Reason</th><th>Strikes</th></tr></thead>
+                <tbody>
+                    {% for row in banned_rows %}
+                    <tr>
+                        <td class="soc-mono"><a href="{{ row.detail_url }}">{{ row.ip }}</a></td>
+                        <td>{{ row.expiry }}</td>
+                        <td>{{ row.reason|default:"-" }}</td>
+                        <td>{{ row.strikes }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="soc-empty">No banned IPs.</div>
+            {% endif %}
+        </div>
+
+        <div class="soc-card">
+            <h2>Top Velocity IPs</h2>
+            {% if velocity_rows %}
+            <table class="soc-table">
+                <thead><tr><th>IP</th><th>Requests</th></tr></thead>
+                <tbody>
+                    {% for row in velocity_rows %}
+                    <tr>
+                        <td class="soc-mono"><a href="{{ row.detail_url }}">{{ row.ip }}</a></td>
+                        <td>{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="soc-empty">No velocity data.</div>
+            {% endif %}
+        </div>
+
+        <div class="soc-card">
+            <h2>Top Strike IPs</h2>
+            {% if strike_rows %}
+            <table class="soc-table">
+                <thead><tr><th>IP</th><th>Strikes</th></tr></thead>
+                <tbody>
+                    {% for row in strike_rows %}
+                    <tr>
+                        <td class="soc-mono"><a href="{{ row.detail_url }}">{{ row.ip }}</a></td>
+                        <td>{{ row.count }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <div class="soc-empty">No strikes recorded.</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="soc-card">
+        <h2>Recent Flagged Requests</h2>
+        {% if recent_flagged %}
+        <table class="soc-table">
+            <thead><tr><th>Time</th><th>IP</th><th>Method</th><th>Endpoint</th><th>Status</th><th>Reason</th><th>User</th></tr></thead>
+            <tbody>
+                {% for log in recent_flagged %}
+                <tr>
+                    <td class="soc-muted">{{ log.timestamp|date:"m-d H:i:s" }}</td>
+                    <td class="soc-mono">{{ log.ip_address }}</td>
+                    <td>{{ log.method }}</td>
+                    <td class="soc-mono">{{ log.endpoint }}</td>
+                    <td>{{ log.status_code|default:"-" }}</td>
+                    <td>{{ log.flag_reason|default:"-" }}</td>
+                    <td>{% if log.user %}{{ log.user }}{% else %}-{% endif %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <div class="soc-empty">No flagged requests.</div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

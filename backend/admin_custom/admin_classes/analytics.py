@@ -33,6 +33,15 @@ from django.utils.html import format_html
 from django.utils.http import urlencode
 from django.utils.safestring import mark_safe
 
+from admin_custom.security_traffic import (
+    BOT_USER_AGENT_PATTERN,
+    TRAFFIC_CATEGORIES,
+    TRAFFIC_CATEGORY_BADGES,
+    TRAFFIC_CATEGORY_KEYS,
+    TRAFFIC_CATEGORY_LABELS,
+    classify_traffic,
+)
+
 
 class APIAnalyticsAdmin(admin.ModelAdmin):
     """Admin interface for API Analytics"""
@@ -69,6 +78,34 @@ class EndpointStatsAdmin(admin.ModelAdmin):
 
     list_display = ("endpoint", "count")
     search_fields = ("endpoint",)
+
+
+class TrafficClassFilter(admin.SimpleListFilter):
+    """Filter forensic log rows into malicious/bot/user classes."""
+
+    title = "traffic class"
+    parameter_name = "traffic_class"
+
+    def lookups(self, request, model_admin):
+        return tuple((key, label) for key, label, _ in TRAFFIC_CATEGORIES)
+
+    def queryset(self, request, queryset):
+        value = self.value()
+        if value not in TRAFFIC_CATEGORY_KEYS:
+            return queryset
+        suspicious = EndpointAccessLogAdmin._suspicious_q()
+        bot = Q(user_agent__iregex=BOT_USER_AGENT_PATTERN)
+        malicious = Q(is_flagged=True) | suspicious
+        not_malicious = ~malicious
+        if value == "malicious":
+            return queryset.filter(malicious)
+        if value == "bot":
+            return queryset.filter(bot & not_malicious & Q(user__isnull=True))
+        if value == "user":
+            return queryset.filter(
+                not_malicious & (Q(user_agent__isnull=True) | ~bot)
+            )
+        return queryset
 
 
 class EndpointAccessLogAdmin(admin.ModelAdmin):
@@ -111,7 +148,7 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
         "user_link",
     )
     list_filter = (
-        "ip_address",
+        TrafficClassFilter,
         ("user", admin.RelatedOnlyFieldListFilter),
         "is_flagged",
         "flag_reason",
@@ -350,6 +387,31 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
             )
         return sessions
 
+    def _decorate_visitor(self, row, flag, range_query, lo, hi):
+        """Add display, ban, classification, and traffic-category fields."""
+        ip = row["ip_address"]
+        row["error_rate"] = round(row["error_ratio"] * 100, 1)
+        row["notfound_rate"] = round(row["notfound_ratio"] * 100, 1)
+        row["classification"] = self._classify_ip(row)
+        row["ip_display"] = self._format_ip(ip)
+        row["is_ipv6"] = ":" in ip
+        row["ban_status"] = (
+            ("banned" if flag.is_active else "flagged") if flag else "none"
+        )
+        row["flag_reason"] = flag.reason if flag else ""
+        row["traffic_category"] = classify_traffic(row)
+        row["traffic_label"] = TRAFFIC_CATEGORY_LABELS[row["traffic_category"]]
+        row["traffic_badge"] = TRAFFIC_CATEGORY_BADGES[row["traffic_category"]]
+        row["detail_url"] = (
+            reverse("admin:endpointaccesslog_ip_detail")
+            + "?"
+            + urlencode({"ip": ip, **range_query})
+        )
+        row["requests_url"] = self._changelist_url(
+            ip_address=ip, timestamp__gte=lo, timestamp__lt=hi
+        )
+        return row
+
     def ip_summary_view(self, request):
         """Visitors list: one row per IP for a date range, aggregated in SQL."""
         from api.models import FlaggedIP
@@ -363,6 +425,9 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
             sort = "last_seen"
         direction = "asc" if request.GET.get("dir") == "asc" else "desc"
         sort_prefix = "" if direction == "asc" else "-"
+        category = request.GET.get("category", "")
+        if category not in TRAFFIC_CATEGORY_KEYS:
+            category = ""
 
         logs = self._scope(self.model.objects.all(), start, end)
         suspicious_q = self._suspicious_q()
@@ -383,6 +448,10 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
                 suspicious_endpoints=Count(
                     "endpoint", distinct=True, filter=suspicious_q
                 ),
+                logged_in_requests=Count("id", filter=Q(user__isnull=False)),
+                bot_requests=Count(
+                    "id", filter=Q(user_agent__iregex=BOT_USER_AGENT_PATTERN)
+                ),
             )
             .annotate(
                 error_ratio=self._ratio("error_count"),
@@ -391,35 +460,40 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
             .order_by(f"{sort_prefix}{self.VISITOR_SORTS[sort]}", "ip_address")
         )
 
-        page = Paginator(visitors, self.VISITORS_PER_PAGE).get_page(
-            request.GET.get("page")
-        )
-        rows = list(page.object_list)
-        flagged = FlaggedIP.objects.in_bulk(
-            [row["ip_address"] for row in rows], field_name="ip_address"
-        )
         lo, hi = self._bounds(start, end)
+        if category:
+            all_rows = list(visitors)
+            flagged = FlaggedIP.objects.in_bulk(
+                [row["ip_address"] for row in all_rows], field_name="ip_address"
+            )
+            for row in all_rows:
+                self._decorate_visitor(
+                    row, flagged.get(row["ip_address"]), range_query, lo, hi
+                )
+            all_rows = [row for row in all_rows if row["traffic_category"] == category]
+            page = Paginator(all_rows, self.VISITORS_PER_PAGE).get_page(
+                request.GET.get("page")
+            )
+            rows = list(page.object_list)
+        else:
+            page = Paginator(visitors, self.VISITORS_PER_PAGE).get_page(
+                request.GET.get("page")
+            )
+            rows = list(page.object_list)
+            flagged = FlaggedIP.objects.in_bulk(
+                [row["ip_address"] for row in rows], field_name="ip_address"
+            )
+            for row in rows:
+                self._decorate_visitor(
+                    row, flagged.get(row["ip_address"]), range_query, lo, hi
+                )
 
-        for row in rows:
-            ip = row["ip_address"]
-            row["error_rate"] = round(row["error_ratio"] * 100, 1)
-            row["notfound_rate"] = round(row["notfound_ratio"] * 100, 1)
-            row["classification"] = self._classify_ip(row)
-            row["ip_display"] = self._format_ip(ip)
-            row["is_ipv6"] = ":" in ip
-            flag = flagged.get(ip)
-            row["ban_status"] = (
-                ("banned" if flag.is_active else "flagged") if flag else "none"
-            )
-            row["flag_reason"] = flag.reason if flag else ""
-            row["detail_url"] = (
-                reverse("admin:endpointaccesslog_ip_detail")
-                + "?"
-                + urlencode({"ip": ip, **range_query})
-            )
-            row["requests_url"] = self._changelist_url(
-                ip_address=ip, timestamp__gte=lo, timestamp__lt=hi
-            )
+        query_base = {
+            **range_query,
+            "sort": sort,
+            "dir": direction,
+            **({"category": category} if category else {}),
+        }
 
         totals = logs.aggregate(
             requests=Count("id"),
@@ -445,9 +519,37 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
                     "label": label,
                     "arrow": ("▲" if direction == "asc" else "▼") if active else "",
                     "url": "?"
-                    + urlencode({**range_query, "sort": key, "dir": next_dir}),
+                    + urlencode({**query_base, "sort": key, "dir": next_dir}),
                 }
             )
+
+        category_links = [
+            {
+                "key": "",
+                "label": "All",
+                "description": "All recorded visitors",
+                "active": category == "",
+                "url": "?"
+                + urlencode({**range_query, "sort": sort, "dir": direction}),
+            }
+        ] + [
+            {
+                "key": key,
+                "label": label,
+                "description": description,
+                "active": category == key,
+                "url": "?"
+                + urlencode(
+                    {
+                        **range_query,
+                        "sort": sort,
+                        "dir": direction,
+                        "category": key,
+                    }
+                ),
+            }
+            for key, label, description in TRAFFIC_CATEGORIES
+        ]
 
         context = {
             **self.admin_site.each_context(request),
@@ -457,13 +559,17 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
             "totals": totals,
             "daily": daily,
             "presets": self._range_presets(
-                reverse("admin:endpointaccesslog_ip_summary"), latest
+                reverse("admin:endpointaccesslog_ip_summary"),
+                latest,
+                {"category": category} if category else None,
             ),
             "range_query": range_query,
             "sort": sort,
             "direction": direction,
+            "category": category,
+            "category_links": category_links,
             "sort_columns": sort_columns,
-            "page_query": urlencode({**range_query, "sort": sort, "dir": direction}),
+            "page_query": urlencode(query_base),
             "forensic_logging": feature_flags.is_enabled(
                 "SECURITY_FORENSIC_LOGGING_ENABLED"
             ),
