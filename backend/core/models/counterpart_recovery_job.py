@@ -103,6 +103,10 @@ class CounterpartRecoveryJob(models.Model):
     imported_until = models.DateTimeField(null=True, blank=True)
     org_uid = models.CharField(max_length=64, null=True, blank=True)
     org_uids = models.JSONField(default=list, blank=True)
+    #: Optional include filter on ``Decision.decision_type_id`` (ActType.uid).
+    decision_type_uids = models.JSONField(default=list, blank=True)
+    #: Optional exclude filter on ``Decision.decision_type_id`` (ActType.uid).
+    exclude_decision_type_uids = models.JSONField(default=list, blank=True)
     order_by = models.CharField(
         max_length=20,
         choices=RecoveryJobOrderBy.choices,

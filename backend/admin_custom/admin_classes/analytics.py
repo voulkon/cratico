@@ -759,11 +759,22 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
             return "attacker"
         if suspicious >= 2 and unique >= 30:
             return "attacker"
+        if suspicious >= 2 and error_rate >= 80 and total >= 5:
+            return "attacker"
 
-        # High-volume scanning (many unique endpoints, mostly 404s)
+        # Scanning/probing (many unique endpoints, mostly 404s or errors).
+        # Low-volume probes such as /api/env, /api/graphql, /api/config, ...
+        # must be caught too: 12 requests to 12 distinct missing endpoints is
+        # a scanner, even though it never crosses the Redis ban threshold.
         if unique >= 50 and notfound_rate >= 80:
             return "scanner"
         if unique >= 30 and notfound_rate >= 90:
+            return "scanner"
+        if unique >= 10 and notfound_rate >= 80 and total >= 10:
+            return "scanner"
+        if unique >= 10 and error_rate >= 90 and total >= 10:
+            return "scanner"
+        if unique >= 8 and notfound_rate >= 90 and total >= 8:
             return "scanner"
 
         # Suspicious: requires both high endpoint diversity AND high error rate.
@@ -771,9 +782,11 @@ class EndpointAccessLogAdmin(admin.ModelAdmin):
         # not suspicious — that's normal SPA usage.
         if unique >= 40 and notfound_rate >= 60:
             return "suspicious"
-        if error_rate >= 70 and total >= 20:
+        if error_rate >= 70 and total >= 10:
             return "suspicious"
-        if suspicious >= 1 and unique >= 20:
+        if suspicious >= 1 and unique >= 8:
+            return "suspicious"
+        if notfound_rate >= 80 and total >= 8:
             return "suspicious"
 
         return "normal"

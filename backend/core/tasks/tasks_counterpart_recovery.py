@@ -242,6 +242,8 @@ def _run_job(job_id, task_id=None):
                     order_by=job.order_by,
                     limit=job.limit,
                     min_amount=job.min_amount,
+                    decision_type_uids=job.decision_type_uids or None,
+                    exclude_decision_type_uids=job.exclude_decision_type_uids or None,
                 )
                 rows = [
                     (item.decision_id, item.priority_value, item.priority_date)
@@ -361,6 +363,8 @@ def _create_chained_job_locked(job):
             parent_job=job,
             org_uid=job.org_uid,
             org_uids=list(job.org_uids or []),
+            decision_type_uids=list(job.decision_type_uids or []),
+            exclude_decision_type_uids=list(job.exclude_decision_type_uids or []),
             order_by=job.order_by,
             cooldown_seconds=OCR_FOLLOWUP_COOLDOWN_SECONDS,
             max_inflight=1,
@@ -395,6 +399,8 @@ def _create_chained_job_locked(job):
         imported_until=next_until,
         org_uid=base.org_uid,
         org_uids=list(base.org_uids or []),
+        decision_type_uids=list(base.decision_type_uids or []),
+        exclude_decision_type_uids=list(base.exclude_decision_type_uids or []),
         order_by=base.order_by,
         cooldown_seconds=base.cooldown_seconds,
         max_inflight=base.max_inflight,

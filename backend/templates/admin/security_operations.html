@@ -235,6 +235,9 @@
 
     <div class="soc-card">
         <h2>Recent Flagged Requests</h2>
+        <div class="soc-muted" style="margin-bottom:8px;">
+            Requests captured because the IP was flagged by the middleware (auto-ban threshold crossed). Low-volume scanners that stay below the threshold appear in Traffic Classes.
+        </div>
         {% if recent_flagged %}
         <table class="soc-table">
             <thead><tr><th>Time</th><th>IP</th><th>Method</th><th>Endpoint</th><th>Status</th><th>Reason</th><th>User</th></tr></thead>

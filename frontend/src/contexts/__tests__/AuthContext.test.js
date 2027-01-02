@@ -88,6 +88,7 @@ const EXPECTED_KEYS = [
   'signOut',
   'register',
   'verifyEmail',
+  'checkVerificationToken',
   'requestPasswordReset',
   'resetPassword',
   'isClerkAuth',

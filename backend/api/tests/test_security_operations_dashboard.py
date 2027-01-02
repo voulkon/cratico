@@ -242,6 +242,49 @@ class TestVisitorsTrafficClasses:
         assert resp.context["category"] == ""
         assert len(resp.context["visitors"]) == 1
 
+    def test_low_volume_probe_scanner_is_not_a_valid_user(
+        self, superuser_client
+    ):
+        """12 probes to 12 missing API endpoints is a scanner, not a valid user."""
+        ip = "172.71.194.92"
+        for endpoint in (
+            "/api/env",
+            "/api/graphql",
+            "/api/settings",
+            "/api/appsettings.json",
+            "/api/public-config",
+            "/api/openapi.json",
+            "/api/swagger.json",
+            "/api/config",
+            "/api/settings/notifications",
+            "/api/ai/settings",
+            "/api/clerk/sign-out",
+        ):
+            _log(ip, endpoint=endpoint, status=404)
+        _log(ip, endpoint="/api/ai/settings/", status=401)
+
+        resp = superuser_client.get(_summary_url())
+
+        assert resp.status_code == 200
+        row = resp.context["visitors"][0]
+        assert row["ip_address"] == ip
+        assert row["classification"] == "scanner"
+        assert row["traffic_category"] == "bot"
+
+    def test_normal_user_with_few_404s_stays_valid(self, superuser_client):
+        ip = "198.51.100.31"
+        for i in range(9):
+            _log(ip, endpoint=f"/api/decisions/{i}/", status=200)
+        for i in range(3):
+            _log(ip, endpoint=f"/api/missing/{i}/", status=404)
+
+        resp = superuser_client.get(_summary_url())
+
+        assert resp.status_code == 200
+        row = resp.context["visitors"][0]
+        assert row["classification"] == "normal"
+        assert row["traffic_category"] == "user"
+
 
 class TestChangelistSidebarRedesign:
     def test_ip_address_sidebar_filter_is_replaced_by_traffic_class(

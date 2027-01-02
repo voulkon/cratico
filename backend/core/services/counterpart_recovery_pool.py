@@ -85,6 +85,19 @@ def merge_org_uids(org_uid=None, org_uids: Iterable[str] | str | None = None):
     return deduped or None
 
 
+def normalize_uid_list(values: Iterable[str] | str | None) -> list[str]:
+    """Normalize a uid filter (comma-separated string or iterable)."""
+    if not values:
+        return []
+    items = [values] if isinstance(values, str) else list(values)
+    normalized: list[str] = []
+    for item in items:
+        if not item:
+            continue
+        normalized.extend(part.strip() for part in str(item).split(",") if part.strip())
+    return list(dict.fromkeys(normalized))
+
+
 def build_self_match_maps(org_uids: Iterable[str] | None = None):
     """Map each org uid to the entity ids whose AFM matches its VAT.
 
@@ -226,6 +239,8 @@ def resolve_priority_candidates(
     order_by: str = "value_recent",
     limit: int | None = None,
     min_amount: Decimal | None = None,
+    decision_type_uids: Iterable[str] | str | None = None,
+    exclude_decision_type_uids: Iterable[str] | str | None = None,
 ) -> list[CandidatePriority]:
     """Resolve the repairable pool and order it for the backfill job.
 
@@ -235,10 +250,15 @@ def resolve_priority_candidates(
     summed ``RelationshipAmountSummary.total_amount`` and the decision's
     ``amount``; priority date is ``publish_timestamp`` (falling back to
     ``issue_date`` then ``created_at``).
+
+    ``decision_type_uids`` / ``exclude_decision_type_uids`` filter on
+    ``Decision.decision_type_id`` (the ActType uid) in SQL.
     """
     if order_by not in ORDER_BY_CHOICES:
         raise ValueError(f"Unknown order_by: {order_by}")
     threshold = min_recovery_amount() if min_amount is None else min_amount
+    include_types = normalize_uid_list(decision_type_uids)
+    exclude_types = normalize_uid_list(exclude_decision_type_uids)
 
     org_filter = merge_org_uids(org_uid, org_uids)
     entity_ids_by_org, all_entity_ids, all_org_uids = build_self_match_maps(org_filter)
@@ -259,6 +279,10 @@ def resolve_priority_candidates(
             entity_id__in=org_entity_ids,
             decision__organization_id=org_uid_value,
         ).exclude(role=EntityRole.ORGANIZATION)
+        if include_types:
+            queryset = queryset.filter(decision__decision_type_id__in=include_types)
+        if exclude_types:
+            queryset = queryset.exclude(decision__decision_type_id__in=exclude_types)
         if imported_since is not None:
             queryset = queryset.filter(decision__created_at__gte=imported_since)
         if imported_until is not None:

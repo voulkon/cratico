@@ -72,6 +72,7 @@ REGISTER_URL = "/api/auth/register/"
 LOGIN_URL = "/api/auth/login/"
 LOGOUT_URL = "/api/auth/logout/"
 VERIFY_EMAIL_URL = "/api/auth/verify-email/"
+VERIFY_EMAIL_CHECK_URL = "/api/auth/verify-email/check/"
 ME_URL = "/api/auth/me/"
 REQUEST_RESET_URL = "/api/auth/request-password-reset/"
 RESET_PASSWORD_URL = "/api/auth/reset-password/"
@@ -99,9 +100,7 @@ def _get_with_query(api_client, url, query):
 def _store_reset_token(user, raw_token, expires=None):
     user.password_reset_token = hash_token(raw_token)
     user.password_reset_token_expires = (
-        expires
-        if expires is not None
-        else timezone.now() + timezone.timedelta(hours=1)
+        expires if expires is not None else timezone.now() + timezone.timedelta(hours=1)
     )
     user.save(update_fields=["password_reset_token", "password_reset_token_expires"])
 
@@ -162,6 +161,10 @@ class TestRegister:
         assert user.email_verification_token == hash_token(raw_token)
         assert user.email_verification_token != raw_token
         assert user.email_verification_token_expires is not None
+        # Pending enrollments keep no usable password: the mailbox owner sets
+        # the password during verification.
+        assert user.has_usable_password() is False
+        assert user.check_password(STRONG_PASSWORD) is False
 
     def test_register_missing_fields_400(self, api_client):
         assert (
@@ -436,10 +439,9 @@ class TestLogoutAndMe:
 @pytest.mark.django_db
 class TestVerifyEmail:
     def _create_pending(self, email, raw_token, expires=None):
-        return User.objects.create(
+        user = User.objects.create(
             username=email,
             email=email,
-            password="x",
             is_active=False,
             email_verified=False,
             email_verification_token=hash_token(raw_token),
@@ -449,13 +451,14 @@ class TestVerifyEmail:
                 else timezone.now() + timezone.timedelta(hours=24)
             ),
         )
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+        return user
 
     def test_verify_email_get_query_string_is_rejected(self, api_client):
         raw_token = "query-token"
         self._create_pending("verifyget@example.com", raw_token)
-        response = _get_with_query(
-            api_client, VERIFY_EMAIL_URL, f"token={raw_token}"
-        )
+        response = _get_with_query(api_client, VERIFY_EMAIL_URL, f"token={raw_token}")
         assert response.status_code == 405
         user = User.objects.get(email="verifyget@example.com")
         assert user.is_active is False
@@ -464,7 +467,11 @@ class TestVerifyEmail:
     def test_verify_email_via_post_activates_user(self, api_client):
         raw_token = "post-token"
         self._create_pending("verifypost@example.com", raw_token)
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        response = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
         assert response.status_code == 200
         assert response.json()["token"]
         user = User.objects.get(email="verifypost@example.com")
@@ -472,12 +479,16 @@ class TestVerifyEmail:
         assert user.email_verified is True
         assert user.email_verification_token is None
         assert user.email_verification_token_expires is None
+        assert user.check_password(STRONG_PASSWORD) is True
 
     def test_verify_email_via_header_activates_user(self, api_client):
         raw_token = "header-token"
         self._create_pending("verifyheader@example.com", raw_token)
         response = _post(
-            api_client, VERIFY_EMAIL_URL, {}, HTTP_X_VERIFICATION_TOKEN=raw_token
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"password": STRONG_PASSWORD},
+            HTTP_X_VERIFICATION_TOKEN=raw_token,
         )
         assert response.status_code == 200
         user = User.objects.get(email="verifyheader@example.com")
@@ -497,7 +508,11 @@ class TestVerifyEmail:
             raw_token,
             expires=timezone.now() - timezone.timedelta(hours=1),
         )
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        response = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
         assert response.status_code == 400
         assert "expired" in response.json()["error"]
 
@@ -506,7 +521,11 @@ class TestVerifyEmail:
         user = self._create_pending("noexpiry@example.com", raw_token)
         user.email_verification_token_expires = None
         user.save(update_fields=["email_verification_token_expires"])
-        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        response = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
         assert response.status_code == 400
         assert "expired" in response.json()["error"]
         user.refresh_from_db()
@@ -515,9 +534,17 @@ class TestVerifyEmail:
     def test_verify_email_token_is_single_use(self, api_client):
         raw_token = "single-use-token"
         self._create_pending("singleuse@example.com", raw_token)
-        first = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        first = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
         assert first.status_code == 200
-        second = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        second = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
         assert second.status_code == 400
 
     @override_settings(AUTH_THROTTLE_RATES={"verify_email": "2/5m"})
@@ -545,6 +572,158 @@ class TestVerifyEmail:
         assert "already verified" in response.json()["message"]
         user = User.objects.get(email="already@example.com")
         assert user.email_verification_token is None
+
+
+@pytest.mark.django_db
+class TestVerifyEmailPasswordHandoff:
+    """The mailbox owner sets the password; the signup password is discarded."""
+
+    def _create_pending(self, email, raw_token):
+        user = User.objects.create(
+            username=email,
+            email=email,
+            is_active=False,
+            email_verified=False,
+            email_verification_token=hash_token(raw_token),
+            email_verification_token_expires=timezone.now()
+            + timezone.timedelta(hours=24),
+        )
+        user.set_unusable_password()
+        user.save(update_fields=["password"])
+        return user
+
+    def test_verify_email_requires_password(self, api_client):
+        raw_token = "needs-password"
+        self._create_pending("needspw@example.com", raw_token)
+
+        response = _post(api_client, VERIFY_EMAIL_URL, {"token": raw_token})
+        assert response.status_code == 400
+        assert response.json()["password_required"] is True
+
+        user = User.objects.get(email="needspw@example.com")
+        assert user.is_active is False
+        assert user.email_verified is False
+        assert user.email_verification_token == hash_token(raw_token)
+
+        retry = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
+        assert retry.status_code == 200
+        user.refresh_from_db()
+        assert user.is_active is True
+        assert user.check_password(STRONG_PASSWORD) is True
+
+    def test_verify_email_rejects_weak_password_and_keeps_token(self, api_client):
+        raw_token = "weak-password"
+        self._create_pending("weakpw@example.com", raw_token)
+
+        response = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": COMMON_PASSWORD},
+        )
+        assert response.status_code == 400
+
+        user = User.objects.get(email="weakpw@example.com")
+        assert user.is_active is False
+        assert user.email_verified is False
+        assert user.email_verification_token == hash_token(raw_token)
+
+        retry = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": raw_token, "password": STRONG_PASSWORD},
+        )
+        assert retry.status_code == 200
+
+    @override_settings(DJANGO_EMAIL_VERIFICATION_REQUIRED=True)
+    def test_signup_password_cannot_be_used_by_the_registrant(self, api_client):
+        """Pre-hijacking regression: attacker picks the password, victim
+        verifies, attacker must not retain a usable credential."""
+        with patch(
+            "core.email_service.RegistrationEmailService.send_verification_email",
+            return_value=True,
+        ) as mock_send:
+            response = _post(
+                api_client,
+                REGISTER_URL,
+                {"email": "victim@example.com", "password": WRONG_PASSWORD},
+            )
+        assert response.status_code == 201
+        token = mock_send.call_args.kwargs["verification_token"]
+
+        pending = User.objects.get(email="victim@example.com")
+        assert pending.has_usable_password() is False
+        assert pending.check_password(WRONG_PASSWORD) is False
+
+        verify = _post(
+            api_client,
+            VERIFY_EMAIL_URL,
+            {"token": token, "password": STRONG_PASSWORD},
+        )
+        assert verify.status_code == 200
+
+        attacker_login = _post(
+            api_client,
+            LOGIN_URL,
+            {"email": "victim@example.com", "password": WRONG_PASSWORD},
+        )
+        assert attacker_login.status_code == 401
+
+        owner_login = _post(
+            api_client,
+            LOGIN_URL,
+            {"email": "victim@example.com", "password": STRONG_PASSWORD},
+        )
+        assert owner_login.status_code == 200
+
+    def test_check_verification_token_reports_pending_password(self, api_client):
+        raw_token = "check-token"
+        self._create_pending("checkme@example.com", raw_token)
+        response = _post(api_client, VERIFY_EMAIL_CHECK_URL, {"token": raw_token})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["valid"] is True
+        assert payload["password_required"] is True
+        assert payload["email"] == "ch***@example.com"
+
+    def test_check_verification_token_already_verified(self, api_client):
+        raw_token = "check-verified-token"
+        User.objects.create(
+            username="checkverified",
+            email="checkverified@example.com",
+            password=STRONG_PASSWORD,
+            is_active=True,
+            email_verified=True,
+            email_verification_token=hash_token(raw_token),
+            email_verification_token_expires=timezone.now()
+            + timezone.timedelta(hours=1),
+        )
+        response = _post(api_client, VERIFY_EMAIL_CHECK_URL, {"token": raw_token})
+        assert response.status_code == 200
+        assert response.json()["valid"] is True
+        assert response.json()["password_required"] is False
+
+    def test_check_verification_token_invalid_and_expired(self, api_client):
+        invalid = _post(
+            api_client, VERIFY_EMAIL_CHECK_URL, {"token": "not-a-real-token"}
+        )
+        assert invalid.json()["valid"] is False
+
+        raw_token = "check-expired-token"
+        user = self._create_pending("checkexpired@example.com", raw_token)
+        user.email_verification_token_expires = timezone.now() - timezone.timedelta(
+            hours=1
+        )
+        user.save(update_fields=["email_verification_token_expires"])
+        expired = _post(api_client, VERIFY_EMAIL_CHECK_URL, {"token": raw_token})
+        assert expired.json()["valid"] is False
+        assert "expired" in expired.json()["error"]
+
+    def test_check_verification_token_missing_400(self, api_client):
+        assert _post(api_client, VERIFY_EMAIL_CHECK_URL, {}).status_code == 400
 
 
 # ---------------------------------------------------------------------------
