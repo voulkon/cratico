@@ -4,7 +4,7 @@ x-app-env: &app-env
   ENABLE_SSL: "${ENABLE_SSL:-true}"
   ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
   FRONTEND_DOMAINS: "${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}"
-  USE_JSON_LOGGING: "${USE_JSON_LOGGING:-false}"
+  USE_JSON_LOGGING: "${USE_JSON_LOGGING:-true}"
   USE_CLERK_AUTH: "${USE_CLERK_AUTH:-false}"
   CLERK_SECRET_KEY: "${CLERK_SECRET_KEY:-}"
   CLERK_JWT_PUBLIC_KEY: "${CLERK_JWT_PUBLIC_KEY:-}"
@@ -183,6 +183,17 @@ services:
     environment:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
       - GF_USERS_ALLOW_SIGN_UP=false
+      # Amazon SES SMTP for alert emails (prerequisite: create SES SMTP
+      # credentials; Django uses SES API keys and does not reuse SMTP creds).
+      - GF_SMTP_ENABLED=${GRAFANA_SMTP_ENABLED:-true}
+      - GF_SMTP_HOST=${GRAFANA_SMTP_HOST:-email-smtp.eu-north-1.amazonaws.com:587}
+      - GF_SMTP_USER=${GRAFANA_SMTP_USER:-}
+      - GF_SMTP_PASSWORD=${GRAFANA_SMTP_PASSWORD:-}
+      - GF_SMTP_FROM_ADDRESS=${GRAFANA_SMTP_FROM_ADDRESS:-noreply@crati.co}
+      - GF_SMTP_FROM_NAME=${GRAFANA_SMTP_FROM_NAME:-Cratico Security}
+      - GF_SMTP_STARTTLS_POLICY=${GRAFANA_SMTP_STARTTLS_POLICY:-MandatoryStartTLS}
+      # Recipient interpolated into the provisioned security-email contact point.
+      - SECURITY_ALERT_EMAIL=${SECURITY_ALERT_EMAIL:-}
     expose:
       - "3000"
     networks:

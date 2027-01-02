@@ -1,0 +1,26 @@
+# Grafana notification policy tree.
+#
+# The whole tree is a single provisioned resource. Security rules carry the
+# `team: security` label and route to the isolated `security-email` contact
+# point. All other alerts (for example the Celery health rules) use the root
+# receiver, which is the same inbox for now.
+#
+# To add Telegram later: provision/configure a Telegram contact point and
+# change the `team=security` route receiver here. Do not edit the alert rules.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: security-email
+    group_by:
+      - alertname
+      - team
+      - severity
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h
+    routes:
+      - receiver: security-email
+        object_matchers:
+          - ["team", "=", "security"]
+        continue: false

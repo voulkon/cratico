@@ -1,0 +1,19 @@
+# Grafana contact point for security alerts.
+#
+# `addresses` interpolates the SECURITY_ALERT_EMAIL environment variable
+# (Grafana provisioning supports $VAR interpolation in contact points).
+# Keep the contact point name/provider isolated: to move to Telegram later,
+# replace this receiver and update the notification policy; the alert rules
+# only depend on the `team: security` label.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: security-email
+    receivers:
+      - uid: security-email
+        type: email
+        disableResolveMessage: false
+        settings:
+          addresses: $SECURITY_ALERT_EMAIL
+          singleEmail: true

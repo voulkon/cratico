@@ -141,6 +141,37 @@ class TestBanUnbanIsBanned:
         assert "Recurring offender" in kwargs["defaults"]["notes"]
         assert "Banned before by admin" in kwargs["defaults"]["notes"]
 
+    @patch("core.services.feature_flag_service.feature_flags")
+    @patch("api.models.FlaggedIP")
+    def test_ban_ip_recurring_logs_marker_for_alert_rule(
+        self, mock_model, mock_ff
+    ):
+        mock_ff.get_value.return_value = 24
+        existing = MagicMock()
+        existing.notes = ""
+        mock_model.objects.filter.return_value.first.return_value = existing
+        mock_model.objects.update_or_create.return_value = (MagicMock(), False)
+
+        with patch("api.services.security_service.logger.warning") as mock_log:
+            self.svc.ban_ip("10.0.0.4", "strikes", strike_count=6)
+
+        message = mock_log.call_args.args[0]
+        assert message.startswith("IP 10.0.0.4 banned (reason=strikes")
+        assert "recurring=true" in message
+
+    @patch("core.services.feature_flag_service.feature_flags")
+    @patch("api.models.FlaggedIP")
+    def test_ban_ip_first_ban_omits_recurring_marker(self, mock_model, mock_ff):
+        mock_ff.get_value.return_value = 24
+        mock_model.objects.filter.return_value.first.return_value = None
+        mock_model.objects.update_or_create.return_value = (MagicMock(), True)
+
+        with patch("api.services.security_service.logger.warning") as mock_log:
+            self.svc.ban_ip("10.0.0.5", "manual", strike_count=0)
+
+        message = mock_log.call_args.args[0]
+        assert "recurring=true" not in message
+
     @patch("api.models.FlaggedIP")
     def test_unban_ip_removes_from_redis_and_db(self, mock_model):
         self.svc._redis.zrem.return_value = 1
