@@ -26,10 +26,14 @@ middleware → service → response path with real Django request/response cycle
 Tagged as @pytest.mark.integration because they instantiate the full app.
 """
 
-import pytest
+import io
+import time
 from unittest.mock import MagicMock, patch
 
-from django.test import Client
+import pytest
+from django.http import HttpResponse
+from django.test import Client, RequestFactory
+from loguru import logger
 
 
 # ---------------------------------------------------------------------------
@@ -680,6 +684,89 @@ class TestPathProbeStrikes:
             client.get("/api/.env")
 
         mock_strike.assert_not_called()
+
+
+class TestSecurityEventLogging:
+    """Stable warning lines for Loki alerts, without secrets."""
+
+    @pytest.fixture
+    def loguru_capture(self):
+        stream = io.StringIO()
+        handler_id = logger.add(stream, format="{message}")
+        yield stream
+        logger.remove(handler_id)
+
+    def test_auth_denied_logs_warning_once_and_omits_query(self, loguru_capture):
+        client = Client(REMOTE_ADDR="10.0.0.240")
+
+        with patch(
+            f"{FF_PATH}.is_enabled",
+            side_effect=_all_flags_disabled(),
+        ):
+            first = client.get("/api/auth/me/?token=supersecret")
+            second = client.get("/api/auth/me/?token=supersecret")
+
+        assert first.status_code == 401
+        assert second.status_code == 401
+        output = loguru_capture.getvalue()
+        assert output.count("Security event: auth_denied status=401") == 1
+        assert "ip=10.0.0.240" in output
+        assert "path=/api/auth/me/" in output
+        assert "supersecret" not in output
+
+    def test_server_error_logs_warning(self, loguru_capture):
+        from api.middleware.security_monitoring import (
+            SecurityMonitoringResponseMiddleware,
+        )
+
+        middleware = SecurityMonitoringResponseMiddleware(lambda r: None)
+        request = RequestFactory().get("/api/search/autocomplete/?q=test")
+        request._dont_enforce_csrf_checks = True
+
+        middleware._finalize(
+            HttpResponse(status=500),
+            request,
+            "10.0.0.241",
+            time.monotonic(),
+            security_enabled=False,
+        )
+
+        output = loguru_capture.getvalue()
+        assert "Security event: server_error status=500" in output
+        assert "ip=10.0.0.241" in output
+        assert "path=/api/search/autocomplete/" in output
+
+    def test_server_error_logs_warning_via_response_middleware(self, loguru_capture):
+        from api.middleware.security_monitoring import (
+            SecurityMonitoringResponseMiddleware,
+        )
+
+        middleware = SecurityMonitoringResponseMiddleware(
+            lambda r: HttpResponse(status=503)
+        )
+        request = RequestFactory().get("/api/search/autocomplete/")
+
+        with patch(
+            f"{FF_PATH}.is_enabled",
+            side_effect=_all_flags_disabled(),
+        ):
+            middleware(request)
+
+        assert "Security event: server_error status=503" in loguru_capture.getvalue()
+
+    def test_strike_log_format_is_stable(self, loguru_capture):
+        """Guard the substrings the Grafana alert rules match."""
+        from api.services.security_service import security_service
+
+        fake_redis = MagicMock()
+        fake_redis.get.return_value = b"1"
+        with patch.object(security_service, "_redis", fake_redis):
+            security_service.record_strike("10.0.0.242", event_type="path_probe:0")
+
+        assert (
+            "Security strike recorded for 10.0.0.242: path_probe:0 (count=1)"
+            in loguru_capture.getvalue()
+        )
 
 
 class TestBannedRequestsNotPersisted:

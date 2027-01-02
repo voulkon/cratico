@@ -68,6 +68,7 @@ import time
 
 from celery import chain, chord, shared_task
 from core.services.feature_flag_service import feature_flags
+from core.services.operational_day import operational_date
 from django.utils import timezone
 from loguru import logger
 
@@ -427,8 +428,11 @@ def _post_verification_tail_chain(
         # Invalidate browse caches so fresh entity data appears after import
         # (runs before warming; it touches the disjoint "browse" prefix)
         invalidate_browse_cache.si(),
-        # Track 1: Warm the response cache for heavy views with fresh amounts
-        warm_analytics_cache.si(reference_date_str=reference_date_str),
+        # Track 1: Warm the response cache for heavy views with fresh amounts.
+        # No reference date: the task warms the active operational day at run
+        # time, so a tail that crosses the day-start boundary still warms the
+        # windows the frontend is anchored to.
+        warm_analytics_cache.si(),
         # Notifications: Check all active subscriptions against the new data
         trigger_check_all_subscriptions.si(reference_date_str=reference_date_str),
     )
@@ -784,7 +788,8 @@ def warm_analytics_cache(reference_date_str: str | None = None):
       - explore_statistics     frontend uses unified?view=statistics
 
     Args:
-        reference_date_str: ISO-format date string. Defaults to today.
+        reference_date_str: ISO-format date string. Defaults to the active
+            operational data day (see ``operational_day``).
     """
     if not feature_flags.is_enabled("ANALYTICS_WARMUP_ENABLED"):
         logger.debug("ANALYTICS_WARMUP_ENABLED is disabled, skipping cache warmup")
@@ -793,7 +798,7 @@ def warm_analytics_cache(reference_date_str: str | None = None):
     ref = (
         date.fromisoformat(reference_date_str)
         if reference_date_str
-        else date.today()
+        else operational_date()
     )
 
     windows = _calendar_windows(ref)
@@ -830,10 +835,11 @@ def warm_today_window(reference_date_str: str | None = None):
     Warm ONLY the ``(today, today)`` window — the hourly post-import warm.
 
     Intra-day freshness is needed only by the frontend's "today" preset: the
-    week/month/year presets all end at yesterday, so re-warming them hourly is
-    pointless.  ``reference_date_str`` is accepted for chain-signature
-    compatibility but deliberately ignored — today is the point (the hourly
-    window is the local date of the run).
+    week/month/year presets all end at the active day, so re-warming them
+    hourly is pointless.  ``reference_date_str`` is accepted for
+    chain-signature compatibility but deliberately ignored — the active day
+    is the point (``operational_date()``, which stays on the previous calendar
+    day until the operational day-start hour).
 
     Args:
         reference_date_str: Ignored; present so the tail chain can pass it
@@ -843,7 +849,7 @@ def warm_today_window(reference_date_str: str | None = None):
         logger.debug("ANALYTICS_WARMUP_ENABLED is disabled, skipping cache warmup")
         return {"status": "skipped", "reason": "feature_flag_disabled"}
 
-    ref = timezone.localdate()
+    ref = operational_date()
 
     logger.info(f"Warming today's analytics cache window (ref={ref})")
 

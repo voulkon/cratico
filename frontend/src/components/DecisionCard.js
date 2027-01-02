@@ -1,12 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
 import { useTranslation } from '../contexts/TranslationContext';
 import { useAuth } from '../contexts/AuthContext';
 import apiClient from '../api/client';
 import { useDecisionOneLiner } from '../hooks/useDecisionOneLiner';
 import CollapsibleCard from './CollapsibleCard';
+import SafeMarkdown from './SafeMarkdown';
 import DecisionCounterparts from './DecisionCounterparts';
 import OneLinerAttemptsCard from './OneLinerAttemptsCard';
 import './DecisionCard.css';
@@ -15,6 +14,7 @@ import {PenIcon, EyeIcon, DownloadIcon, ExternalLinkIcon, BookOpenIcon, AlertIco
 
 import { getMainRecipient, getDecisionTotalAmount, getCounterpartAmount, getCounterpartEntities } from '../utils/decisionUtils';
 import { formatDate } from '../utils/dateUtils';
+import { safeExternalUrl } from '../utils/safeContent';
 
 const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumentContent }) => {
   const { t } = useTranslation();
@@ -352,9 +352,9 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
           </a>
         )}
 
-        {decision.document_url && (
+        {safeExternalUrl(decision.document_url) && (
           <a
-            href={decision.document_url}
+            href={safeExternalUrl(decision.document_url)}
             target="_blank"
             rel="noopener noreferrer"
             className="document-link download"
@@ -389,9 +389,7 @@ const DecisionCard = ({ decision, formatAmount, index, isLastItem, onViewDocumen
       >
         {docStatus === 'COMPLETED' && docContent ? (
           <div className="dc-collapsible-body">
-            <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {docContent}
-            </ReactMarkdown>
+            <SafeMarkdown>{docContent}</SafeMarkdown>
           </div>
         ) : docStatus === 'PENDING' || docStatus === 'PROCESSING' ? (
           <div className="dc-collapsible-placeholder">

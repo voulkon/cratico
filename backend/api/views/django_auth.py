@@ -18,6 +18,7 @@ from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth import logout as auth_logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from loguru import logger
@@ -31,7 +32,11 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from api.authentication import invalidate_user_token_cache
+from api.authentication import (
+    invalidate_user_token_cache,
+    issue_auth_token,
+    rotate_auth_token,
+)
 from api.utils.auth_rate_limit import check_auth_rate_limit
 from api.utils.email_verification import is_email_verification_required
 from users.tokens import generate_token, hash_token, is_valid_token_format
@@ -166,11 +171,14 @@ def register(request):
         # entirely — there is nothing to verify and no working mailer.
 
         if verification_required:
-            # Create user - inactive until email is verified
+            # Pending enrollment: the signup password is validated above but
+            # discarded. The mailbox owner chooses the real password during
+            # verification, so a registrant who does not own the mailbox
+            # cannot pick credentials that survive verification.
             user = User.objects.create_user(
                 email=email,
                 username=username,
-                password=password,
+                password=None,
                 is_active=False,  # User cannot login until email is verified
             )
 
@@ -216,7 +224,7 @@ def register(request):
 
         # Verification off: return a working token so the client can sign in
         # immediately (no email round-trip exists in this mode).
-        token, _ = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
         return Response(
             {
                 "message": "Registration successful!",
@@ -308,8 +316,7 @@ def login(request):
                 {"error": "User account is disabled"}, status=status.HTTP_403_FORBIDDEN
             )
 
-        # Get or create DRF token
-        token, _ = Token.objects.get_or_create(user=user)
+        token = issue_auth_token(user)
 
         logger.debug(f"Django login: {user.email}")
 
@@ -434,22 +441,55 @@ def verify_email(request):
                 status=status.HTTP_200_OK,
             )
 
-        # Verify the user
-        user.email_verified = True
-        user.is_active = True  # Allow login
-        user.email_verification_token = None  # Clear the token (single-use)
-        user.email_verification_token_expires = None
-        user.save(
-            update_fields=[
-                "email_verified",
-                "is_active",
-                "email_verification_token",
-                "email_verification_token_expires",
-            ]
+        # The mailbox owner sets the password here. Pending enrollments store
+        # no usable password, so the token alone cannot be turned into access
+        # to credentials chosen during signup.
+        password = (
+            request.data.get("password") if isinstance(request.data, dict) else None
         )
+        if not password:
+            return Response(
+                {
+                    "error": (
+                        "Set a password to verify your email and activate your account."
+                    ),
+                    "password_required": True,
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # Create DRF token for automatic login
-        token, _ = Token.objects.get_or_create(user=user)
+        password_error = _password_validation_response(password, user)
+        if password_error:
+            return password_error
+
+        # Consume the token, store the password and activate the account in one
+        # transaction, so a concurrent request cannot activate a half-updated
+        # enrollment or reuse the token.
+        with transaction.atomic():
+            locked = User.objects.select_for_update().get(pk=user.pk)
+            if locked.email_verification_token != hash_token(verification_token):
+                return Response(
+                    {"error": "Invalid verification token"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            if not (locked.email_verified and locked.is_active):
+                locked.set_password(password)
+                locked.email_verified = True
+                locked.is_active = True  # Allow login
+                locked.email_verification_token = None  # Clear the token (single-use)
+                locked.email_verification_token_expires = None
+                locked.save(
+                    update_fields=[
+                        "password",
+                        "email_verified",
+                        "is_active",
+                        "email_verification_token",
+                        "email_verification_token_expires",
+                    ]
+                )
+            user = locked
+
+        token = issue_auth_token(user)
 
         # Optionally send welcome email
         try:
@@ -480,6 +520,72 @@ def verify_email(request):
         logger.error(f"Error verifying email: {e}", exc_info=True)
         return Response(
             {"error": "Failed to verify email"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
+
+
+@csrf_exempt
+@api_view(["POST"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def verify_email_token(request):
+    """
+    Check an email verification token before the mailbox owner sets a password.
+
+    Request (body or ``X-Verification-Token`` header):
+    {
+        "token": "verification-token-from-email"
+    }
+
+    Response:
+    {
+        "valid": true,
+        "email": "us***@example.com",  // Masked email
+        "password_required": true
+    }
+    """
+    verification_token = _request_token(request, "X-Verification-Token")
+
+    if not verification_token:
+        return Response(
+            {"error": "Token is required"}, status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if not is_valid_token_format(verification_token):
+        return Response({"valid": False, "error": "Invalid token"})
+
+    throttled = check_auth_rate_limit(
+        request, "verify_email_token", token=verification_token
+    )
+    if throttled:
+        return throttled
+
+    try:
+        user = _find_user_by_token("email_verification_token", verification_token)
+        if user is None:
+            return Response({"valid": False, "error": "Invalid token"})
+
+        if _token_expired(user.email_verification_token_expires):
+            return Response({"valid": False, "error": "Token has expired"})
+
+        email_parts = user.email.split("@")
+        if len(email_parts) == 2:
+            masked_email = f"{email_parts[0][:2]}***@{email_parts[1]}"
+        else:
+            masked_email = "***"
+
+        return Response(
+            {
+                "valid": True,
+                "email": masked_email,
+                "password_required": not (user.email_verified and user.is_active),
+            }
+        )
+
+    except Exception as e:
+        logger.error(f"Error verifying email token: {e}", exc_info=True)
+        return Response(
+            {"error": "Failed to verify token"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
@@ -680,11 +786,7 @@ def reset_password(request):
             except Exception as e:
                 logger.warning(f"Failed to send password changed notification: {e}")
 
-        # Create new DRF token for automatic login. Invalidate the old cached
-        # pair first: password change must not leave a working cached token.
-        invalidate_user_token_cache(user)
-        Token.objects.filter(user=user).delete()  # Delete old token
-        token = Token.objects.create(user=user)
+        token = rotate_auth_token(user)
 
         logger.debug(f"Password reset successfully for: {user.email}")
 

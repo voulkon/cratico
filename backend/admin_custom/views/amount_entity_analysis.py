@@ -9,6 +9,7 @@ Analysis" button that dispatches a fresh computation, and a per-section
 
 import json
 
+from admin_custom.decorators import require_superuser, superuser_required
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
 from django.core.cache import cache
@@ -31,6 +32,7 @@ def amount_entity_analysis(request):
 
     # Handle "Refresh" POST
     if request.method == "POST" and request.POST.get("action") == "refresh":
+        require_superuser(request)
         from core.tasks.tasks_amount_analysis import compute_amount_entity_analysis
 
         task = compute_amount_entity_analysis.delay()
@@ -59,6 +61,7 @@ def amount_entity_analysis(request):
 
 
 @staff_member_required
+@superuser_required
 def refresh_samples_api(request):
     """
     AJAX endpoint: re-run only the Section 6 sample query and return fresh results.

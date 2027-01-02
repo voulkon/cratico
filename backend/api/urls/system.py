@@ -11,6 +11,8 @@ from api.views import system as system_views
 
 urlpatterns = [
     path("config/auth/", system_views.auth_config, name="auth_config"),
+    # Active data day ("anchor") for every dated analytics window
+    path("data-anchor/", system_views.data_anchor, name="data_anchor"),
     # Legal documents - single endpoint for all documents
     path("legal/", system_views.get_legal_documents, name="legal_documents"),
     # Rate-limit management (staff only)

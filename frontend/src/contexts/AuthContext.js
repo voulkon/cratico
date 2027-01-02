@@ -85,6 +85,16 @@ const CombinedAuthProvider = ({ clerkActive, clerkState, configLoading, children
     checkAuth();
   }, [apiUrl]);
 
+  useEffect(() => {
+    const handleTokenExpired = () => {
+      localStorage.removeItem('django_auth_token');
+      setDjangoUser(null);
+      setDjangoSignedIn(false);
+    };
+    window.addEventListener('djangoAuthExpired', handleTokenExpired);
+    return () => window.removeEventListener('djangoAuthExpired', handleTokenExpired);
+  }, []);
+
   const signIn = useCallback(async (email, password) => {
     try {
       const response = await fetch(`${apiUrl}/auth/login/`, {
@@ -187,14 +197,45 @@ const CombinedAuthProvider = ({ clerkActive, clerkState, configLoading, children
     }
   }, [apiUrl]);
 
-  const verifyEmail = useCallback(async (token) => {
+  const checkVerificationToken = useCallback(async (token) => {
     try {
-      const response = await fetch(`${apiUrl}/auth/verify-email/`, {
+      const response = await fetch(`${apiUrl}/auth/verify-email/check/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ token }),
+      });
+
+      const data = await response.json();
+
+      if (response.ok && data.valid) {
+        return {
+          success: true,
+          email: data.email,
+          passwordRequired: Boolean(data.password_required),
+        };
+      }
+
+      return {
+        success: false,
+        error: data.error || 'Verification link is invalid or has expired',
+      };
+    } catch (error) {
+      console.error('Email verification check error:', error);
+      return { success: false, error: 'Network error' };
+    }
+  }, [apiUrl]);
+
+  const verifyEmail = useCallback(async (token, password) => {
+    try {
+      const payload = password ? { token, password } : { token };
+      const response = await fetch(`${apiUrl}/auth/verify-email/`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
       });
 
       if (response.ok) {
@@ -320,6 +361,7 @@ const CombinedAuthProvider = ({ clerkActive, clerkState, configLoading, children
     signOut,
     register,
     verifyEmail,
+    checkVerificationToken,
     requestPasswordReset,
     resetPassword,
     isClerkAuth: useClerkSession,

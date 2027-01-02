@@ -1,3 +1,4 @@
+import html
 import re
 
 from core.models.entities import AFMEntity
@@ -86,31 +87,36 @@ def determine_matched_field(entity_type, entity, query):
 
 def highlight_query_in_text(text, query, max_length=300):
     """
-    Highlight query terms in text and return a truncated excerpt
+    Highlight query terms in text and return a truncated excerpt.
+
+    The result is injected as HTML on the search page, so source text and the
+    highlighted terms are always HTML-escaped before <mark> tags are added.
     """
-    if not text or not query:
-        return (
-            text[:max_length] + ("..." if len(text) > max_length else "")
-            if text
-            else ""
-        )
+    if not text:
+        return ""
 
-    # Simple highlighting - wrap matching terms in <mark> tags
-    # This is a basic implementation - you might want to use more sophisticated highlighting
-    query_terms = query.strip().split()
-    highlighted_text = text
+    text = str(text)
+    query_terms = [term for term in (query or "").strip().split() if len(term) > 2]
 
-    for term in query_terms:
-        if len(term) > 2:  # Only highlight terms longer than 2 characters
-            pattern = re.compile(re.escape(term), re.IGNORECASE)
-            highlighted_text = pattern.sub(f"<mark>{term}</mark>", highlighted_text)
+    if not query_terms:
+        escaped = html.escape(text)
+        return escaped[:max_length] + ("..." if len(escaped) > max_length else "")
 
-    # Truncate if needed
+    pattern = re.compile(
+        "|".join(re.escape(term) for term in query_terms), re.IGNORECASE
+    )
+    parts = []
+    cursor = 0
+    for match in pattern.finditer(text):
+        parts.append(html.escape(text[cursor : match.start()]))
+        parts.append(f"<mark>{html.escape(match.group(0))}</mark>")
+        cursor = match.end()
+    parts.append(html.escape(text[cursor:]))
+    highlighted_text = "".join(parts)
+
     if len(highlighted_text) > max_length:
-        # Try to find a good breaking point near a highlight
         mark_pos = highlighted_text.find("<mark>")
         if mark_pos > -1 and mark_pos < max_length:
-            # Start excerpt a bit before the highlight
             start = max(0, mark_pos - 50)
             end = min(len(highlighted_text), start + max_length)
             excerpt = highlighted_text[start:end]
@@ -119,8 +125,7 @@ def highlight_query_in_text(text, query, max_length=300):
             if end < len(highlighted_text):
                 excerpt = excerpt + "..."
             return excerpt
-        else:
-            return highlighted_text[:max_length] + "..."
+        return highlighted_text[:max_length] + "..."
 
     return highlighted_text
 

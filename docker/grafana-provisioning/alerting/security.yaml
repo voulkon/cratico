@@ -1,0 +1,329 @@
+# Grafana unified alerting — security events.
+#
+# Every rule matches the stable log lines emitted by the backend (see B1):
+#   - "banned (reason="                    (security_service.ban_ip)
+#   - "Security strike recorded for "      (security_service.record_strike)
+#   - "Security event: auth_denied status=" (response middleware, rate-limited)
+#   - "Security event: server_error status=" (response middleware, one per 5xx)
+#
+# Labels `team: security` route these alerts through the `security-email`
+# contact point (see contact-points.yaml / notification-policies.yaml).  Keep
+# the labels stable when adding Telegram: change the contact point and policy,
+# not the rules below.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: security
+    folder: Cratico
+    interval: 1m
+    rules:
+      - uid: security-permanent-ban
+        title: SecurityPermanentBan
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "banned (reason=" |= "duration=permanent" [10m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "An IP was permanently banned"
+          description: >-
+            An IP received a permanent ban (duration=permanent). Check the
+            matching ban line in Loki and review FlaggedIP for the reason,
+            strike count, and recent activity. On the admin SOC dashboard,
+            review the malicious/spam class before confirming or unbanning.
+        labels:
+          team: security
+          severity: critical
+
+      - uid: security-recurring-ban
+        title: SecurityRecurringBan
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "banned (reason=" |~ "(?i)recurring" [10m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [0]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "A recurring offender was banned again"
+          description: >-
+            An IP was banned again and is marked recurring (or the ban reason
+            is recurring). Review the FlaggedIP notes to see the earlier bans
+            and consider a permanent ban or a longer duration.
+        labels:
+          team: security
+          severity: warning
+
+      - uid: security-ban-burst
+        title: SecurityBanBurst
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "banned (reason=" [10m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [5]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "More than 5 IPs were banned in 10 minutes"
+          description: >-
+            Ban events exceeded 5 in 10 minutes, which usually means a
+            distributed scan or an active attack. Check the top strike and
+            velocity IPs on the admin SOC dashboard and the backend logs for
+            the triggering paths.
+        labels:
+          team: security
+          severity: critical
+
+      - uid: security-strike-burst
+        title: SecurityStrikeBurst
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "Security strike recorded for " [5m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [20]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "More than 20 security strikes in 5 minutes"
+          description: >-
+            Strike events (SQLi/XSS/path probes) exceeded 20 in 5 minutes.
+            Identify the IPs on the admin SOC dashboard and verify whether a
+            ban is in effect.
+        labels:
+          team: security
+          severity: warning
+
+      - uid: security-auth-failure-spike
+        title: SecurityAuthFailureSpike
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "Security event: auth_denied status=" [5m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [50]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "More than 50 denied auth requests in 5 minutes"
+          description: >-
+            auth_denied events exceeded 50 in 5 minutes. The log line is
+            rate-limited per IP + status (60s), so this is at least 50
+            distinct (IP, status) pairs or bursts across multiple IPs. Review
+            the auth failures in Loki and the top strike/velocity IPs on the
+            admin SOC dashboard.
+        labels:
+          team: security
+          severity: warning
+
+      - uid: security-server-error-spike
+        title: SecurityServerErrorSpike
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 300
+              to: 0
+            datasourceUid: loki
+            model:
+              editorMode: code
+              expr: >-
+                sum(count_over_time({container_name=~".*backend.*", environment="production"}
+                |= "Security event: server_error status=" [5m]))
+              queryType: range
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator:
+                    params: [10]
+                    type: gt
+                  operator:
+                    type: and
+                  query:
+                    params: [A]
+                  reducer:
+                    type: last
+                  type: query
+              datasource:
+                type: __expr__
+                uid: __expr__
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              refId: C
+              type: threshold
+        noDataState: OK
+        execErrState: Alerting
+        for: 0s
+        annotations:
+          summary: "More than 10 server errors (5xx) in 5 minutes"
+          description: >-
+            The backend emitted more than 10 5xx warning lines in 5 minutes.
+            Check backend logs and the error monitoring dashboard for the
+            failing endpoint.
+        labels:
+          team: security
+          severity: critical

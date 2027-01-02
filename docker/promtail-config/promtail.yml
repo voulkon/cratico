@@ -7,12 +7,14 @@ positions:
 
 clients:
   - url: http://loki:3100/loki/api/v1/push
+    tenant_id: cratico
 
 scrape_configs:
   # Docker socket scraping - RUNNING containers only
+  # Talks to the filtered read-only socket proxy, never to docker.sock directly.
   - job_name: docker_containers
     docker_sd_configs:
-      - host: unix:///var/run/docker.sock
+      - host: tcp://docker-socket-proxy-promtail:2375
         refresh_interval: 30s
         filters:
           - name: status

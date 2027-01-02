@@ -16,9 +16,18 @@ FROM ghcr.io/voulkon/cratico/worker-base:${BASE_IMAGE_TAG}
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
+# The prebuilt base image should already provide the app user; create it when
+# an older base tag is used.
+RUN id -u app >/dev/null 2>&1 || { groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app; }
+
 # Base image already has postgresql-client and all dependencies
 # Just copy your application code - this is fast and invalidates cache only on code changes
-COPY backend/ .
+COPY --chown=app:app backend/ .
 
-# Make entrypoint executable
-RUN chmod +x worker_entrypoint.sh
+# Make entrypoint executable and ensure the app user owns /code (logs/ writable)
+RUN chmod +x worker_entrypoint.sh \
+    && mkdir -p logs \
+    && chown -R app:app /code
+
+USER app

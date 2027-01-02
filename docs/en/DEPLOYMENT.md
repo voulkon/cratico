@@ -197,11 +197,13 @@ RABBITMQ_PASSWORD=$(openssl rand -base64 32)
 # Redis
 REDIS_PASSWORD=$(openssl rand -base64 32)
 
-# OpenSearch
+# OpenSearch (optional; only for --profile search. Use a strong password with
+# upper, lower, digit, and special characters when enabling it.)
 OPENSEARCH_URL=http://opensearch:9200
-INDEX_THE_OPENSEARCH=true
+OPENSEARCH_PASSWORD=$(openssl rand -base64 24)
+INDEX_THE_OPENSEARCH=false
 
-# Observability
+# Observability (GRAFANA_ADMIN_PASSWORD is required with --profile observability)
 TRANSMIT_TO_JAEGER=true
 GRAFANA_ADMIN_PASSWORD=$(openssl rand -base64 32)
 
@@ -247,7 +249,16 @@ BACKEND_LOG_LEVEL=INFO
 WORKER_LOG_LEVEL=INFO
 ```
 
-The production compose files pass these values into backend, worker, beat, and flower explicitly, from the `--env-file` environment. If you deploy through Coolify, set them in the application's Environment Variables UI (Coolify generates its own `.env` at deploy time; `.env_files/` is not in the build). `docker-compose.prod.yml` fails to render if `DJANGO_SECRET_KEY` or `FRONTEND_DOMAINS` is missing.
+The production compose files pass these values into backend, worker, beat, and flower explicitly, from the `--env-file` environment. If you deploy through Coolify, set them in the application's Environment Variables UI (Coolify generates its own `.env` at deploy time; `.env_files/` is not in the build). `docker-compose.prod.yml` fails to render when any required secret is missing or empty, including `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, the Postgres/RabbitMQ/Redis credentials, and `FLOWER_BASIC_AUTH`. `GRAFANA_ADMIN_PASSWORD` is required only when the `observability` profile is enabled; `OPENSEARCH_PASSWORD` only when the `search` profile is enabled. Check the file before deploying:
+
+```bash
+python3 scripts/ci/check_required_env.py .env_files/.env.production.secrets
+```
+
+The production stacks publish no host ports for internal services: only the
+edge nginx is exposed (through Coolify's shared proxy network). Grafana, Flower,
+RabbitMQ management, Jaeger, Prometheus, Loki, OpenSearch, and OpenSearch
+Dashboards stay on the internal network.
 
 #### 3. Deploy
 
@@ -334,9 +345,10 @@ POSTGRES_DB=cratico_production
 DB_HOST=<database-host-or-ip>  # Your PostgreSQL server
 DB_PORT=5432
 
-# OpenSearch (external)
+# OpenSearch (optional external cluster; enable security/auth when used)
 OPENSEARCH_URL=http://<opensearch-host-or-ip>:9200
-INDEX_THE_OPENSEARCH=true
+OPENSEARCH_PASSWORD=<strong-opensearch-password>
+INDEX_THE_OPENSEARCH=false
 
 # Redis, RabbitMQ, etc. (running locally in app server)
 # ... rest of configuration ...
@@ -401,9 +413,7 @@ DEBUG=false
 INDEX_THE_OPENSEARCH=true
 TRANSMIT_TO_JAEGER=true
 EXTRACT_THE_DOCS_FROM_PDFS=true
-STAGING_MODE=true  # Basic auth protection
-STAGING_USERNAME=preview
-STAGING_PASSWORD=<secure-password>
+STEALTH_MODE=true  # Require login for API access
 ```
 
 #### Production
@@ -511,14 +521,25 @@ docker-compose exec redis redis-cli ping
 
 ### Accessing Monitoring Tools
 
-The monitoring UIs are **not proxied through Nginx** — Grafana's assets don't work reliably behind the app's reverse proxy, and Flower's proxy location is commented out in `nginx/default.conf`. Access them via one of the following:
+The production stacks publish **no host ports** for internal services. Only the
+edge nginx is exposed. The monitoring UIs are **not proxied through Nginx** —
+Grafana's assets don't work reliably behind the app's reverse proxy, and
+Flower's proxy location is commented out in `nginx/default.conf`. Access them
+through the internal network only:
 
-- **Coolify (recommended for production)**: attach each service to a dedicated domain (e.g. `grafana.example.com`, `flower.example.com`) and let Coolify's proxy handle TLS and routing.
-- **Direct host port**: `http://<host>:3001` (Grafana), `http://<host>:5555` (Flower), `http://<host>:15672` (RabbitMQ Management).
-- **Jaeger**: `http://<host>:16686`
-- **OpenSearch Dashboards**: `http://search-server:5601`
+- **Coolify / private network**: attach a dedicated, authenticated domain only
+  if it is protected by TLS and an access layer; or reach the service from a
+  container on the internal network.
+- **SSH tunnel / VPN**: forward the service port over an authenticated tunnel
+  instead of publishing a public host port.
+- **Grafana / Flower / RabbitMQ management**: keep their own credentials set
+  (`GRAFANA_ADMIN_PASSWORD`, `FLOWER_BASIC_AUTH`, RabbitMQ credentials).
+- **Jaeger / Prometheus / Loki / OpenSearch Dashboards**: internal network only.
+  OpenSearch requires Basic auth (`OPENSEARCH_PASSWORD`); Dashboards uses the
+  same credentials.
 
-All admin UIs remain protected by their own basic auth (`FLOWER_BASIC_AUTH`, `GRAFANA_ADMIN_PASSWORD`, RabbitMQ credentials) — see [Architecture → Admin UI Access](./ARCHITECTURE.md#admin-ui-access).
+All admin UIs remain protected by their own basic auth — see
+[Architecture → Admin UI Access](./ARCHITECTURE.md#admin-ui-access).
 
 ### Setting Up Alerts
 

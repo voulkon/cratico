@@ -14,6 +14,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "django.contrib.humanize",  # For intcomma and other filters
+    "django.contrib.sitemaps",
     "core.apps.CoreConfig",
     "rest_framework",
     "rest_framework.authtoken",

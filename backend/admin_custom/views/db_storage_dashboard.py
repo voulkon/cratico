@@ -12,6 +12,7 @@ Comprehensive view of PostgreSQL database storage usage:
 
 import json
 
+from admin_custom.decorators import superuser_required
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db import connection
 from django.http import JsonResponse
@@ -418,6 +419,7 @@ def _get_bloat_estimates():
 
 
 @staff_member_required
+@superuser_required
 @require_POST
 def run_vacuum(request):
     """
@@ -500,6 +502,7 @@ def run_vacuum(request):
 
 
 @staff_member_required
+@superuser_required
 @require_POST
 def run_vacuum_bloated(request):
     """

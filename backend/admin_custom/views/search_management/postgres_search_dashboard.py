@@ -10,6 +10,7 @@ Admin interface for managing PostgreSQL full-text search infrastructure:
 
 import json
 
+from admin_custom.decorators import superuser_required
 from celery.result import AsyncResult
 from core.services.feature_flag_service import feature_flags
 from core.tasks.tasks_search_management import (
@@ -73,6 +74,7 @@ def postgres_search_dashboard(request):
 
 
 @staff_member_required
+@superuser_required
 def execute_search_command(request):
     """Execute a PostgreSQL search management command via AJAX as async Celery task"""
 

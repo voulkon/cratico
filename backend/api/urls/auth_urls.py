@@ -17,5 +17,10 @@ urlpatterns = [
     path("login/", django_auth.login, name="django-login"),
     path("logout/", django_auth.logout, name="django-logout"),
     path("verify-email/", django_auth.verify_email, name="django-verify-email"),
+    path(
+        "verify-email/check/",
+        django_auth.verify_email_token,
+        name="django-verify-email-token",
+    ),
     path("me/", django_auth.me, name="django-me"),
 ]

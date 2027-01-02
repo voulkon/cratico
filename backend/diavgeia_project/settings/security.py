@@ -48,16 +48,48 @@ CORS_EXPOSE_HEADERS = [
 
 #####CORS Settings#####
 
-# Create a common base list for Clerk CSP settings
-CLERK_CSP_SOURCES = ["'self'", "https://api.clerk.com", *FRONTEND_DOMAINS_clean]
+# Clerk loads its browser bundle and API from per-instance hosts
+# (<instance>.clerk.accounts.dev or a custom clerk.<domain>).
+CLERK_CSP_SOURCES = [
+    "'self'",
+    "https://api.clerk.com",
+    "https://*.clerk.accounts.dev",
+    "https://*.clerk.com",
+    "https://clerk-telemetry.com",
+    *FRONTEND_DOMAINS_clean,
+]
+
+# Admin dashboards still use inline scripts/handlers and CDN bundles, so
+# Django's own CSP cannot drop 'unsafe-inline'; the SPA CSP is enforced by
+# nginx (nginx/snippets/frontend-csp.conf) with no inline scripts.
+ADMIN_CSP_CDN_SOURCES = [
+    "https://cdn.jsdelivr.net",
+    "https://cdnjs.cloudflare.com",
+    "https://code.jquery.com",
+    "https://unpkg.com",
+]
 
 #####Content Security Policy#####
-CSP_DEFAULT_SRC = ["'self'"]
-CSP_SCRIPT_SRC = CLERK_CSP_SOURCES
-CSP_STYLE_SRC = ["'self'", "'unsafe-inline'"]  # Often needed for styling
-CSP_CONNECT_SRC = CLERK_CSP_SOURCES
-CSP_IMG_SRC = ["'self'", "https://img.clerk.com"]  # For Clerk avatars/images
-CSP_FRAME_SRC = ["'self'", "https://accounts.clerk.dev"]  # For embedded iframes
+CONTENT_SECURITY_POLICY = {
+    "DIRECTIVES": {
+        "default-src": ["'self'"],
+        "script-src": ["'self'", "'unsafe-inline'", *ADMIN_CSP_CDN_SOURCES],
+        "style-src": ["'self'", "'unsafe-inline'", *ADMIN_CSP_CDN_SOURCES],
+        "img-src": ["'self'", "data:", "https://img.clerk.com"],
+        "font-src": ["'self'", "data:"],
+        "connect-src": CLERK_CSP_SOURCES,
+        "frame-src": [
+            "'self'",
+            "https://accounts.clerk.dev",
+            "https://*.clerk.accounts.dev",
+        ],
+        "worker-src": ["'self'", "blob:"],
+        "object-src": ["'none'"],
+        "base-uri": ["'self'"],
+        "form-action": ["'self'"],
+        "frame-ancestors": ["'self'"],
+    }
+}
 #####Content Security Policy#####
 
 

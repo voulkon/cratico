@@ -5,9 +5,27 @@ This document provides a comprehensive reference for all environment variables u
 ## Quick Reference
 
 ### Required Variables
-- `DATABASE_URL` or (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `DB_HOST`, `DB_PORT`)
-- `DJANGO_SECRET_KEY`
+- `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` (`DATABASE_URL` is also accepted by the app)
+- `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`
 - `RABBITMQ_USER`, `RABBITMQ_PASSWORD`
+- `REDIS_PASSWORD` (required by the production Compose files)
+- `FLOWER_BASIC_AUTH`
+- `DB_HOST`, `DB_PORT` (required by `docker-compose.prod-no-db.yml`)
+
+Profile-gated services keep their secrets optional for stacks that do not use
+them:
+
+- `GRAFANA_ADMIN_PASSWORD` is required when the `observability` profile is
+  enabled. The Grafana entrypoint fails closed if it is unset or a weak default.
+- `OPENSEARCH_PASSWORD` (and `OPENSEARCH_URL` for `prod-no-db`) is required when
+  the `search` profile is enabled.
+
+The production Compose files use `${VAR:?required}` interpolation for the
+unconditional secrets and fail to render when any value above is unset or
+empty. Run
+`python3 scripts/ci/check_required_env.py --list` to print the exact list, or
+`python3 scripts/ci/check_required_env.py .env_files/.env.production.secrets`
+to check a file for missing or weak values.
 
 ### Recommended for Production
 - `ALLOWED_HOSTS`
@@ -73,8 +91,8 @@ This document provides a comprehensive reference for all environment variables u
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `RABBITMQ_USER` | Yes | `guest` | RabbitMQ username |
-| `RABBITMQ_PASSWORD` | Yes | `guest` | RabbitMQ password |
+| `RABBITMQ_USER` | Yes (prod compose) | - | RabbitMQ username (no `guest` default in production) |
+| `RABBITMQ_PASSWORD` | Yes (prod compose) | - | RabbitMQ password (no `guest` default in production) |
 | `RABBITMQ_NODENAME` | No (pinned in compose) | `rabbit@rabbitmq` | Fixed RabbitMQ node name. Must stay constant across container recreates or queued messages are lost. Pair with `hostname: rabbitmq`. |
 | `CELERY_BROKER_URL` | No | Auto-generated | Full AMQP broker URL. Format: `amqp://user:pass@host:5672//` |
 
@@ -128,7 +146,7 @@ prod compose fallback is 1000 EUR.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `FLOWER_BASIC_AUTH` | Recommended | - | Basic auth for Flower UI. Format: `username:password` |
+| `FLOWER_BASIC_AUTH` | Yes (prod compose) | - | Basic auth for Flower UI. Format: `username:password` |
 
 ---
 
@@ -139,7 +157,7 @@ prod compose fallback is 1000 EUR.
 | `REDIS_HOST` | No | `redis` | Redis host (service name in Docker) |
 | `REDIS_PORT` | No | `6379` | Redis port |
 | `REDIS_DB` | No | `1` | Redis database number (0-15) |
-| `REDIS_PASSWORD` | No | `` (empty) | Redis password (leave empty for no auth) |
+| `REDIS_PASSWORD` | Yes (prod compose) | - | Redis password. Redis runs with `--requirepass` in production, and every client receives this value. Local dev compose may omit it. |
 
 ---
 
@@ -147,10 +165,17 @@ prod compose fallback is 1000 EUR.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `OPENSEARCH_URL` | No | `http://opensearch:9200` | OpenSearch endpoint URL |
-| `OPENSEARCH_PASSWORD` | No | - | OpenSearch password (if security enabled) |
+| `OPENSEARCH_URL` | Only with OpenSearch | `http://opensearch:9200` | OpenSearch endpoint URL |
+| `OPENSEARCH_USERNAME` | No | `admin` | OpenSearch username used by the backend and Dashboards |
+| `OPENSEARCH_PASSWORD` | Only with search profile | - | OpenSearch admin password. The bundled cluster runs with the security plugin enabled and Basic auth. Use upper, lower, digit, and special characters (for example `openssl rand -base64 24`). Optional so stacks without OpenSearch still render. |
 | `INDEX_THE_OPENSEARCH` | No | `true` | Enable/disable document indexing to OpenSearch |
 | `OPENSEARCH_JAVA_OPTS` | No | `-Xms512m -Xmx512m` | JVM options for OpenSearch |
+
+The bundled OpenSearch and OpenSearch Dashboards services use `expose` only
+and are reachable only on the internal Compose network. Basic auth is enforced
+by the security plugin; transport TLS and demo certificates are generated on
+startup. The backend injects `OPENSEARCH_USERNAME`/`OPENSEARCH_PASSWORD` into
+its OpenSearch requests. Dashboards uses the same credentials.
 
 ---
 
@@ -168,11 +193,27 @@ prod compose fallback is 1000 EUR.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `GRAFANA_ADMIN_PASSWORD` | Recommended | `admin` | Grafana admin password |
+| `GRAFANA_ADMIN_PASSWORD` | Only with observability profile | - | Grafana admin password. Grafana refuses to start if it is unset or a weak default such as `admin`. |
+| `GRAFANA_SMTP_ENABLED` | No | `true` | Enable SMTP for Grafana alert email delivery. |
+| `GRAFANA_SMTP_HOST` | No | `email-smtp.eu-north-1.amazonaws.com:587` | Amazon SES SMTP host and port. Use the region of your SES identity. |
+| `GRAFANA_SMTP_USER` | With Grafana email alerts | - | Amazon SES SMTP username. Create SES SMTP credentials (separate from the SES API keys used by Django). |
+| `GRAFANA_SMTP_PASSWORD` | With Grafana email alerts | - | Amazon SES SMTP password. |
+| `GRAFANA_SMTP_FROM_ADDRESS` | No | `noreply@crati.co` | Sender address. Must be verified in SES. |
+| `GRAFANA_SMTP_FROM_NAME` | No | `Cratico Security` | Sender display name. |
+| `GRAFANA_SMTP_STARTTLS_POLICY` | No | `MandatoryStartTLS` | Grafana SMTP STARTTLS policy. SES on port 587 requires STARTTLS. |
+| `SECURITY_ALERT_EMAIL` | With Grafana email alerts | - | Recipient address for the provisioned `security-email` contact point. |
 
 ### Loki & Promtail
 
-No specific environment variables required. Configuration is file-based in `docker/loki-config/` and `docker/promtail-config/`.
+Loki runs with `auth_enabled: true` (multi-tenancy). Promtail pushes with
+`tenant_id: cratico`; Grafana provisions the `X-Scope-OrgID: cratico` header.
+The backend readiness probe sends the same header and reads `LOKI_TENANT_ID`
+(default `cratico`) when overriding it. Configuration is file-based in
+`docker/loki-config/` and `docker/promtail-config/`. Loki is exposed only on
+the internal Compose network.
+
+Jaeger and Prometheus are also internal-only in the production Compose files;
+no host port is published for either service.
 
 ---
 
@@ -224,6 +265,12 @@ Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
 | `AUTH_THROTTLE_VERIFY_EMAIL` | No | `20/15m` | Email verification attempts per IP and per token |
 | `AUTH_THROTTLE_VERIFY_RESET_TOKEN` | No | `20/15m` | Reset-token checks per IP and per token |
 
+### Auth Token Lifetime
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `AUTH_TOKEN_TTL_SECONDS` | No | `2592000` (30 days) | Absolute lifetime of a DRF auth token. Expired tokens return 401 and are rotated on the next login. Set `0` to disable expiry. |
+
 ### Basic Authentication
 
 | Variable | Required | Default | Description |
@@ -240,14 +287,6 @@ Format is `<max requests>/<window>` where the window unit is `s`, `m`, `h`, or
 | `STEALTH_ALLOWLIST` | No | `false` | Enable allowlist-based access control |
 | `REACT_APP_STEALTH_MODE` | Frontend | `false` | Frontend stealth mode flag |
 | `REACT_APP_STEALTH_ALLOWLIST` | Frontend | `false` | Frontend allowlist flag |
-
-### Staging Environment Protection
-
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `STAGING_MODE` | No | `false` | Enable basic auth on nginx for entire site |
-| `STAGING_USERNAME` | No | - | Staging environment username |
-| `STAGING_PASSWORD` | No | - | Staging environment password |
 
 ---
 
@@ -378,8 +417,12 @@ EXTRACT_THE_DOCS_FROM_PDFS=false
 
 ### Production (`.env.production.secrets`)
 ```bash
-# Database (remote)
-DATABASE_URL=postgresql://user:pass@db-server.com:5432/dbname
+# Database
+POSTGRES_USER=prod_user
+POSTGRES_PASSWORD=<generate-with-openssl-rand-hex-32>
+POSTGRES_DB=cratico_production
+DB_HOST=db
+DB_PORT=5432
 
 # Django
 DJANGO_SECRET_KEY=$(openssl rand -hex 50)
@@ -390,19 +433,27 @@ FRONTEND_DOMAINS=https://app.example.com
 
 # RabbitMQ
 RABBITMQ_USER=prod_rabbitmq_user
-RABBITMQ_PASSWORD=strong_rabbitmq_password
+RABBITMQ_PASSWORD=<generate-with-openssl-rand-hex-32>
 
 # Redis
 REDIS_HOST=redis
-REDIS_PASSWORD=strong_redis_password
+REDIS_PASSWORD=<generate-with-openssl-rand-hex-32>
 
-# OpenSearch (remote)
+# OpenSearch
 OPENSEARCH_URL=http://opensearch-server.com:9200
+OPENSEARCH_PASSWORD=<generate-strong-password-with-upper-lower-digit-special>
 INDEX_THE_OPENSEARCH=true
 
 # Observability
 TRANSMIT_TO_JAEGER=true
-GRAFANA_ADMIN_PASSWORD=strong_grafana_password
+GRAFANA_ADMIN_PASSWORD=<generate-with-openssl-rand-hex-32>
+GRAFANA_SMTP_ENABLED=true
+GRAFANA_SMTP_HOST=email-smtp.eu-north-1.amazonaws.com:587
+GRAFANA_SMTP_USER=<ses-smtp-username>
+GRAFANA_SMTP_PASSWORD=<ses-smtp-password>
+GRAFANA_SMTP_FROM_ADDRESS=noreply@crati.co
+GRAFANA_SMTP_FROM_NAME=Cratico Security
+SECURITY_ALERT_EMAIL=security@example.com
 
 # Clerk Authentication
 USE_CLERK_AUTH=true
@@ -433,7 +484,13 @@ LIGHT_WORKER=false
 
 # Security
 STEALTH_MODE=true
-FLOWER_BASIC_AUTH=admin:strong_password
+FLOWER_BASIC_AUTH=admin:<generate-with-openssl-rand-hex-32>
+```
+
+Check the file before deploying:
+
+```bash
+python3 scripts/ci/check_required_env.py .env_files/.env.production.secrets
 ```
 
 ---
@@ -449,16 +506,20 @@ The production compose files (`docker-compose.prod.yml`,
 backend, worker, beat, and flower. They rely on compose interpolation from the
 `--env-file` (or Coolify's generated environment file) rather than an
 `env_file:` mount, so values must be present in the compose project environment.
-`DJANGO_SECRET_KEY` and `FRONTEND_DOMAINS` use `${VAR:?required}` and fail
-compose startup when missing.
+`DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, the Postgres/RabbitMQ/Redis
+credentials, and `FLOWER_BASIC_AUTH` use `${VAR:?required}` and fail compose
+startup when missing. `docker-compose.prod-no-db.yml` also requires `DB_HOST`
+and `DB_PORT`. `GRAFANA_ADMIN_PASSWORD` is required only when the `observability`
+profile is enabled, and `OPENSEARCH_PASSWORD` only when the `search` profile is
+enabled.
 
 ## Per-Service Variables
 
 | Service | Required variables beyond connection URLs |
 |---------|-------------------------------------------|
-| backend | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `ALLOWED_HOSTS`, Clerk (`USE_CLERK_AUTH` + `CLERK_*` when enabled), `OPENROUTER_API_KEY`, `AI_SECRETS_KEY`, `AWS_*` / `AWS_SES_*`, `ENABLE_SSL`, `ENABLE_SILK`, `DJANGO_SUPERUSER_*` (optional bootstrap) |
-| worker | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, `OPENSEARCH_URL`, Clerk/AI/AWS SES vars |
-| beat | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, Clerk/AI/AWS SES vars |
+| backend | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `ALLOWED_HOSTS`, `POSTGRES_USER/PASSWORD/DB`, `RABBITMQ_USER/PASSWORD`, `REDIS_PASSWORD`, Clerk (`USE_CLERK_AUTH` + `CLERK_*` when enabled), `OPENROUTER_API_KEY`, `AI_SECRETS_KEY`, `AWS_*` / `AWS_SES_*`, `ENABLE_SSL`, `ENABLE_SILK`, `DJANGO_SUPERUSER_*` (optional bootstrap); `OPENSEARCH_URL`/`OPENSEARCH_PASSWORD` only with OpenSearch |
+| worker | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `POSTGRES_USER/PASSWORD/DB`, `RABBITMQ_USER/PASSWORD`, `REDIS_HOST/PORT/DB/PASSWORD`, Clerk/AI/AWS SES vars; `OPENSEARCH_URL`/`OPENSEARCH_PASSWORD` only with OpenSearch |
+| beat | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `POSTGRES_USER/PASSWORD/DB`, `RABBITMQ_USER/PASSWORD`, `REDIS_HOST/PORT/DB/PASSWORD`, Clerk/AI/AWS SES vars; `OPENSEARCH_URL`/`OPENSEARCH_PASSWORD` only with OpenSearch |
 | flower | `DJANGO_SECRET_KEY`, `FRONTEND_DOMAINS`, `REDIS_HOST/PORT/DB/PASSWORD`, `FLOWER_BASIC_AUTH`, Clerk/AI vars |
 
 ---
@@ -476,6 +537,14 @@ compose startup when missing.
 ---
 
 ## Validation
+
+Check required Compose secrets first:
+
+```bash
+python3 scripts/ci/check_required_env.py --list
+python3 scripts/ci/check_required_env.py .env_files/.env.production.secrets
+docker compose -f docker-compose.prod.yml --env-file=.env_files/.env.production.secrets config >/dev/null
+```
 
 To check if your environment is properly configured:
 
@@ -510,7 +579,9 @@ docker-compose exec backend python opensearch_test_connection.py
 ### OpenSearch Connection Errors
 - If you don't need search, set `INDEX_THE_OPENSEARCH=false`
 - Verify `OPENSEARCH_URL` is accessible from worker/backend containers
-- Check OpenSearch health: `curl http://opensearch:9200/_cluster/health`
+- Verify `OPENSEARCH_PASSWORD` is set and the request authenticates with Basic auth
+- Check OpenSearch health:
+  `curl -u admin:$OPENSEARCH_PASSWORD http://opensearch:9200/_cluster/health`
 
 ### Tracing Overhead
 - If Jaeger causes performance issues, set `TRANSMIT_TO_JAEGER=false`

@@ -4,9 +4,10 @@
 # 3 minutes for the exact 2026-11-10 failure (worker process Up, consumer
 # gone, queue growing) regardless of why the consumer died.
 #
-# Contact points and notification policies are intentionally NOT provisioned
-# here: pick a channel (email/Slack/Telegram), configure it in Grafana, and
-# route the `severity` labels below to it.  Drill it once per release.
+# Contact points and the notification policy tree are provisioned separately in
+# contact-points.yaml and notification-policies.yaml (security-email receiver).
+# These Celery rules have no `team` label, so they route to the root receiver.
+# Drill email delivery once per release.
 #
 # Investigation commands:
 #   docker exec $W celery -A diavgeia_project inspect active

@@ -171,6 +171,7 @@ def warm_top_payments_window(
         start_date_str=start_date_str,
         end_date_str=end_date_str,
         end_date=end_date,
+        use_historical_ttl=True,
         max_limit=max_limit,
         build_page_data=lambda results, offset, page, total_pages: {
             "results": results,

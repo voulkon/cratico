@@ -105,12 +105,15 @@ def _decision(
     publish_timestamp=None,
     role="person",
     counterpart_afm=None,
+    decision_type=None,
 ):
     kwargs = {"organization": org, "ada": ada}
     if amount is not None:
         kwargs["amount"] = amount
     if publish_timestamp is not None:
         kwargs["publish_timestamp"] = publish_timestamp
+    if decision_type is not None:
+        kwargs["decision_type"] = decision_type
     decision = DecisionFactory(**kwargs)
     entity = AFMEntityFactory(afm=counterpart_afm or org.vat_number, name="Self")
     relationship = DecisionEntityRelationshipFactory(
@@ -802,6 +805,8 @@ def test_chained_window_job_creates_next_window_and_skips_global_cache_invalidat
         chain_floor=floor,
         chain_window_days=1,
         min_amount=Decimal("250.00"),
+        decision_type_uids=["Β.2.2"],
+        exclude_decision_type_uids=["Β.1.3"],
         total_candidates=1,
     )
     _result(
@@ -832,6 +837,8 @@ def test_chained_window_job_creates_next_window_and_skips_global_cache_invalidat
     assert nxt.chain_window_days == 1
     assert nxt.chain_ocr is False
     assert nxt.min_amount == Decimal("250.00")
+    assert nxt.decision_type_uids == ["Β.2.2"]
+    assert nxt.exclude_decision_type_uids == ["Β.1.3"]
     assert cache.get(JOB_LOCK_KEY) == str(nxt.job_id)
     assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
     assert enqueued[-1].args == (str(nxt.job_id),)
@@ -855,6 +862,8 @@ def test_chained_no_ocr_job_creates_ocr_followup_then_advances_window(
         chain_floor=floor,
         chain_window_days=1,
         chain_ocr=True,
+        decision_type_uids=["Β.2.2"],
+        exclude_decision_type_uids=["Β.1.3"],
         total_candidates=1,
         needs_ocr=1,
     )
@@ -883,6 +892,8 @@ def test_chained_no_ocr_job_creates_ocr_followup_then_advances_window(
     assert child.chain_window_days == 1
     assert child.chain_floor == floor
     assert child.chain_ocr is True
+    assert child.decision_type_uids == ["Β.2.2"]
+    assert child.exclude_decision_type_uids == ["Β.1.3"]
     assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
     assert enqueued[-1].args == (str(child.job_id),)
 
@@ -901,6 +912,8 @@ def test_chained_no_ocr_job_creates_ocr_followup_then_advances_window(
     assert nxt.imported_until == window_start
     assert nxt.imported_since == window_start - timedelta(days=1)
     assert nxt.chain_ocr is True
+    assert nxt.decision_type_uids == ["Β.2.2"]
+    assert nxt.exclude_decision_type_uids == ["Β.1.3"]
     assert enqueued[-1].task.endswith(".run_counterpart_recovery_job")
     assert enqueued[-1].args == (str(nxt.job_id),)
 
@@ -992,6 +1005,37 @@ def test_priority_ordering_value_then_recent_and_org_roles_excluded():
     }
 
 
+def test_priority_resolver_filters_decision_types():
+    from conftest import DecisionTypeFactory
+
+    org = _org("ORG-TYPES")
+    payment_type = DecisionTypeFactory(uid="Β.2.2")
+    other_type = DecisionTypeFactory(uid="Β.1.3")
+    payment, _ = _decision(
+        org, "TYPE-PAY", amount=Decimal("5000.00"), decision_type=payment_type
+    )
+    other, _ = _decision(
+        org, "TYPE-OTHER", amount=Decimal("5000.00"), decision_type=other_type
+    )
+
+    only_payment = pool_service.resolve_priority_candidates(
+        org_uid=org.uid, decision_type_uids=["Β.2.2"]
+    )
+    assert [item.decision_id for item in only_payment] == [payment.id]
+
+    without_payment = pool_service.resolve_priority_candidates(
+        org_uid=org.uid, exclude_decision_type_uids="Β.2.2"
+    )
+    assert [item.decision_id for item in without_payment] == [other.id]
+
+    both = pool_service.resolve_priority_candidates(
+        org_uid=org.uid,
+        decision_type_uids="Β.1.3,Β.2.2",
+        order_by="value",
+    )
+    assert {item.decision_id for item in both} == {payment.id, other.id}
+
+
 def test_priority_resolver_supports_truncated_org_vat_prefix():
     org = _org("ORG-PREFIX", vat="09000980")
     decision, _ = _decision(
@@ -1068,6 +1112,37 @@ def test_job_snapshot_orders_results_and_from_job_targets_needs_ocr(enqueued):
     tasks._run_job(str(fresh.job_id))
     fresh_ids = list(fresh.results.order_by("id").values_list("decision_id", flat=True))
     assert fresh_ids == [high.id, low.id]
+
+
+def test_job_snapshot_applies_decision_type_filters(enqueued):
+    from conftest import DecisionTypeFactory
+
+    org = _org("ORG-SNAP-TYPES")
+    payment_type = DecisionTypeFactory(uid="Β.2.2")
+    other_type = DecisionTypeFactory(uid="Β.1.3")
+    payment, _ = _decision(
+        org, "SNAP-PAY", amount=Decimal("5000.00"), decision_type=payment_type
+    )
+    _decision(org, "SNAP-OTHER", amount=Decimal("5000.00"), decision_type=other_type)
+
+    included = _job(
+        org,
+        order_by=RecoveryJobOrderBy.VALUE_RECENT,
+        decision_type_uids=["Β.2.2"],
+    )
+    tasks._run_job(str(included.job_id))
+    assert list(included.results.values_list("decision_id", flat=True)) == [payment.id]
+
+    excluded = _job(
+        org,
+        order_by=RecoveryJobOrderBy.VALUE_RECENT,
+        exclude_decision_type_uids=["Β.2.2"],
+    )
+    tasks._run_job(str(excluded.job_id))
+    assert payment.id not in list(
+        excluded.results.values_list("decision_id", flat=True)
+    )
+    assert excluded.results.count() == 1
 
 
 # ----------------------------------------------------------------------

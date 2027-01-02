@@ -669,7 +669,7 @@ def universal_search_api(request):
     ],
 )
 @api_view(["GET"])
-@permission_classes([PublicReadOnly])
+@permission_classes([IsAuthenticated])
 @with_search_history_identity
 def universal_search_api_dev(request):
     """

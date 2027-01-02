@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 
+from admin_custom.decorators import superuser_required
 from core.models.decision_health import DecisionHealthCheck, HealthStatus
 from core.models.decisions import Decision
 from core.services.decision_health_service import DecisionHealthService
@@ -127,6 +128,7 @@ def health_dashboard_view(request):
 
 
 @staff_member_required
+@superuser_required
 def refresh_single_check(request, pk):
     """Refresh health check for a single decision"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -238,6 +240,7 @@ def health_check_detail_view(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def fix_entity_data(request, pk):
     """Trigger company data fetch for entities in a decision using existing task infrastructure"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -288,6 +291,7 @@ def fix_entity_data(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def retry_document_extraction(request, pk):
     """Retry document extraction for a decision"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -345,6 +349,7 @@ def retry_document_extraction(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def reindex_opensearch(request, pk):
     """Reindex decision in OpenSearch"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -393,6 +398,7 @@ def reindex_opensearch(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def reextract_entities(request, pk):
     """Re-extract AFM entities from decision using existing extraction service"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -445,6 +451,7 @@ def reextract_entities(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def relink_relations(request, pk):
     """Re-link decision relationships (signers, units, organization)"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)
@@ -501,6 +508,7 @@ def relink_relations(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def update_coverage(request, pk):
     """Update date coverage for this decision's organization and date"""
     health_check = get_object_or_404(DecisionHealthCheck, pk=pk)

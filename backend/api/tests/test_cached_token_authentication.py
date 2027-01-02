@@ -14,6 +14,7 @@ from datetime import timedelta
 import pytest
 from django.core.cache import cache
 from django.db import connection
+from django.test import override_settings
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
@@ -32,6 +33,7 @@ pytestmark = [pytest.mark.django_db, pytest.mark.fast]
 
 ME_URL = "/api/auth/me/"
 LOGOUT_URL = "/api/auth/logout/"
+LOGIN_URL = "/api/auth/login/"
 RESET_PASSWORD_URL = "/api/auth/reset-password/"
 
 
@@ -210,9 +212,90 @@ def test_password_reset_invalidates_the_old_cached_token(api_client, user):
 
     assert response.status_code == 200
     assert cache.get(get_token_auth_cache_key(old_key)) is None
+    assert not Token.objects.filter(key=old_key).exists()
+    api_client.credentials(HTTP_AUTHORIZATION=f"Token {old_key}")
+    assert api_client.get(ME_URL).status_code == 401
 
     new_key = response.json()["token"]
     assert new_key != old_key
+
+    api_client.credentials(HTTP_AUTHORIZATION=f"Token {new_key}")
+    assert api_client.get(ME_URL).status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Token lifetime
+# ---------------------------------------------------------------------------
+
+
+def _age_token(token, seconds):
+    Token.objects.filter(pk=token.pk).update(
+        created=timezone.now() - timedelta(seconds=seconds)
+    )
+    token.refresh_from_db()
+    return token
+
+
+@override_settings(AUTH_TOKEN_TTL_SECONDS=3600)
+def test_expired_token_is_rejected(user):
+    token = Token.objects.create(user=user)
+    _age_token(token, 3601)
+
+    with pytest.raises(AuthenticationFailed, match="expired"):
+        _authenticate(token.key)
+
+
+@override_settings(AUTH_TOKEN_TTL_SECONDS=3600)
+def test_expired_token_returns_401(api_client, user):
+    token = Token.objects.create(user=user)
+    _age_token(token, 3601)
+    api_client.credentials(HTTP_AUTHORIZATION=f"Token {token.key}")
+
+    assert api_client.get(ME_URL).status_code == 401
+
+
+@override_settings(AUTH_TOKEN_TTL_SECONDS=3600)
+def test_expired_cached_token_is_rejected_and_cache_dropped(user):
+    token = Token.objects.create(user=user)
+    _age_token(token, 3601)
+    cache.set(get_token_auth_cache_key(token.key), (user, token), 60)
+
+    with pytest.raises(AuthenticationFailed, match="expired"):
+        _authenticate(token.key)
+
+    assert cache.get(get_token_auth_cache_key(token.key)) is None
+
+
+@override_settings(AUTH_TOKEN_TTL_SECONDS=3600)
+def test_fresh_token_within_ttl_is_accepted(user):
+    token = Token.objects.create(user=user)
+    _age_token(token, 3599)
+
+    result_user, result_token = _authenticate(token.key)
+
+    assert result_user.pk == user.pk
+    assert result_token.key == token.key
+
+
+@override_settings(AUTH_TOKEN_TTL_SECONDS=3600)
+def test_login_rotates_an_expired_token(api_client, user):
+    old_token = Token.objects.create(user=user)
+    old_key = old_token.key
+    _age_token(old_token, 3601)
+
+    api_client.credentials(HTTP_AUTHORIZATION=f"Token {old_key}")
+    assert api_client.get(ME_URL).status_code == 401
+
+    response = api_client.post(
+        LOGIN_URL,
+        {"email": user.email, "password": "testpass123"},
+        format="json",
+    )
+
+    assert response.status_code == 200
+    new_key = response.json()["token"]
+    assert new_key != old_key
+    assert not Token.objects.filter(key=old_key).exists()
 
     api_client.credentials(HTTP_AUTHORIZATION=f"Token {new_key}")
     assert api_client.get(ME_URL).status_code == 200

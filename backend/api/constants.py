@@ -21,6 +21,7 @@ DEFAULT_AUTH_THROTTLE_RATES = {
     "password_reset": "5/h",
     "reset_password": "10/15m",
     "verify_email": "20/15m",
+    "verify_email_token": "20/15m",
     "verify_reset_token": "20/15m",
 }
 

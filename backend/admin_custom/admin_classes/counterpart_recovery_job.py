@@ -74,6 +74,8 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
         "imported_until",
         "org_uid",
         "org_uids",
+        "decision_type_uids",
+        "exclude_decision_type_uids",
         "order_by",
         "cooldown_seconds",
         "max_inflight",
@@ -129,6 +131,8 @@ class CounterpartRecoveryJobAdmin(admin.ModelAdmin):
                 "fields": (
                     "org_uid",
                     "org_uids",
+                    "decision_type_uids",
+                    "exclude_decision_type_uids",
                     "imported_since",
                     "imported_until",
                     "min_amount",

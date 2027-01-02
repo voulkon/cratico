@@ -157,6 +157,22 @@ UNIFIED_AGGREGATE_CACHE_PARAMS = (
 WARMUP_STATUS_PREFIX = "warmup:"
 WARMUP_STATUS_TTL = 120  # 2 min — if warmup takes longer, something is wrong
 
+# Operational-day data anchor (public /api/system/data-anchor/)
+DATA_ANCHOR_CACHE_NS = "api:data_anchor"
+DATA_ANCHOR_LATEST_PUBLISH_DATE_KEY = (
+    f"{DATA_ANCHOR_CACHE_NS}:latest_publish_date"
+)
+DATA_ANCHOR_LATEST_PUBLISH_DATE_TTL = 60  # seconds
+
+# Quiet-window maintenance sentinels (once-per-day/per-night guards)
+MAINTENANCE_SENTINEL_PREFIX = "maintenance:"
+MAINTENANCE_ROLLOVER_PREFIX = (
+    f"{MAINTENANCE_SENTINEL_PREFIX}rollover:"  # maintenance:rollover:<anchor_date>
+)
+MAINTENANCE_NIGHTLY_PREFIX = (
+    f"{MAINTENANCE_SENTINEL_PREFIX}nightly:"  # maintenance:nightly:<night_date>
+)
+
 FEATURE_FLAG_PREFIX = "feature_flag"
 
 # DRF token authentication cache (token hash -> resolved (user, token) pair)
@@ -345,6 +361,16 @@ def get_token_auth_cache_key(token: str | bytes) -> str:
     """
     raw = token.encode("utf-8") if isinstance(token, str) else token
     return f"{TOKEN_AUTH_TOKEN_PREFIX}{hashlib.sha256(raw).hexdigest()}"
+
+
+def get_maintenance_rollover_key(anchor_date: str) -> str:
+    """Redis key guarding the once-per-operational-day rollover pre-warm."""
+    return f"{MAINTENANCE_ROLLOVER_PREFIX}{anchor_date}"
+
+
+def get_maintenance_nightly_key(night_date: str) -> str:
+    """Redis key guarding the once-per-night quiet-window cleanup."""
+    return f"{MAINTENANCE_NIGHTLY_PREFIX}{night_date}"
 
 
 def get_warmup_status_key(cache_key: str) -> str:

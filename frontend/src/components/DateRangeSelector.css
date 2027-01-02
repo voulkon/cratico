@@ -527,3 +527,13 @@
     min-width: 0;
   }
 }
+
+.date-range-anchor-note {
+  padding: 6px 12px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--hover-bg);
+  color: var(--muted-text);
+  font-size: 0.85rem;
+  text-align: center;
+}

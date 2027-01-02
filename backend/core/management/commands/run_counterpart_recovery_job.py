@@ -52,10 +52,12 @@ from core.models.counterpart_recovery_job import (
     RecoveryJobStatus,
 )
 from core.models.organizations import Organization
+from core.models.types import ActType
 from core.services.counterpart_recovery_pool import (
     ORDER_BY_CHOICES,
     merge_org_uids,
     min_recovery_amount,
+    normalize_uid_list,
 )
 from core.services.feature_flag_service import feature_flags
 from core.tasks.tasks_counterpart_recovery import (
@@ -153,6 +155,26 @@ class Command(BaseCommand):
             default=None,
             metavar="UID",
             help="Organization uid; repeatable or comma-separated.",
+        )
+        parser.add_argument(
+            "--decision-type",
+            action="append",
+            default=None,
+            metavar="UID",
+            help=(
+                "Only include decisions with this act-type uid "
+                "(for example Β.2.2); repeatable or comma-separated."
+            ),
+        )
+        parser.add_argument(
+            "--exclude-decision-type",
+            action="append",
+            default=None,
+            metavar="UID",
+            help=(
+                "Exclude decisions with this act-type uid; repeatable or "
+                "comma-separated."
+            ),
         )
         ocr_group = parser.add_mutually_exclusive_group()
         ocr_group.add_argument(
@@ -265,6 +287,16 @@ class Command(BaseCommand):
         imported_since = _aware(options["imported_since"])
         imported_until = _aware(options["imported_until"])
         org_uids = merge_org_uids(org_uids=options["org_uid"]) or []
+        decision_type_uids = normalize_uid_list(options["decision_type"])
+        excluded_decision_type_uids = normalize_uid_list(
+            options["exclude_decision_type"]
+        )
+        overlap_types = set(decision_type_uids) & set(excluded_decision_type_uids)
+        if overlap_types:
+            raise CommandError(
+                "Decision type uid(s) both included and excluded: "
+                + ", ".join(sorted(overlap_types))
+            )
         window_days = options["window_days"]
         chain_ocr = bool(options["chain_ocr"])
         if options["min_amount"] is None:
@@ -318,6 +350,11 @@ class Command(BaseCommand):
 
         parent_job = None
         if options["from_job"]:
+            if decision_type_uids or excluded_decision_type_uids:
+                raise CommandError(
+                    "--decision-type/--exclude-decision-type cannot be combined "
+                    "with --from-job"
+                )
             if mode != RecoveryJobMode.APPLY or not allow_ocr:
                 raise CommandError("--from-job requires --mode apply --ocr")
             try:
@@ -353,6 +390,21 @@ class Command(BaseCommand):
                 if missing:
                     raise CommandError(
                         "Unknown organization uid(s): " + ", ".join(missing)
+                    )
+            requested_types = set(decision_type_uids) | set(
+                excluded_decision_type_uids
+            )
+            if requested_types:
+                found_types = set(
+                    ActType.objects.filter(uid__in=requested_types).values_list(
+                        "uid", flat=True
+                    )
+                )
+                missing_types = sorted(requested_types - found_types)
+                if missing_types:
+                    raise CommandError(
+                        "Unknown decision type uid(s): "
+                        + ", ".join(missing_types)
                     )
 
         if (
@@ -402,6 +454,8 @@ class Command(BaseCommand):
                 imported_until=window_until,
                 org_uid=org_uids[0] if len(org_uids) == 1 else None,
                 org_uids=org_uids,
+                decision_type_uids=decision_type_uids,
+                exclude_decision_type_uids=excluded_decision_type_uids,
                 order_by=order_by,
                 cooldown_seconds=cooldown,
                 max_inflight=max_inflight,
@@ -433,7 +487,9 @@ class Command(BaseCommand):
             f"Queued counterpart recovery job {job.job_id} "
             f"(mode={job.mode}, allow_ocr={job.allow_ocr}, "
             f"order_by={job.order_by}, min_amount={job.min_amount}, "
-            f"org_uids={job.effective_org_uids() or '[]'})"
+            f"org_uids={job.effective_org_uids() or '[]'}, "
+            f"decision_types={job.decision_type_uids or '[]'}, "
+            f"exclude_decision_types={job.exclude_decision_type_uids or '[]'})"
         )
         if admin_url:
             self.stdout.write(f"Admin: {admin_url}")

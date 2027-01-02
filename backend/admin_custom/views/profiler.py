@@ -11,12 +11,13 @@ import json
 import uuid
 from urllib.parse import parse_qs, urlparse
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.core.paginator import EmptyPage, PageNotAnInteger, Paginator
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
+from admin_custom.decorators import superuser_required
 from admin_custom.sites import admin_site
 from core.models.request_profile_run import RequestProfileRun
 from core.services.request_profiler import MAX_PROFILE_TARGETS, parse_profile_input
@@ -29,6 +30,7 @@ _PENDING = RequestProfileRun.Status.PENDING
 _STARTED = RequestProfileRun.Status.STARTED
 
 HISTORY_PAGE_SIZE = 20
+MAX_HAR_UPLOAD_BYTES = 10 * 1024 * 1024
 
 
 def _int_value(raw, default: int, low: int, high: int) -> int:
@@ -274,10 +276,8 @@ def _compare_rows(a, b):
     return rows, totals
 
 
+@superuser_required
 def profiler_view(request):
-    if not request.user.is_superuser:
-        raise PermissionDenied("Only superusers can use the request profiler.")
-
     form = {
         "urls": "",
         "label": "",
@@ -353,12 +353,18 @@ def profiler_view(request):
         raw_inputs = [("URLs", form["urls"])]
         har_file = request.FILES.get("har_file")
         if har_file:
-            try:
-                raw_inputs.append(
-                    ("HAR file", har_file.read().decode("utf-8", errors="replace"))
+            if har_file.size > MAX_HAR_UPLOAD_BYTES:
+                errors.append(
+                    "HAR file is too large. Maximum size is "
+                    f"{MAX_HAR_UPLOAD_BYTES // (1024 * 1024)} MB."
                 )
-            except Exception as exc:  # noqa: BLE001 - show the failure in the UI
-                errors.append(f"HAR file: {exc}")
+            else:
+                try:
+                    raw_inputs.append(
+                        ("HAR file", har_file.read().decode("utf-8", errors="replace"))
+                    )
+                except Exception as exc:  # noqa: BLE001 - show the failure in the UI
+                    errors.append(f"HAR file: {exc}")
 
         for label, text in raw_inputs:
             if not text.strip():
@@ -452,10 +458,8 @@ def profiler_view(request):
     return render(request, "admin/request_profiler.html", context)
 
 
+@superuser_required
 def profiler_status_view(request, job_id):
-    if not request.user.is_superuser:
-        raise PermissionDenied("Only superusers can use the request profiler.")
-
     run = _get_run(job_id)
     if run is None:
         return JsonResponse({"state": "NOT_FOUND"}, status=404)
@@ -478,10 +482,8 @@ def profiler_status_view(request, job_id):
     return JsonResponse(payload)
 
 
+@superuser_required
 def profiler_compare_view(request):
-    if not request.user.is_superuser:
-        raise PermissionDenied("Only superusers can use the request profiler.")
-
     current = _get_run(request.GET.get("a"))
     baseline = _get_run(request.GET.get("b"))
     errors = []

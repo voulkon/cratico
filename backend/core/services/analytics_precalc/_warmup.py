@@ -12,6 +12,8 @@ from typing import Callable
 
 from loguru import logger
 
+from core.services.operational_day import operational_date
+
 from ._helpers import response_cache
 
 
@@ -114,7 +116,15 @@ def cache_paginated_offset(
         )
         kwargs = {"end_date": end_date}
         if timeout is not None:
-            kwargs["timeout"] = timeout
+            # An empty window that includes the active data day may fill later
+            # (first publications of the day).  Never let it sit behind a 24h
+            # historical TTL: keep it short so the first real rows show up at
+            # the next warm / request.
+            kwargs["timeout"] = (
+                response_cache.EXPIRE_CURRENT
+                if end_date >= operational_date()
+                else timeout
+            )
         response_cache.set(empty_key, empty_data, **kwargs)
         cached += 1
 

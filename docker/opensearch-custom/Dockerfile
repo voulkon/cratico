@@ -1,7 +1,8 @@
 FROM opensearchproject/opensearch:3
 
-# Copy custom configuration if needed
-COPY opensearch.yml /usr/share/opensearch/config/
+# Copy custom configuration if needed. Keep it owned by the opensearch user:
+# the image entrypoint updates it when it installs the security demo config.
+COPY --chown=1000:1000 opensearch.yml /usr/share/opensearch/config/
 
 # Install plugins with error handling
 # Install ICU Analysis plugin (for Unicode text analysis)

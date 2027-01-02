@@ -124,3 +124,7 @@ from .tasks_counterpart_recovery import (
     sweep_counterpart_recovery_jobs,
 )
 from .tasks_ops_status import ops_status_snapshot_task
+from .tasks_maintenance import (
+    nightly_maintenance_task,
+    warm_day_rollover_task,
+)

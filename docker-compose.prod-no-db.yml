@@ -7,12 +7,17 @@ x-app-env: &app-env
   ENABLE_SSL: "${ENABLE_SSL:-true}"
   ALLOWED_HOSTS: "${ALLOWED_HOSTS}"
   FRONTEND_DOMAINS: "${FRONTEND_DOMAINS:?FRONTEND_DOMAINS must be set}"
-  USE_JSON_LOGGING: "${USE_JSON_LOGGING:-false}"
+  USE_JSON_LOGGING: "${USE_JSON_LOGGING:-true}"
   USE_CLERK_AUTH: "${USE_CLERK_AUTH:-false}"
   CLERK_SECRET_KEY: "${CLERK_SECRET_KEY:-}"
   CLERK_JWT_PUBLIC_KEY: "${CLERK_JWT_PUBLIC_KEY:-}"
   CLERK_JWT_AUDIENCE: "${CLERK_JWT_AUDIENCE:-}"
   CLERK_PUBLISHABLE_KEY: "${CLERK_PUBLISHABLE_KEY:-}"
+  # OpenSearch is optional. These stay optional so a stack that does not use
+  # OpenSearch can start without them. If search is enabled, set
+  # OPENSEARCH_PASSWORD for the OpenSearch security plugin.
+  OPENSEARCH_USERNAME: "${OPENSEARCH_USERNAME:-}"
+  OPENSEARCH_PASSWORD: "${OPENSEARCH_PASSWORD:-}"
 
 x-ai-env: &ai-env
   OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
@@ -35,14 +40,14 @@ x-redis-env: &redis-env
   REDIS_HOST: "${REDIS_HOST:-redis}"
   REDIS_PORT: "${REDIS_PORT:-6379}"
   REDIS_DB: "${REDIS_DB:-1}"
-  REDIS_PASSWORD: "${REDIS_PASSWORD:-}"
+  REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
 
 # Counterpart-recovery tuning shared by the workers (tasks read these at call
 # time) and the backend (management commands read concurrency/cooldown at job
 # creation time).  Environment variables reach containers only when listed
 # here, so Coolify env vars for these names must stay in this anchor.
 x-counterpart-recovery-env: &counterpart-recovery-env
-  COUNTERPART_RECOVERY_MIN_AMOUNT: "${COUNTERPART_RECOVERY_MIN_AMOUNT:-1000}"
+  COUNTERPART_RECOVERY_MIN_AMOUNT: "${COUNTERPART_RECOVERY_MIN_AMOUNT:-4000}"
   COUNTERPART_RECOVERY_TASK_RATE_LIMIT: "${COUNTERPART_RECOVERY_TASK_RATE_LIMIT:-6/m}"
   COUNTERPART_RECOVERY_OCR_CONCURRENCY: "${COUNTERPART_RECOVERY_OCR_CONCURRENCY:-1}"
   COUNTERPART_RECOVERY_FETCH_CONCURRENCY: "${COUNTERPART_RECOVERY_FETCH_CONCURRENCY:-4}"
@@ -56,10 +61,10 @@ x-counterpart-recovery-env: &counterpart-recovery-env
 # counterpart-recovery work on the shared 16 GB host.
 x-worker-env: &worker-env
   <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
-  DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
-  OPENSEARCH_URL: "${OPENSEARCH_URL}"
+  DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
+  OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
   INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
-  CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+  CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
   JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
   JAEGER_PORT: "${JAEGER_PORT:-4317}"
   HAVE_AFM_FETCH_JOB: "${HAVE_AFM_FETCH_JOB:-true}"
@@ -101,6 +106,17 @@ services:
     networks:
       - internal
 
+  # One-shot chown of the Loki named volume so Loki can run as its non-root
+  # image user (10001) instead of root.
+  loki-init:
+    image: busybox:1.37.0
+    profiles: ["observability"]
+    user: "0:0"
+    command: ["sh", "-c", "mkdir -p /loki && chown -R 10001:10001 /loki"]
+    volumes:
+      - loki_data:/loki
+    restart: "no"
+
   loki:
     image: grafana/loki:latest
     container_name: diavgeia_loki
@@ -112,9 +128,12 @@ services:
       - internal
     volumes:
       - loki_data:/loki
-      - ./docker/loki-config:/etc/loki
+      - ./docker/loki-config:/etc/loki:ro
     command: -config.file=/etc/loki/local-config.yaml
-    user: "0:0"  # run as root — volume is owned by root, otherwise mkdir fails
+    user: "10001:10001"
+    depends_on:
+      loki-init:
+        condition: service_completed_successfully
     healthcheck:
       # grafana/loki:latest is distroless (no shell, no wget).
       test: ["CMD", "/usr/bin/loki", "-version"]
@@ -122,14 +141,41 @@ services:
       timeout: 5s
       retries: 5
 
+  # Filtered, read-only Docker API proxy for promtail. Only the GET endpoints
+  # needed for container discovery and log streaming are allowed.
+  docker-socket-proxy-promtail:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: diavgeia_socket_proxy_promtail
+    profiles: ["observability"]
+    restart: always
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    command:
+      - '-listenip=0.0.0.0'
+      - '-allowfrom=promtail'
+      - '-allowGET=(/v1\..{1,2})?/(_ping|version|info|containers/.*|networks.*|events.*)'
+      - '-allowHEAD=(/v1\..{1,2})?/_ping'
+      - '-watchdoginterval=3600'
+      - '-stoponwatchdog'
+    expose:
+      - "2375"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - internal
+
   promtail:
     image: grafana/promtail:latest
     container_name: diavgeia_promtail
     profiles: ["observability"]
     restart: always
     volumes:
-      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ./docker/promtail-config/promtail.yml:/etc/promtail/config.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     # NOTE: with `-config.expand-env=true`, every regex capture group in a
     # relabel `replacement:` MUST be written as `$${1}` (otherwise env
@@ -140,20 +186,34 @@ services:
       - internal
     depends_on:
       - loki
+      - docker-socket-proxy-promtail
 
   grafana:
     image: grafana/grafana:latest
     container_name: diavgeia_grafana
     profiles: ["observability"]
     restart: always
+    entrypoint: ["/bin/sh", "/usr/local/bin/cratico-grafana-entrypoint.sh"]
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-}
       - GF_USERS_ALLOW_SIGN_UP=false
+      # Amazon SES SMTP for alert emails (prerequisite: create SES SMTP
+      # credentials; Django uses SES API keys and does not reuse SMTP creds).
+      - GF_SMTP_ENABLED=${GRAFANA_SMTP_ENABLED:-true}
+      - GF_SMTP_HOST=${GRAFANA_SMTP_HOST:-email-smtp.eu-north-1.amazonaws.com:587}
+      - GF_SMTP_USER=${GRAFANA_SMTP_USER:-}
+      - GF_SMTP_PASSWORD=${GRAFANA_SMTP_PASSWORD:-}
+      - GF_SMTP_FROM_ADDRESS=${GRAFANA_SMTP_FROM_ADDRESS:-noreply@crati.co}
+      - GF_SMTP_FROM_NAME=${GRAFANA_SMTP_FROM_NAME:-Cratico Security}
+      - GF_SMTP_STARTTLS_POLICY=${GRAFANA_SMTP_STARTTLS_POLICY:-MandatoryStartTLS}
+      # Recipient interpolated into the provisioned security-email contact point.
+      - SECURITY_ALERT_EMAIL=${SECURITY_ALERT_EMAIL:-}
     expose:
       - "3000"
     networks:
       - internal
     volumes:
+      - ./docker/grafana-entrypoint.sh:/usr/local/bin/cratico-grafana-entrypoint.sh:ro
       - grafana_data:/var/lib/grafana
       - ./docker/grafana-provisioning:/etc/grafana/provisioning
     depends_on:
@@ -170,8 +230,8 @@ services:
       - "15672"
       - "15692"   # rabbitmq_prometheus (queue depth / consumers)
     environment:
-      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:-guest}
-      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-guest}
+      - RABBITMQ_DEFAULT_USER=${RABBITMQ_USER:?RABBITMQ_USER is required}
+      - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
       - RABBITMQ_NODENAME=rabbit@rabbitmq
     networks:
       - internal
@@ -193,15 +253,15 @@ services:
     image: redis:8.0.0-alpine
     container_name: diavgeia_redis
     restart: always
-    command: sh -c "redis-server $${REDIS_PASSWORD:+--requirepass \"$$REDIS_PASSWORD\"}"
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
     environment:
-      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_PASSWORD=${REDIS_PASSWORD:?REDIS_PASSWORD is required}
     networks:
       - internal
     volumes:
       - redis_data:/data
     healthcheck:
-      test: ["CMD", "sh", "-c", "redis-cli $${REDIS_PASSWORD:+-a \"$$REDIS_PASSWORD\"} ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping"]
       interval: 30s
       timeout: 3s
       retries: 5
@@ -212,7 +272,7 @@ services:
     container_name: diavgeia_pgbouncer
     restart: always
     environment:
-      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:${DB_PORT}/${POSTGRES_DB}
+      - DATABASE_URL=postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@${DB_HOST:?DB_HOST is required}:${DB_PORT:?DB_PORT is required}/${POSTGRES_DB:?POSTGRES_DB is required}
       - POOL_MODE=transaction
       - MAX_CLIENT_CONN=1000
       - DEFAULT_POOL_SIZE=25
@@ -228,7 +288,7 @@ services:
     networks:
       - internal
     healthcheck:
-      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-U", "${POSTGRES_USER}"]
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5432", "-U", "${POSTGRES_USER:?POSTGRES_USER is required}"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -240,31 +300,20 @@ services:
       dockerfile: docker/Dockerfile.backend
     container_name: diavgeia_backend
     restart: always
-    volumes:
-      # Optional: Bind mounts for hot-fixing production without rebuild (use with caution)
-      # In true immutable prod, remove these bind mounts.
-      - ./backend/api:/code/api
-      - ./backend/core:/code/core
-      - ./backend/diavgeia_project:/code/diavgeia_project
-      - ./backend/docs:/code/docs
-      - ./backend/sql_queries:/code/sql_queries
-      - ./backend/templates:/code/templates
-      - ./backend/users:/code/users
-      - ./backend/version:/code/version
-      - ./backend/manage.py:/code/manage.py
-      - ./backend/pyproject.toml:/code/pyproject.toml
-      - ./backend/poetry.lock:/code/poetry.lock
-      - ./backend/Makefile:/code/Makefile
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "8000"
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env, *counterpart-recovery-env]
       # VITAL: Points to remote servers via PgBouncer for connection pooling
-      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
+      DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
       # e.g., http://my-os-server.com:9200
-      OPENSEARCH_URL: "${OPENSEARCH_URL}"
+      OPENSEARCH_URL: "${OPENSEARCH_URL:-http://opensearch:9200}"
       INDEX_THE_OPENSEARCH: "${INDEX_THE_OPENSEARCH:-true}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
       JAEGER_HOST: "${JAEGER_HOST:-jaeger}"
       JAEGER_PORT: "${JAEGER_PORT:-4317}"
       TRUSTED_PROXY_CIDRS: "${TRUSTED_PROXY_CIDRS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1/128,fc00::/7,fe80::/10}"
@@ -325,7 +374,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_CONTROL_CPUS:-0.5}"
     mem_limit: "${WORKER_CONTROL_MEM_LIMIT:-768m}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -358,7 +411,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_IMPORT_CPUS:-1.0}"
     mem_limit: "${WORKER_IMPORT_MEM_LIMIT:-2560m}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -391,7 +448,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_HEAVY_CPUS:-3.0}"
     mem_limit: "${WORKER_HEAVY_MEM_LIMIT:-4g}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -424,7 +485,11 @@ services:
     stop_grace_period: 30s
     cpus: "${WORKER_RECOVERY_CPUS:-1.0}"
     mem_limit: "${WORKER_RECOVERY_MEM_LIMIT:-2g}"
-    command:  ["/bin/sh", "-c", "chmod +x /code/worker_entrypoint.sh && /code/worker_entrypoint.sh"]
+    command: ["/code/worker_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -455,6 +520,10 @@ services:
     # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh (which
     # ignores CMD and boots gunicorn), so beat must override the entrypoint.
     entrypoint: ["/code/beat_entrypoint.sh"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     depends_on:
@@ -464,8 +533,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env]
-      DATABASE_URL: "postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@pgbouncer:5432/${POSTGRES_DB}"
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
+      DATABASE_URL: "postgres://${POSTGRES_USER:?POSTGRES_USER is required}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:?POSTGRES_DB is required}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
       GEMI_API_KEY: "${GEMI_API_KEY}"
       # Needed so beat-scheduled notification emails link to the canonical host.
       DJANGO_LOG_LEVEL: "${BACKEND_LOG_LEVEL:-INFO}"
@@ -480,7 +549,11 @@ services:
     # Dockerfile.backend's ENTRYPOINT is the backend entrypoint.sh, which
     # ignores CMD and boots gunicorn. Override it so Flower actually starts.
     entrypoint: ["celery"]
-    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH}"]
+    command: ["-A", "diavgeia_project", "flower", "--port=5555", "--basic-auth=${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"]
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       - internal
     expose:
@@ -490,23 +563,53 @@ services:
         condition: service_healthy
     environment:
       <<: [*app-env, *ai-env, *aws-env, *redis-env]
-      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:-guest}:${RABBITMQ_PASSWORD:-guest}@rabbitmq:5672//"
-      FLOWER_BASIC_AUTH: "${FLOWER_BASIC_AUTH}"
+      CELERY_BROKER_URL: "amqp://${RABBITMQ_USER:?RABBITMQ_USER is required}:${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}@rabbitmq:5672//"
+      FLOWER_BASIC_AUTH: "${FLOWER_BASIC_AUTH:?FLOWER_BASIC_AUTH is required}"
 
   # ─────────────────── Autoheal (unhealthy) ──────────────────
   # `restart: always` never restarts an unhealthy container.  autoheal
   # restarts containers labelled `autoheal=true` when their healthcheck fails
   # (i.e. when the Celery consumer is dead but the process is still Up).
+  # autoheal 1.1.0 only speaks plain HTTP over a Unix socket, so the filtered
+  # proxy exposes a proxied socket in a private tmpfs volume instead of the
+  # real docker.sock. The allowlist permits listing containers and calling
+  # restart on a container id only (no create/exec/bind-mount endpoints).
+  docker-socket-proxy-autoheal:
+    image: wollomatic/socket-proxy:1.14.0
+    container_name: diavgeia_socket_proxy_autoheal
+    restart: always
+    network_mode: none
+    user: "0:0"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    command:
+      - '-proxysocketendpoint=/socket/proxy.sock'
+      - '-proxysocketendpointfilemode=0600'
+      - '-allowGET=(/v1\..{1,2})?/containers/json'
+      - '-allowPOST=(/v1\..{1,2})?/containers/[0-9a-f]{12,64}/restart'
+      - '-watchdoginterval=3600'
+      - '-stoponwatchdog'
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - docker_socket_autoheal:/socket
+
   autoheal:
-    image: willfarrell/autoheal:latest
+    image: willfarrell/autoheal:1.1.0
     container_name: diavgeia_autoheal
     restart: always
     environment:
       - AUTOHEAL_CONTAINER_LABEL=autoheal
       - AUTOHEAL_INTERVAL=30
       - AUTOHEAL_START_PERIOD=120
+      - DOCKER_SOCK=/socket/proxy.sock
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock
+      - docker_socket_autoheal:/socket
+    depends_on:
+      - docker-socket-proxy-autoheal
     networks:
       - internal
 
@@ -519,6 +622,10 @@ services:
         # No REACT_APP_CLERK_PUBLISHABLE_KEY: the backend advertises auth
         # methods + the publishable key at runtime via /api/system/config/auth/
         REACT_APP_API_URL: ${REACT_APP_API_URL}
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     networks:
       # Internal-only alias, same reasoning as backend-internal above.
       internal:
@@ -535,6 +642,10 @@ services:
       # Mounted as an envsubst template: the nginx entrypoint renders
       # ${CANONICAL_DOMAIN} / ${LEGACY_REDIRECT_FROM} into conf.d/default.conf.
       - ./nginx/default.conf:/etc/nginx/templates/default.conf.template:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     expose:
       - "80"
     # NOTE: jaeger is intentionally NOT a dependency — it's behind the
@@ -543,9 +654,6 @@ services:
     depends_on: [backend, frontend, flower]
     environment:
     - HOST=0.0.0.0
-    - STAGING_MODE=${STAGING_MODE:-false}
-    - STAGING_USERNAME=${STAGING_USERNAME:-}
-    - STAGING_PASSWORD=${STAGING_PASSWORD:-}
     # Canonical host + optional legacy host(s) that 301-redirect to it
     # (space-separated list works). LEGACY_REDIRECT_FROM defaults to a
     # non-matching placeholder, so deployments without a legacy domain
@@ -604,6 +712,13 @@ volumes:
     driver: local
   prometheus_data:
     driver: local
+  # Private tmpfs holding the filtered proxied socket for autoheal only.
+  docker_socket_autoheal:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=1k,uid=0,gid=0,mode=0700,noexec
 
 networks:
   # Internal service-to-service traffic. Compose names this

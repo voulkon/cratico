@@ -267,6 +267,7 @@ app.conf.update(
         },
         "core.tasks.tasks_post_import.invalidate_browse_cache": {"queue": "celery"},
         "core.tasks.tasks_post_import.*": {"queue": "import_chunks"},
+        "core.tasks.tasks_maintenance.*": {"queue": "import_chunks"},
         "core.tasks.tasks_counterpart_recovery.*": {"queue": "counterpart_recovery"},
         "core.tasks.tasks_decisions_import.store_decisions_from_redis": {
             "queue": "import_chunks"
@@ -483,5 +484,19 @@ app.conf.beat_schedule = {
     "ops-status-snapshot": {
         "task": "core.tasks.tasks_ops_status.ops_status_snapshot_task",
         "schedule": crontab(minute="*/5"),
+    },
+    # Day-rollover analytics pre-warm — hourly tick, self-gated: acts only
+    # during the operational day-start hour (06:00 Athens by default), once
+    # per operational day.  Warms the new anchor's week/month/year windows
+    # before morning traffic.  Hourly self-gating keeps it DST-safe.
+    "warm-day-rollover": {
+        "task": "core.tasks.tasks_maintenance.warm_day_rollover_task",
+        "schedule": crontab(minute=5),
+    },
+    # Quiet-window maintenance (local midnight → day start) — hourly tick,
+    # self-gated: runs once per night on the first tick after local midnight.
+    "nightly-maintenance": {
+        "task": "core.tasks.tasks_maintenance.nightly_maintenance_task",
+        "schedule": crontab(minute=20),
     },
 }

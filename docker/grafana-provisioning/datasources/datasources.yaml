@@ -40,9 +40,12 @@ datasources:
     editable: false
     jsonData:
       maxLines: 1000
+      httpHeaderName1: X-Scope-OrgID
       derivedFields:
         # Extract trace IDs from logs to link to Jaeger
         - datasourceUid: jaeger
           matcherRegex: "trace_id[=:]([a-fA-F0-9]+)"
           name: TraceID
           url: "$${__value.raw}"
+    secureJsonData:
+      httpHeaderValue1: cratico

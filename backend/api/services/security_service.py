@@ -201,7 +201,8 @@ class SecurityService:
         logger.warning(
             f"IP {ip} banned (reason={flag_reason}, strikes={strike_count}, "
             f"duration={'permanent' if not duration_hours else f'{duration_hours}h'}, "
-            f"{'new' if created else 'updated'})"
+            f"{'new' if created else 'updated'}"
+            f"{', recurring=true' if is_recurring else ''})"
         )
 
     def unban_ip(self, ip: str) -> bool:

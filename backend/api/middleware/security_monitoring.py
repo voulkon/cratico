@@ -11,8 +11,20 @@ Sits at the end of the middleware stack and:
 
 This middleware wraps the response, so it must be placed AFTER
 RateLimitMiddleware in MIDDLEWARE (so it sees the final status code).
+
+Stable security log lines (Loki/Grafana alerts match these substrings):
+    - Ban:         "banned (reason="
+                   (security_service.ban_ip: "IP <ip> banned (reason=..., ...)";
+                   repeat bans append ", recurring=true")
+    - Strike:      "Security strike recorded for "
+                   (security_service.record_strike: "Security strike recorded for <ip>: ...")
+    - Auth denied: "Security event: auth_denied status="
+                   (rate-limited per IP + status, 60s window)
+    - 5xx:         "Security event: server_error status="
+                   (one line per 5xx response)
 """
 
+import threading
 import time
 
 from django.http import JsonResponse
@@ -21,6 +33,40 @@ from loguru import logger
 from api.services.security_service import security_service
 from api.utils.ip import get_client_ip
 from api.utils.redaction import redact_mapping
+
+_AUTH_DENIED_LOG_WINDOW_SECONDS = 60
+_AUTH_DENIED_FALLBACK_STATE: dict[str, float] = {}
+_AUTH_DENIED_FALLBACK_LOCK = threading.Lock()
+
+
+def _should_log_auth_denied(ip: str, status_code: int) -> bool:
+    """Return True when this (ip, status) pair was not logged recently."""
+    throttle_key = f"security:log:auth_denied:{ip}:{status_code}"
+    try:
+        redis = security_service.redis
+        return bool(
+            redis.set(
+                throttle_key,
+                "1",
+                nx=True,
+                ex=_AUTH_DENIED_LOG_WINDOW_SECONDS,
+            )
+        )
+    except Exception:
+        now = time.monotonic()
+        with _AUTH_DENIED_FALLBACK_LOCK:
+            last = _AUTH_DENIED_FALLBACK_STATE.get(throttle_key)
+            if last is not None and now - last < _AUTH_DENIED_LOG_WINDOW_SECONDS:
+                return False
+            if len(_AUTH_DENIED_FALLBACK_STATE) >= 4096:
+                _AUTH_DENIED_FALLBACK_STATE.clear()
+            _AUTH_DENIED_FALLBACK_STATE[throttle_key] = now
+            return True
+
+
+def _safe_log_path(request) -> str:
+    """Return the request path without newlines or query string."""
+    return request.path.replace("\r", "").replace("\n", "")[:200]
 
 
 class SecurityMonitoringResponseMiddleware:
@@ -42,6 +88,7 @@ class SecurityMonitoringResponseMiddleware:
 
         if security_enabled and ip and security_service.is_banned(ip):
             logger.info(f"Blocked banned IP {ip} on {request.path}")
+            self._log_auth_denied(request, ip, 403)
             # Not persisted to EndpointAccessLog: banned IPs are force-flagged
             # for forensics, so logging here would write one row per blocked request.
             return JsonResponse(
@@ -54,10 +101,30 @@ class SecurityMonitoringResponseMiddleware:
 
         return self._finalize(response, request, ip, start_time, security_enabled)
 
+    def _log_auth_denied(self, request, ip, status_code):
+        """Emit a rate-limited warning for denied auth requests."""
+        if not _should_log_auth_denied(ip or "unknown", status_code):
+            return
+        logger.warning(
+            f"Security event: auth_denied status={status_code} ip={ip or 'unknown'} "
+            f"method={request.method} path={_safe_log_path(request)}"
+        )
+
     def _finalize(self, response, request, ip, start_time, security_enabled):
         """Record signals, evaluate threats, and optionally log forensically."""
         response_time_ms = int((time.monotonic() - start_time) * 1000)
         status_code = response.status_code
+
+        if status_code in (401, 403):
+            self._log_auth_denied(request, ip, status_code)
+
+        if status_code >= 500:
+            logger.warning(
+                f"Security event: server_error status={status_code} "
+                f"ip={ip or 'unknown'} method={request.method} "
+                f"path={_safe_log_path(request)} "
+                f"response_time_ms={response_time_ms}"
+            )
 
         if not security_enabled or not ip:
             # Still log forensically if the global forensic flag is on

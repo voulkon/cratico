@@ -54,10 +54,20 @@ WORKDIR /code
 COPY --from=deps-builder /usr/local/lib/python3.12/site-packages /usr/local/lib/python3.12/site-packages
 COPY --from=deps-builder /usr/local/bin /usr/local/bin
 
+# Create a non-root user for the application. UID/GID 1000 matches the usual
+# Linux dev user, so bind-mounted dev checkouts stay writable.
+RUN groupadd --gid 1000 app \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /usr/sbin/nologin app
+
 # Copy application code
 COPY backend/ .
 
-RUN chmod +x entrypoint.sh
+# App user owns /code so logs/ and staticfiles/ (collectstatic) are writable.
+RUN chmod +x entrypoint.sh beat_entrypoint.sh worker_entrypoint.sh \
+    && mkdir -p logs staticfiles \
+    && chown -R app:app /code
+
+USER app
 
 # Set entrypoint
 ENTRYPOINT ["/code/entrypoint.sh"]

@@ -1,5 +1,6 @@
 """Custom admin views for managing search suggestions"""
 
+from admin_custom.decorators import require_superuser, superuser_required
 from admin_custom.views.common_utils import entity_search_ajax, get_entity_display_name
 from core.models import SearchSuggestion
 from django.contrib import messages
@@ -16,6 +17,7 @@ def search_suggestion_manager(request):
     Shows existing suggestions and allows adding new ones with entity search.
     """
     if request.method == "POST":
+        require_superuser(request)
         # Handle adding a new suggestion
         suggestion_type = request.POST.get("suggestion_type")
         entity_id = request.POST.get("entity_id")
@@ -99,6 +101,7 @@ def search_suggestion_entity_search(request):
 
 
 @staff_member_required
+@superuser_required
 def move_suggestion_up(request, pk):
     """Move a suggestion up in order (decrease order number)"""
     if request.method == "POST":
@@ -140,6 +143,7 @@ def move_suggestion_up(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def move_suggestion_down(request, pk):
     """Move a suggestion down in order (increase order number)"""
     if request.method == "POST":
@@ -181,6 +185,7 @@ def move_suggestion_down(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def delete_search_suggestion(request, pk):
     """Delete a search suggestion"""
     if request.method == "POST":
@@ -199,6 +204,7 @@ def delete_search_suggestion(request, pk):
 
 
 @staff_member_required
+@superuser_required
 def toggle_search_suggestion(request, pk):
     """Toggle active status of a search suggestion"""
     if request.method == "POST":

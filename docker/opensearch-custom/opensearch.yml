@@ -1,7 +1,12 @@
 cluster.name: "diavgeia-opensearch"
+# Bind inside the container so the backend on the Docker network can reach it.
+# Compose exposes 9200 to the internal network only; no host port is published.
 network.host: 0.0.0.0
 discovery.type: single-node
-plugins.security.disabled: true
+# Do not set plugins.security.disabled here: the image entrypoint detects an
+# enabled security plugin from the absence of that setting, installs transport
+# TLS certificates, and sets the initial admin password from
+# OPENSEARCH_INITIAL_ADMIN_PASSWORD.
 
 # Enable dynamic index templates
 action.auto_create_index: true

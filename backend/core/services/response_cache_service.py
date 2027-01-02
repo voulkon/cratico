@@ -27,6 +27,7 @@ Usage in views:
     return Response(response_data)
 """
 
+import os
 from datetime import date
 from typing import Any, Optional
 
@@ -40,6 +41,7 @@ from api.redis_keys import (
 )
 from core.services.cache_stats import record_cache_access
 from django.core.cache import cache
+from django.utils import timezone
 from loguru import logger
 
 
@@ -62,8 +64,12 @@ class ResponseCacheService:
     # Stale-while-revalidate backup: analytics invalidations copy the old
     # values here so requests keep getting 200s while warmup recomputes the
     # primaries; ``set()`` clears the backup as soon as a fresh value lands.
+    # The backup must outlive the slowest post-import tail (the nightly daily
+    # tail re-warms 4 windows × 7 views).  2 h default, env-overridable.
     STALE_PREFIX = "api_cache_stale:"
-    STALE_BACKUP_TTL = 1800  # 30 min
+    STALE_BACKUP_TTL = int(
+        os.environ.get("API_CACHE_STALE_BACKUP_TTL", str(60 * 60 * 2))
+    )
 
     @classmethod
     def _stale_key(cls, cache_key: str) -> str:
@@ -187,7 +193,7 @@ class ResponseCacheService:
         Returns:
             Timeout in seconds
         """
-        today = date.today()
+        today = timezone.localdate()
         end_date_only = end_date.date() if hasattr(end_date, "date") else end_date
 
         if end_date_only < today:
