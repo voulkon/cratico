@@ -194,6 +194,14 @@ its OpenSearch requests. Dashboards uses the same credentials.
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `GRAFANA_ADMIN_PASSWORD` | Only with observability profile | - | Grafana admin password. Grafana refuses to start if it is unset or a weak default such as `admin`. |
+| `GRAFANA_SMTP_ENABLED` | No | `true` | Enable SMTP for Grafana alert email delivery. |
+| `GRAFANA_SMTP_HOST` | No | `email-smtp.eu-north-1.amazonaws.com:587` | Amazon SES SMTP host and port. Use the region of your SES identity. |
+| `GRAFANA_SMTP_USER` | With Grafana email alerts | - | Amazon SES SMTP username. Create SES SMTP credentials (separate from the SES API keys used by Django). |
+| `GRAFANA_SMTP_PASSWORD` | With Grafana email alerts | - | Amazon SES SMTP password. |
+| `GRAFANA_SMTP_FROM_ADDRESS` | No | `noreply@crati.co` | Sender address. Must be verified in SES. |
+| `GRAFANA_SMTP_FROM_NAME` | No | `Cratico Security` | Sender display name. |
+| `GRAFANA_SMTP_STARTTLS_POLICY` | No | `MandatoryStartTLS` | Grafana SMTP STARTTLS policy. SES on port 587 requires STARTTLS. |
+| `SECURITY_ALERT_EMAIL` | With Grafana email alerts | - | Recipient address for the provisioned `security-email` contact point. |
 
 ### Loki & Promtail
 
@@ -439,6 +447,13 @@ INDEX_THE_OPENSEARCH=true
 # Observability
 TRANSMIT_TO_JAEGER=true
 GRAFANA_ADMIN_PASSWORD=<generate-with-openssl-rand-hex-32>
+GRAFANA_SMTP_ENABLED=true
+GRAFANA_SMTP_HOST=email-smtp.eu-north-1.amazonaws.com:587
+GRAFANA_SMTP_USER=<ses-smtp-username>
+GRAFANA_SMTP_PASSWORD=<ses-smtp-password>
+GRAFANA_SMTP_FROM_ADDRESS=noreply@crati.co
+GRAFANA_SMTP_FROM_NAME=Cratico Security
+SECURITY_ALERT_EMAIL=security@example.com
 
 # Clerk Authentication
 USE_CLERK_AUTH=true

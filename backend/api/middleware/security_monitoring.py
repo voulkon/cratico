@@ -14,7 +14,8 @@ RateLimitMiddleware in MIDDLEWARE (so it sees the final status code).
 
 Stable security log lines (Loki/Grafana alerts match these substrings):
     - Ban:         "banned (reason="
-                   (security_service.ban_ip: "IP <ip> banned (reason=..., ...)")
+                   (security_service.ban_ip: "IP <ip> banned (reason=..., ...)";
+                   repeat bans append ", recurring=true")
     - Strike:      "Security strike recorded for "
                    (security_service.record_strike: "Security strike recorded for <ip>: ...")
     - Auth denied: "Security event: auth_denied status="
