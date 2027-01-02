@@ -17,6 +17,7 @@ from api.views.django_auth import (
     request_password_reset,
     reset_password,
     verify_email,
+    verify_email_token,
     verify_reset_token,
 )
 
@@ -26,6 +27,7 @@ urlpatterns = [
     path("register/", register, name="django_register"),
     path("logout/", django_logout, name="django_logout"),
     path("verify-email/", verify_email, name="django_verify_email"),
+    path("verify-email/check/", verify_email_token, name="django_verify_email_token"),
     path("me/", current_user, name="current_user"),
     # Password reset endpoints
     path(
